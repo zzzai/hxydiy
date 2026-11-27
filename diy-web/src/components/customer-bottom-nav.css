@@ -121,6 +121,9 @@
 .technician-directory-summary span:last-child { display: flex; align-items: center; gap: 3px; }
 .technician-showcase:has(> .technician-directory-foot) > .technician-directory-foot,
 .profile-page:has(> .customer-bottom-nav) > .customer-bottom-nav { position: absolute; inset: auto 0 0; }
+/* Only the directory body scrolls; the dialog and bottom dock stay fixed. */
+.technician-showcase { overflow: hidden; }
+.technician-showcase > .technician-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .technician-showcase:has(> .technician-directory-foot) .technician-directory {
   padding-bottom: calc(var(--customer-dock-height) + 8px);
 }
