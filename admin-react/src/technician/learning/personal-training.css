@@ -1,0 +1,32 @@
+.personal-training { color: #203a2e; font-size: 15px; line-height: 1.6; padding-bottom: 24px; }
+.personal-training * { box-sizing: border-box; }
+.personal-training__header h1 { font-size: 22px; margin: 0 0 6px; }
+.personal-training__header p, .personal-training__muted { color: #66766d; font-size: 13px; margin: 0 0 18px; }
+.personal-training__form-card, .personal-training__goal, .personal-training__empty { border: 1px solid #dce8df; border-radius: 16px; background: #fff; margin: 16px 0; padding: 18px; }
+.personal-training summary { color: #20583f; cursor: pointer; font-weight: 600; min-height: 32px; }
+.personal-training__fields { border: 0; padding: 0; margin: 16px 0 0; min-width: 0; }
+.personal-training label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; margin: 12px 0; }
+.personal-training input, .personal-training select, .personal-training textarea { width: 100%; min-width: 0; min-height: 46px; border: 1px solid #cddbd1; border-radius: 10px; padding: 10px 12px; background: #fff; color: #203a2e; font: inherit; }
+.personal-training textarea { min-height: 86px; resize: vertical; }
+.personal-training__dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.personal-training button { cursor: pointer; min-height: 46px; border-radius: 10px; padding: 10px 14px; font: inherit; font-weight: 600; }
+.personal-training button:disabled { opacity: .5; cursor: not-allowed; }
+.personal-training__primary { width: 100%; border: 1px solid #215b42; color: #fff; background: #215b42; }
+.personal-training__secondary { border: 1px solid #bdcec3; color: #20583f; background: #fff; }
+.personal-training__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.personal-training__actions button { flex: 1; }
+.personal-training__message, .personal-training__alert { padding: 12px 14px; border-radius: 10px; font-size: 14px; }
+.personal-training__message { background: #eaf5ed; color: #20583f; }
+.personal-training__alert { background: #fff3ed; color: #87492d; }
+.personal-training__fallback, .personal-training__followup, .personal-training__finish { border-top: 1px solid #e4ece6; margin-top: 18px; padding-top: 12px; }
+.personal-training__fallback p { color: #5c6e62; }
+.personal-training__goal-head { display: flex; justify-content: space-between; gap: 12px; color: #607b69; font-size: 13px; }
+.personal-training__goal h2 { margin: 8px 0 14px; font-size: 19px; line-height: 1.45; }
+.personal-training__focus { background: #eff7f1; border-radius: 11px; padding: 12px 14px; }
+.personal-training__focus small { color: #557460; }.personal-training__focus p { font-size: 16px; font-weight: 600; margin: 4px 0 0; }
+.personal-training__facts { margin: 16px 0; }.personal-training__facts div { margin: 11px 0; }.personal-training__facts dt { color: #69796f; font-size: 13px; }.personal-training__facts dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.personal-training__status { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }.personal-training__status span { background: #f3f6f3; border-radius: 7px; padding: 5px 9px; font-size: 13px; }
+.personal-training__history { border-top: 1px solid #e4ece6; color: #596e61; font-size: 13px; margin: 12px 0; padding-top: 6px; }
+.personal-training__finish summary { font-size: 14px; }.personal-training__finish > button { margin: 10px 8px 4px 0; }
+.personal-training :is(button, input, select, textarea, summary):focus-visible { outline: 3px solid #b49a51; outline-offset: 2px; }
+@media (max-width: 340px) { .personal-training__form-card, .personal-training__goal { padding: 14px; }.personal-training__dates { grid-template-columns: 1fr; gap: 0; } }

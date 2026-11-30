@@ -46,6 +46,9 @@ def test_personal_training_scope_idempotency_and_observations(learning):
     assert client.post(P+'/goals/'+goal+'/observations',headers=headers['manager'],json=event).status_code==200
     result=client.get(P+'/goals',headers=headers['a']).json()['goals'][0]
     assert result['status']=='active' and result['practice_status']=='achieved' and result['knowledge_status'] != 'completed' and len(result['observations'])==1
+    assert result['check_action']==observe['action']
+    assert result['context']==observe['context'] and result['observed_on']==observe['observed_on']
+    assert result['source_name']=='Manager 0'
     assert client.post(P+'/goals/'+goal+'/close',headers=headers['manager'],json={'action':'complete'}).status_code==409
     assignment=result['assignment_id'];daily=result['daily_plan_id']
     def snapshot():

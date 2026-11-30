@@ -301,6 +301,7 @@ def list_goals(request: Request, authorization: str | None = Header(None), db: S
             continue
         course = db.get(LearningCourseVersion, goal.course_version_id)
         observation = db.get(TrainingObservation, goal.observation_id)
+        observer = db.get(Staff, observation.actor_id)
         notes = list(db.scalars(select(TrainingObservation).where(TrainingObservation.goal_id == goal.id, TrainingObservation.store_id == goal.store_id).order_by(TrainingObservation.created_at)))
         notification = db.scalar(select(TrainingNotification).where(TrainingNotification.goal_id == goal.id))
         plan = db.get(StaffLearningEvent, goal.daily_plan_id)
@@ -309,7 +310,8 @@ def list_goals(request: Request, authorization: str | None = Header(None), db: S
         practical = next((n.kind for n in reversed(notes) if n.kind in ('achieved', 'continue')), 'unobserved')
         result.append({'id': goal.id, 'staff_id': goal.staff_id, 'action': goal.action, 'status': goal.status,
             'assignment_id': goal.assignment_id, 'daily_plan_id': goal.daily_plan_id, 'course_title': checked_content(course)['title'], 'observed_on': observation.observed_on,
-            'strength': observation.strength, 'context': observation.context,
+            'strength': observation.strength, 'context': observation.context, 'source_name': observer.name if observer else '',
+            'check_action': observation.action,
             'observations': [{'kind': n.kind, 'detail': n.action, 'observed_on': n.observed_on} for n in notes],
             'knowledge_status': knowledge, 'practice_status': practical, 'active_here': active_here, 'notice_id': notification.id if notification else None,
             'notification': notification.status if notification else 'unavailable'})

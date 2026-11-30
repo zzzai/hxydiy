@@ -1,6 +1,7 @@
 """Concurrency tests use only an isolated synthetic PostgreSQL schema."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
 import threading
 import uuid
 import pytest
@@ -17,11 +18,32 @@ from app.services import personal_training_delivery as delivery
 from app.api.staff_learning import content_hash
 from app.services.wecom_staff import WecomMessageReceipt, WecomProviderError
 
+def isolated_database_url():
+    url = os.environ.get('PERSONAL_TRAINING_TEST_DATABASE_URL')
+    if not url:
+        pytest.skip('Set PERSONAL_TRAINING_TEST_DATABASE_URL for isolated PostgreSQL tests')
+    try:
+        target = make_url(url)
+    except Exception:
+        raise ValueError('Invalid dedicated PostgreSQL URL') from None
+    if target.get_backend_name() != 'postgresql' or target.database != 'qa_training' or target.host not in ('localhost', '127.0.0.1', '::1'):
+        raise ValueError('Dedicated loopback qa_training PostgreSQL database is required')
+    return url
+
+
+def test_database_guard_requires_explicit_isolated_loopback(monkeypatch):
+    monkeypatch.delenv('PERSONAL_TRAINING_TEST_DATABASE_URL', raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        isolated_database_url()
+    for url in ('sqlite:///qa_training', 'postgresql://example.invalid/qa_training', 'postgresql://127.0.0.1/production'):
+        monkeypatch.setenv('PERSONAL_TRAINING_TEST_DATABASE_URL', url)
+        with pytest.raises(ValueError):
+            isolated_database_url()
+
+
 @pytest.fixture
 def env(monkeypatch):
-    url=Path('/root/hxy-diy-private-operations/technician-workbench-20261201/training.pgurl').read_text().strip()
-    target=make_url(url)
-    assert target.database=='qa_training' and target.host in ('localhost','127.0.0.1','::1')
+    url=isolated_database_url()
     schema='pt_'+uuid.uuid4().hex
     control=create_engine(url)
     with control.begin() as conn: conn.execute(text('CREATE SCHEMA "'+schema+'"'))
@@ -106,23 +128,26 @@ def test_migration_creates_and_drops_empty_training_tables():
     import importlib.util
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
-    url=Path('/root/hxy-diy-private-operations/technician-workbench-20261201/training.pgurl').read_text().strip()
-    target=make_url(url)
-    assert target.database=='qa_training' and target.host in ('localhost','127.0.0.1','::1')
+    url=isolated_database_url()
     schema='pm_'+uuid.uuid4().hex
     control=create_engine(url)
     with control.begin() as conn: conn.execute(text('CREATE SCHEMA "'+schema+'"'))
     engine=create_engine(url,connect_args={'options':'-csearch_path='+schema})
-    targets={'training_observations','personal_training_goals','training_notification_outbox'}
-    Base.metadata.create_all(engine,tables=[table for table in Base.metadata.sorted_tables if table.name not in targets])
-    spec=importlib.util.spec_from_file_location('training_migration',Path('alembic/versions/20261201_personal_training.py'));module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    assert module.down_revision=='20261127_visit_callback_phone'
-    with engine.begin() as conn:
-        with Operations.context(MigrationContext.configure(conn)): module.upgrade()
-        names={row[0] for row in conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"))}
-        assert targets.issubset(names)
-        with Operations.context(MigrationContext.configure(conn)): module.downgrade()
-    engine.dispose();control.dispose()
+    try:
+        targets={'training_observations','personal_training_goals','training_notification_outbox'}
+        Base.metadata.create_all(engine,tables=[table for table in Base.metadata.sorted_tables if table.name not in targets])
+        spec=importlib.util.spec_from_file_location('training_migration',Path('alembic/versions/20261201_personal_training.py'));module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        assert module.down_revision=='20261127_visit_callback_phone'
+        with engine.begin() as conn:
+            with Operations.context(MigrationContext.configure(conn)): module.upgrade()
+            names={row[0] for row in conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"))}
+            assert targets.issubset(names)
+            with Operations.context(MigrationContext.configure(conn)): module.downgrade()
+    finally:
+        engine.dispose()
+        assert schema.startswith('pm_') and len(schema)==35
+        with control.begin() as conn: conn.execute(text('DROP SCHEMA "'+schema+'" CASCADE'))
+        control.dispose()
 
 
 def test_two_stores_same_display_name_scope_and_daily_training(env,monkeypatch):
