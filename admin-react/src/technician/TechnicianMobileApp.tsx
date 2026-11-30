@@ -5,6 +5,8 @@ import { Navigate, BrowserRouter, Routes, Route, useLocation, useNavigate } from
 import { getStaff, getToken } from '../api';
 import { clearStaffSession, getSessionEpoch, isWecomEntryPending, clearDepartingWecomSession, wecomSessionPath, subscribeSessionEpoch } from '../wecomSession';
 import ManagerP0Page from './ManagerP0Page';
+import { useWorkbenchAccess } from './workbenchAccess';
+import WorkbenchModule from './WorkbenchModule';
 import ManagerRecordingsPage from './ManagerRecordingsPage';
 import LearningLive from './learning/LearningLive';
 import { isMobileManager } from './managerMobile';
@@ -12,6 +14,7 @@ import TechnicianMobileLoginPage from './TechnicianMobileLoginPage';
 import TechnicianMobileShell from './TechnicianMobileShell';
 import TechnicianTodayPage from './TechnicianTodayPage';
 import TechnicianMyServicesPage from './TechnicianMyServicesPage';
+import TechnicianWorkbenchToday from './TechnicianWorkbenchToday';
 import TechnicianHistoryPage from './TechnicianHistoryPage';
 import TechnicianMePage from './TechnicianMePage';
 import TechnicianMembershipPausedPage from './TechnicianMembershipPausedPage';
@@ -37,6 +40,7 @@ function TechnicianSessionRoutes() {
   const hasTechnician = Number.isInteger(technicianId) && Number(technicianId) > 0;
   const manager = isMobileManager(staff);
   const loggedIn = !!getToken() && (staff?.role === 'technician' || manager);
+  const workbenchAccess = useWorkbenchAccess(loggedIn && !suspended && !isWecomEntryPending() ? staff?.id : undefined, staff?.store_id, epoch);
   const managerPath = location.pathname === '/store' || location.pathname.startsWith('/store/');
   const loginPath = managerPath ? '/store/login' : '/login';
   const logout = () => clearStaffSession();
@@ -81,7 +85,37 @@ function TechnicianSessionRoutes() {
     flushSync(() => setSuspended(true));
     window.location.assign('/admin/#/today');
   };
-  return <Routes><Route path="/store/login" element={loggedIn && manager ? <Navigate to={home} replace /> : <TechnicianMobileLoginPage key={epoch} managerOnly onLogin={onLogin} />} /><Route path="/login" element={loggedIn ? <Navigate to={home} replace /> : <TechnicianMobileLoginPage key={epoch} onLogin={onLogin} />} /><Route path="/*" element={loggedIn ? <TechnicianMobileShell key={epoch} onLogout={logout} onOpenDesktop={openDesktop}><Routes><Route path="store" element={manager ? <ManagerP0Page /> : <Navigate to="/store/login" replace />} /><Route path="store/recordings" element={manager ? <ManagerRecordingsPage /> : <Navigate to="/store/login" replace />} />{(!manager || hasTechnician) && <><Route path="today" element={<TechnicianMyServicesPage learningEntry={learningEnabled && <LearningLive entry/>} />} /><Route path="positions" element={<TechnicianTodayPage />} /><Route path="history" element={<TechnicianHistoryPage />} /><Route path="me" element={<TechnicianMePage learningEntry={learningEnabled && <LearningLive entry/>} />} /></>}{learningEnabled && <Route path="learning" element={<LearningLive/>} />}<Route path="member-verify" element={manager ? <TechnicianMembershipPausedPage /> : <Navigate to="/today" replace />} /><Route path="*" element={<Navigate to={home} replace />} /></Routes></TechnicianMobileShell> : <Navigate to={loginPath} replace />} /></Routes>;
+  const homeRedirect = <Navigate to={home} replace />;
+  return <Routes>
+    <Route path="/store/login" element={loggedIn && manager ? homeRedirect : <TechnicianMobileLoginPage key={epoch} managerOnly onLogin={onLogin} />} />
+    <Route path="/login" element={loggedIn ? homeRedirect : <TechnicianMobileLoginPage key={epoch} onLogin={onLogin} />} />
+    <Route path="/*" element={loggedIn
+      ? <TechnicianMobileShell key={epoch} onLogout={logout} onOpenDesktop={openDesktop} learningEnabled={learningEnabled}>
+          <Routes>
+            <Route path="store" element={manager ? <ManagerP0Page workbenchAccess={workbenchAccess} learningEnabled={learningEnabled} /> : <Navigate to="/store/login" replace />} />
+            <Route path="store/recordings" element={manager ? <ManagerRecordingsPage /> : <Navigate to="/store/login" replace />} />
+            {manager && <>
+              {learningEnabled && <Route path="store/learning" element={<LearningLive />} />}
+              <Route path="store/training" element={<WorkbenchModule manager feature="training" access={workbenchAccess}/>} />
+              <Route path="store/followups" element={<WorkbenchModule manager feature="followups" access={workbenchAccess}/>} />
+            </>}
+            {(!manager || hasTechnician) && <>
+              <Route path="today" element={<TechnicianWorkbenchToday learningEnabled={learningEnabled} access={workbenchAccess} />} />
+              <Route path="customers" element={<WorkbenchModule feature="feedback" access={workbenchAccess}/>} />
+              <Route path="followups" element={<WorkbenchModule feature="followups" access={workbenchAccess}/>} />
+              <Route path="training" element={<WorkbenchModule feature="training" access={workbenchAccess}/>} />
+              <Route path="services" element={<TechnicianMyServicesPage />} />
+              <Route path="positions" element={<TechnicianTodayPage />} />
+              <Route path="history" element={<TechnicianHistoryPage />} />
+              <Route path="me" element={<TechnicianMePage learningEntry={learningEnabled && <LearningLive entry />} />} />
+            </>}
+            {learningEnabled && <Route path="learning" element={<LearningLive />} />}
+            <Route path="member-verify" element={manager ? <TechnicianMembershipPausedPage /> : <Navigate to="/today" replace />} />
+            <Route path="*" element={homeRedirect} />
+          </Routes>
+        </TechnicianMobileShell>
+      : <Navigate to={loginPath} replace />} />
+  </Routes>;
 }
 
 export default function TechnicianMobileApp() {

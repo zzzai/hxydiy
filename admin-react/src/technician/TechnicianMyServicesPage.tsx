@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Empty, Spin, Tag } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { getTechnicianMyTasks } from '../api';
@@ -9,7 +9,7 @@ import TechnicianProfileSheet from './TechnicianProfileSheet';
 import { useTechnicianSession } from './useTechnicianSession';
 import './technician-customer.css';
 
-export default function TechnicianMyServicesPage({ learningEntry }: { learningEntry?: ReactNode }) {
+export default function TechnicianMyServicesPage({ heading = '本人服务' }: { heading?: string }) {
   const navigate = useNavigate();
   const current = useTechnicianSession();
   const [tasks, setTasks] = useState<TechnicianCustomerTask[]>([]);
@@ -40,8 +40,7 @@ export default function TechnicianMyServicesPage({ learningEntry }: { learningEn
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
   }, [load, closeCustomer]);
   return <section className="technician-my-services">
-    <header className="technician-page-title"><div><h1>今日服务</h1><p>查看本人服务，及时记录顾客反馈</p></div></header>
-    {learningEntry}
+    <header className="technician-page-title"><div><h1>{heading}</h1><p>查看本人服务，及时记录顾客反馈</p></div></header>
     <div className="technician-service-section-head"><h2>本人服务</h2><Button type="link" onClick={() => navigate('/positions')}>查看门店服务位</Button></div>
     <p className="technician-service-help">确认与结束操作在服务看板完成。</p>
     {error && <Alert type="error" message={error} action={<Button onClick={() => void load()}>重试</Button>} />}

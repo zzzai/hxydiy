@@ -10,7 +10,7 @@ function dateLabel() {
   return `${now.getMonth() + 1}月${now.getDate()}日 · ${weekdays[now.getDay()]}`;
 }
 
-export default function ManagerTodayHomeView({ daily, workbench, onOpenOps, onOpenRecordings, onOpenReviews, onOpenTasks, onOpenCoupons, onOpenRedeemCoupon, onOpenCouponHistory }: {
+export default function ManagerTodayHomeView({ daily, workbench, onOpenOps, onOpenRecordings, onOpenReviews, onOpenTasks, onOpenCoupons, onOpenRedeemCoupon, onOpenCouponHistory, onOpenLearning, onOpenTraining, onOpenFollowups }: {
   daily: Daily | null;
   workbench: Workbench | null;
   onOpenOps: () => void;
@@ -20,6 +20,9 @@ export default function ManagerTodayHomeView({ daily, workbench, onOpenOps, onOp
   onOpenCoupons: () => void;
   onOpenRedeemCoupon: () => void;
   onOpenCouponHistory: () => void;
+  onOpenLearning?: () => void;
+  onOpenTraining?: () => void;
+  onOpenFollowups?: () => void;
 }) {
   const done = daily?.completion.areas_done || 0;
   const hasMeeting = daily?.completion.has_meeting || false;
@@ -58,6 +61,9 @@ export default function ManagerTodayHomeView({ daily, workbench, onOpenOps, onOp
     <section className="manager-home-section">
       <div className="manager-home-label"><span>常用</span><small>本店</small></div>
       <div className="manager-home-quick">
+        {onOpenLearning && <button type="button" onClick={onOpenLearning}><b>学</b><span>团队学习</span></button>}
+        {onOpenTraining && <button type="button" onClick={onOpenTraining}><b>练</b><span>个人训练</span></button>}
+        {onOpenFollowups && <button type="button" onClick={onOpenFollowups}><b>访</b><span>会员回访</span></button>}
         <button type="button" onClick={onOpenRecordings}><b>录</b><span>录音记录</span></button>
         <button type="button" onClick={onOpenOps}><b>巡</b><span>区域巡检</span></button>
         <button type="button" onClick={onOpenReviews}><b>评</b><span>顾客评价</span></button>

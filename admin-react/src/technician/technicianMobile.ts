@@ -1,5 +1,5 @@
-export const TECHNICIAN_MOBILE_ROUTES = ['/technician/today', '/technician/history', '/technician/me'] as const;
-export const TECHNICIAN_MOBILE_TAB_PATHS = ['/today', '/history', '/me'] as const;
+export const TECHNICIAN_MOBILE_ROUTES = ['/technician/today', '/technician/customers', '/technician/learning', '/technician/services', '/technician/history', '/technician/me'] as const;
+export const TECHNICIAN_MOBILE_TAB_PATHS = ['/today', '/customers', '/learning'] as const;
 
 export function technicianMobileHome(role?: string, _technicianId?: number | null): '/store' | '/today' {
   return role === 'manager' ? '/store' : '/today';

@@ -4,6 +4,7 @@ import { client, getStaff } from '../../api';
 import { requestErrorMessage } from '../../requestError';
 import { LearningEntry } from './LearningPage';
 import DailyLearningPage from './DailyLearningPage';
+import TodayLesson from './TodayLesson';
 import type { LearningActor, LearningAssignment, LearningCourse, LearningGateway } from './learningModel';
 import { shanghaiDay } from './dailyLearningModel';
 import { learningIdentity } from './learningModel';
@@ -35,7 +36,7 @@ async function readSnapshot(expected: LearningActor): Promise<Snapshot> {
   } catch (error) { throw new Error(requestErrorMessage(error)); }
 }
 
-export default function LearningLive({ entry = false }: {entry?:boolean}) {
+export default function LearningLive({ entry = false, todayEntry = false }: {entry?:boolean; todayEntry?:boolean}) {
   const navigate = useNavigate();
   const identity = currentActor();
   const identityKey = identity && learningIdentity(identity);
@@ -90,9 +91,10 @@ export default function LearningLive({ entry = false }: {entry?:boolean}) {
     }
   },[data?.actor.id,data?.actor.storeId,data?.actor.role]);
   if (data && identityKey !== learningIdentity(data.actor)) return null;
-  if (disabled) return entry ? null : <section className="learning-page"><button className="learning-back" onClick={()=>navigate(identity?.role==='manager'?'/store':'/today')}>返回工作台</button><p>学习任务暂未开放。</p></section>;
+  if (disabled) return entry || todayEntry ? null : <section className="learning-page"><button className="learning-back" onClick={()=>navigate(identity?.role==='manager'?'/store':'/today')}>返回工作台</button><p>学习任务暂未开放。</p></section>;
   if (error && !data) return <div className="learning-page" role="alert"><p>{error}</p><button className="dl-secondary" onClick={()=>setReload(value=>value+1)}>重新读取学习任务</button></div>;
   if (!data || !gateway) return entry ? null : <p className="learning-page" role="status">正在读取学习任务…</p>;
+  if (todayEntry) return <TodayLesson actor={data.actor} tasks={tasks(data)} courses={data.courses} today={today}/>;
   if (entry) return <LearningEntry actor={data.actor} courses={data.courses} gateway={gateway}/>;
   const arrange=async(event:React.FormEvent)=>{
     event.preventDefault();

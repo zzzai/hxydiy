@@ -1,4 +1,7 @@
 from app.models.core import AuditLog, EventLog, Staff, Store, User
+from app.models.member_followup import MemberFollowupTask, MemberFollowupEvent, MemberFollowupDelivery
+from app.models.personal_training import TrainingObservation, PersonalTrainingGoal, TrainingNotification
+from app.models.technician_service_feedback import TechnicianServiceGrant, TechnicianServiceNote, TechnicianServiceHandoff
 from app.models.catalog import Addon, PriceBook, Product, Project
 from app.models.marketing import CouponTemplate, MemberPlan, Recharge, UserCoupon
 from app.models.orders import Cart, Order, OrderEvent
@@ -49,6 +52,9 @@ __all__ = [
     "StaffScopeAssignment",
     "StaffExternalIdentity", "StaffOAuthAttempt", "CustomerTagContribution",
     "OperationalException",
+    "MemberFollowupTask", "MemberFollowupEvent", "MemberFollowupDelivery",
+    "TrainingObservation", "PersonalTrainingGoal", "TrainingNotification",
+    "TechnicianServiceGrant", "TechnicianServiceNote", "TechnicianServiceHandoff",
     "CHARGE_MODES", "CHOICE_TYPES", "OptionChoicePrice", "ProjectCatalogVersion",
     "ProjectOptionChoice", "ProjectOptionGroup",
 ]

@@ -1,0 +1,23 @@
+.tw-page { max-width: 42rem; margin: 0 auto; padding: 12px 4px 24px; color: #203c31; }
+.tw-heading, .tw-next-meta, .tw-action-row, .tw-quiet-row, .tw-primary { display: flex; align-items: center; }
+.tw-heading { justify-content: space-between; gap: 12px; margin: 4px 0 18px; }
+.tw-heading h1 { margin: 0; font-size: 28px; line-height: 1.18; letter-spacing: -.04em; color: #173c2d; }
+.tw-heading > span, .tw-link-label { color: #54685f; font-size: 13px; }
+.tw-next { background: #eff7f0; border: 1px solid #d8e6da; border-radius: 18px; padding: 18px; }
+.tw-next-meta { justify-content: space-between; gap: 8px; font-size: 13px; color: #3d664f; }
+.tw-next-meta > span:first-child { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; }
+.tw-next h2 { margin: 15px 0 6px; font-size: 22px; line-height: 1.35; overflow-wrap: anywhere; color: #173c2d; }
+.tw-next p { color: #475c50; margin: 0 0 17px; line-height: 1.55; overflow-wrap: anywhere; }
+.tw-primary { width: fit-content; min-height: 44px; padding: 0 17px; border-radius: 11px; gap: 12px; background: #245e46; color: #fff; font-weight: 600; }
+.tw-primary:hover, .tw-primary:focus { color: #fff; background: #164c36; }
+.tw-links { margin: 16px 0; border-block: 1px solid #e3eae5; background: white; }
+.tw-action-row, .tw-quiet-row { color: #243c30; gap: 12px; min-height: 54px; padding: 6px 8px; text-decoration: none; }
+.tw-action-row + .tw-action-row { border-top: 1px solid #e3eae5; }
+.tw-action-row .anticon:first-child, .tw-quiet-row .anticon { color: #376c50; font-size: 18px; }
+.tw-action-row > .anticon:last-child, .tw-link-label { margin-left: auto; }
+.tw-action-row > .anticon:last-child { color: #718578; font-size: 13px; }
+.tw-quiet-row { background: #f5f8f4; border-radius: 12px; min-height: 48px; flex-wrap: wrap; }
+.tw-module { max-width: 42rem; margin: auto; }
+.tw-return { display: inline-flex; align-items: center; min-height: 44px; color: #355d49; padding-inline: 4px; }
+.tw-page a:focus-visible { outline: 2px solid #347354; outline-offset: 2px; }
+@media (max-width: 360px) { .tw-heading h1 { font-size: 25px; } .tw-next { padding: 15px; } }

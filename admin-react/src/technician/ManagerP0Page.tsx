@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import type { WorkbenchAccess } from './workbenchAccess';
 import { Button, Input, Modal, message } from 'antd';
 import { ArrowLeftOutlined, DownloadOutlined, HomeOutlined, ReloadOutlined, ShopOutlined, GiftOutlined, UserOutlined } from '@ant-design/icons';
 import { createHalfPriceCouponLink, getManagerDaily, getManagerTeam, getManagerWorkbench, getStaff } from '../api';
@@ -23,7 +24,7 @@ import './manager-home.css';
 type Tab = 'today' | 'floor' | 'coupons' | 'me';
 type Subview = 'orders' | 'tasks' | 'reviews' | 'coupons' | 'coupon-history' | 'ops' | null;
 
-export default function ManagerP0Page(_props: { learningEntry?: React.ReactNode } = {}) {
+export default function ManagerP0Page({ workbenchAccess, learningEnabled = false }: { workbenchAccess?: WorkbenchAccess; learningEnabled?: boolean } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const openRecordings = () => navigate('/store/recordings', { state: { fromWorkbench: true } });
@@ -187,6 +188,9 @@ export default function ManagerP0Page(_props: { learningEntry?: React.ReactNode 
     </header> : null}
 
     {tab === 'today' && !subview && <ManagerTodayHomeView daily={daily} workbench={workbench}
+      onOpenLearning={learningEnabled ? () => navigate('/store/learning') : undefined}
+      onOpenTraining={workbenchAccess?.value?.training ? () => navigate('/store/training') : undefined}
+      onOpenFollowups={workbenchAccess?.value?.followups ? () => navigate('/store/followups') : undefined}
       onOpenOps={() => setSubview('ops')} onOpenRecordings={openRecordings} onOpenReviews={() => setSubview('reviews')} onOpenTasks={() => setSubview('tasks')}
       onOpenCoupons={() => void generateCoupon()} onOpenRedeemCoupon={() => { setCouponToken(''); setSubview('coupons'); }}
       onOpenCouponHistory={() => setSubview('coupon-history')} />}

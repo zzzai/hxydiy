@@ -4,7 +4,7 @@ import * as technicianMobile from '../src/technician/technicianMobile.ts';
 import { TECHNICIAN_MOBILE_ROUTES, technicianAccountStatusLabel, technicianEmploymentStatusLabel, technicianActions, technicianBoardGroups, technicianOrderItemLabel, technicianPositionTone, technicianPriceLabel, technicianPriceLineValue, technicianPriceMode, technicianPriceModeLabel, technicianPriceTotalValue, technicianPricingLines, technicianPricingSummary, technicianStatusLabel } from '../src/technician/technicianMobile.ts';
 
 test('移动技师端不再暴露会员码核验路由', () => {
-  assert.deepEqual(TECHNICIAN_MOBILE_ROUTES, ['/technician/today', '/technician/history', '/technician/me']);
+  assert.deepEqual(TECHNICIAN_MOBILE_ROUTES, ['/technician/today', '/technician/customers', '/technician/learning', '/technician/services', '/technician/history', '/technician/me']);
 });
 
 test('隐藏会员码入口不扩大技师服务动作', () => {
@@ -15,7 +15,7 @@ test('隐藏会员码入口不扩大技师服务动作', () => {
 test('底部导航使用 basename 内部路径，避免重复拼接 technician 前缀', () => {
   assert.deepEqual(
     (technicianMobile as { TECHNICIAN_MOBILE_TAB_PATHS?: readonly string[] }).TECHNICIAN_MOBILE_TAB_PATHS,
-    ['/today', '/history', '/me'],
+    ['/today', '/customers', '/learning'],
   );
 });
 
@@ -47,9 +47,9 @@ test('店长默认进入门店工作台并保留自己的服务入口', () => {
   assert.equal(technicianMobile.technicianMobileHome('manager', null), '/store');
   assert.deepEqual(technicianMobile.technicianMobileTabs('manager', null), []);
   assert.equal(technicianMobile.technicianMobileHome('manager', 2), '/store');
-  assert.deepEqual(technicianMobile.technicianMobileTabs('manager', 2), ['/today', '/history', '/me']);
+  assert.deepEqual(technicianMobile.technicianMobileTabs('manager', 2), ['/today', '/customers', '/learning']);
   assert.equal(technicianMobile.technicianMobileHome('technician'), '/today');
-  assert.deepEqual(technicianMobile.technicianMobileTabs('technician'), ['/today', '/history', '/me']);
+  assert.deepEqual(technicianMobile.technicianMobileTabs('technician'), ['/today', '/customers', '/learning']);
 });
 
 test('同一服务动作重复点击只提交一次请求', async () => {

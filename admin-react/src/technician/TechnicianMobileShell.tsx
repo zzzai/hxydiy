@@ -1,26 +1,25 @@
 import { useEffect, useState } from 'react';
-import { App, Button } from 'antd';
-import { CalendarOutlined, ClockCircleOutlined, LogoutOutlined, ShopOutlined, UserOutlined } from '@ant-design/icons';
+import { App } from 'antd';
+import { CalendarOutlined, ReadOutlined, UserOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getStaff, getTechnicianMe } from '../api';
 import { isMobileManager } from './managerMobile';
 import { technicianMobileTabs, TECHNICIAN_MOBILE_TAB_PATHS } from './technicianMobile';
 
 const tabs = [
-  { path: TECHNICIAN_MOBILE_TAB_PATHS[0], label: '今日服务', icon: <CalendarOutlined /> },
-  { path: TECHNICIAN_MOBILE_TAB_PATHS[1], label: '服务记录', icon: <ClockCircleOutlined /> },
-  { path: TECHNICIAN_MOBILE_TAB_PATHS[2], label: '我的', icon: <UserOutlined /> },
-  { path: '/store', label: '门店', icon: <ShopOutlined /> },
+  { path: TECHNICIAN_MOBILE_TAB_PATHS[0], label: '今天', icon: <CalendarOutlined /> },
+  { path: TECHNICIAN_MOBILE_TAB_PATHS[1], label: '顾客', icon: <UserOutlined /> },
+  { path: TECHNICIAN_MOBILE_TAB_PATHS[2], label: '学习', icon: <ReadOutlined /> },
 ];
 
-export default function TechnicianMobileShell({ children, onLogout, onOpenDesktop }: { children: React.ReactNode; onLogout: () => void; onOpenDesktop?: () => void }) {
+export default function TechnicianMobileShell({ children, onLogout, onOpenDesktop, learningEnabled }: { children: React.ReactNode; learningEnabled: boolean; onLogout: () => void; onOpenDesktop?: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { message } = App.useApp();
   const [me, setMe] = useState<any>();
   const manager = isMobileManager(getStaff());
   const managerTechnician = manager && Boolean(getStaff()?.technician_id);
-  const technicianSurface = !manager || ['/today', '/positions', '/history', '/me'].includes(location.pathname);
+  const technicianSurface = !manager || ['/today', '/customers', '/services', '/positions', '/history', '/me'].includes(location.pathname);
   useEffect(() => {
     if (manager && !managerTechnician) return;
     let active = true;
@@ -31,17 +30,18 @@ export default function TechnicianMobileShell({ children, onLogout, onOpenDeskto
   const visiblePaths = technicianMobileTabs(staff?.role, staff?.technician_id);
   // Managers work from the store workbench; technician-only tabs stay out of
   // the manager shell. Desktop/logout remain in the header's “更多” menu.
-  const visibleTabs = manager ? [] : tabs.filter((tab) => visiblePaths.includes(tab.path));
+  const visibleTabs = manager ? [] : tabs.filter(tab => visiblePaths.includes(tab.path) && (tab.path !== '/learning' || learningEnabled));
+  const activeTab = ({ '/history': '/customers', '/followups': '/customers', '/training': '/learning', '/services': '/today', '/positions': '/today' } as Record<string, string>)[location.pathname] ?? location.pathname;
   const logout = () => { onLogout(); message.success('已退出登录'); navigate(manager ? '/store/login' : '/login', { replace: true }); };
   return (
     <div className={'technician-mobile-app' + (manager ? ' manager-mobile-app' : '') + (technicianSurface ? ' technician-layout' : '')}>
       <header className="technician-mobile-header">
         <div><strong>{staff?.store_name || me?.store?.name || '当前门店'}</strong><span>{me?.technician?.name || staff?.name || (manager ? '店长' : '技师')}</span></div>
-        <>{manager ? <details className="manager-mobile-more"><summary>更多</summary><div><button onClick={() => navigate('/store')}>门店工作台</button><button onClick={onOpenDesktop}>电脑后台</button><button onClick={logout}>退出登录</button></div></details> : <Button type="text" aria-label="退出登录" icon={<LogoutOutlined />} onClick={logout}>退出</Button>}</>
+        <>{manager ? <details className="manager-mobile-more"><summary>更多</summary><div><button onClick={() => navigate('/store')}>门店工作台</button><button onClick={onOpenDesktop}>电脑后台</button><button onClick={logout}>退出登录</button></div></details> : <details className="manager-mobile-more"><summary>我的</summary><div><button onClick={() => navigate('/me')}>个人资料</button><button onClick={logout}>退出登录</button></div></details>}</>
       </header>
       <main className="technician-mobile-content">{children}</main>
       {visibleTabs.length > 0 && <nav className="technician-mobile-tabbar" aria-label="技师端导航" style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, 1fr)` }}>
-        {visibleTabs.map((tab) => <button key={tab.path} className={location.pathname === tab.path ? 'active' : ''} aria-current={location.pathname === tab.path ? 'page' : undefined} onClick={() => navigate(tab.path)}>{tab.icon}<span>{tab.label}</span></button>)}
+        {visibleTabs.map((tab) => <button key={tab.path} className={activeTab === tab.path ? 'active' : ''} aria-current={activeTab === tab.path ? 'page' : undefined} onClick={() => navigate(tab.path)}>{tab.icon}<span>{tab.label}</span></button>)}
       </nav>}
     </div>
   );

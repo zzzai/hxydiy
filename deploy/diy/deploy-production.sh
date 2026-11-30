@@ -194,6 +194,9 @@ approved_migrations=(
   '20261126_inspection_areas.py'
   '20261126_inspection_workflow.py'
   '20261127_visit_callback_phone.py'
+  '20261201_personal_training.py'
+  '20261201_service_feedback.py'
+  '20261201_member_followups.py'
 )
 if ! diff -q \
   <(find "$previous_release/hxy-server/alembic/versions" -maxdepth 1 -type f -printf '%f\n' | sort) \

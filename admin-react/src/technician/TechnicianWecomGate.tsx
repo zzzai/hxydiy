@@ -9,13 +9,15 @@ export default function TechnicianWecomGate({ complete = false }: { complete?: b
   const loginPath = useRef(wecomLoginPath()).current;
   const verifiedRole = useRef<'technician' | 'manager'>();
   const weekly = useRef<{ text: string; epoch: number }>();
+  const workbenchPath = useRef<string>();
   const [showWeekly, setShowWeekly] = useState(false);
   const pending = useRef<Promise<boolean | void>>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    pending.current ||= complete ? completeWecomEntry((role, summary) => {
+    pending.current ||= complete ? completeWecomEntry((role, summary, target) => {
+      workbenchPath.current = target;
       verifiedRole.current = role;
       if (summary) weekly.current = { text: summary, epoch: getSessionEpoch() };
     }) : beginWecomEntry();
@@ -30,7 +32,7 @@ export default function TechnicianWecomGate({ complete = false }: { complete?: b
         const target = verifiedRole.current === 'manager'
           ? (hasManagerPendingDeepLink() ? '/store' : technicianMobileHome('manager', managerStaff?.technician_id))
           : '/today';
-        navigate(target, { replace: true });
+        navigate(workbenchPath.current ?? target, { replace: true });
       }
       else setError('本次登录已失效，请重新进入企业微信工作台。');
     }).catch(() => {

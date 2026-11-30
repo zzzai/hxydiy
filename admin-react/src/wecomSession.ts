@@ -2,12 +2,27 @@ import { interpretStaffLogin, type StaffLoginResponse } from './workspaceLogin.t
 import { ADMIN_TOKEN_KEY, TECHNICIAN_TOKEN_KEY, clearActiveStaffSession, readActiveAuthMethod, readActiveToken, writeStaffSession, browserPathname, isManagerMobilePath, readActiveStaff } from './staffSession.ts';
 
 type StaffSessionResponse = { token: string; staff: object; auth_method?: 'wecom' };
-type PendingEntry = { entry_nonce: string; attempt_id?: string; entry_path?: string; inspection_notice?: string };
+type PendingEntry = { entry_nonce: string; attempt_id?: string; entry_path?: string; inspection_notice?: string; workbench_notice?: string };
 export type PendingReview = { type: 'service_review' | 'visit_feedback'; id: number };
 export function parseManagerReview(raw: string | null): PendingReview | null {
   const match = raw?.match(/^(service_review|visit_feedback):([1-9][0-9]{0,15})$/);
   if (!match || !Number.isSafeInteger(Number(match[2]))) return null;
   return { type: match[1] as PendingReview['type'], id: Number(match[2]) };
+}
+const DELIVERY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function workbenchNoticeQuery(query: URLSearchParams): string | undefined {
+  const notices = [...query].filter(([key]) => key === 'training' || key === 'followup');
+  if (notices.length !== 1 || !DELIVERY_ID.test(notices[0][1])) return undefined;
+  return new URLSearchParams([[notices[0][0], notices[0][1].toLowerCase()]]).toString();
+}
+export function workbenchNoticePath(pending: Pick<PendingEntry, 'entry_path' | 'workbench_notice'>, role: 'technician' | 'manager'): string | undefined {
+  const entry = role === 'manager' ? '/technician/store/wecom' : '/technician/wecom';
+  if (pending.entry_path !== entry || !pending.workbench_notice) return undefined;
+  const canonical = workbenchNoticeQuery(new URLSearchParams(pending.workbench_notice));
+  if (!canonical) return undefined;
+  const [kind, delivery] = canonical.split('=');
+  const module = kind === 'training' ? 'training' : 'followups';
+  return (role === 'manager' ? '/store/' : '/') + module + '?notice=' + delivery;
 }
 const PENDING_KEY = 'hxy_wecom_pending';
 const MANAGER_INSPECTION_KEY = 'hxy_manager_pending_inspection';
@@ -141,7 +156,9 @@ export async function beginWecomEntry(): Promise<void> {
   rememberManagerOrder();
   rememberManagerReview();
   const entry_path = browserPathname();
-  const rawNotice = new URLSearchParams(window.location.search).get('notice') || '';
+  const query = new URLSearchParams(window.location.search);
+  const workbench_notice = workbenchNoticeQuery(query);
+  const rawNotice = query.get('notice') || '';
   const inspection_notice = isManagerMobilePath(entry_path) && /^[1-9][0-9]{0,9}\.[0-9a-f]{32}$/.test(rawNotice)
     ? rawNotice : undefined;
   clearStaffSession();
@@ -154,7 +171,7 @@ export async function beginWecomEntry(): Promise<void> {
     const destination = new URL(data.authorization_url);
     if (destination.origin !== 'https://open.weixin.qq.com' || destination.pathname !== '/connect/oauth2/authorize'
         || typeof data.attempt_id !== 'string' || !data.attempt_id) throw new Error('企业微信登录地址无效');
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ entry_nonce, attempt_id: data.attempt_id, entry_path, inspection_notice }));
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ entry_nonce, attempt_id: data.attempt_id, entry_path, inspection_notice, workbench_notice }));
     window.location.assign(destination.href);
   } catch (error) {
     if (getSessionEpoch() !== expectedEpoch || pendingEntry()?.entry_nonce !== entry_nonce) return;
@@ -162,7 +179,7 @@ export async function beginWecomEntry(): Promise<void> {
     throw error;
   }
 }
-export async function completeWecomEntry(onAccepted?: (role: 'technician' | 'manager', weeklySummary?: string) => void): Promise<boolean> {
+export async function completeWecomEntry(onAccepted?: (role: 'technician' | 'manager', weeklySummary?: string, workbenchPath?: string) => void): Promise<boolean> {
   const pending = pendingEntry();
   if (!pending?.attempt_id) return false;
   const expectedEpoch = getSessionEpoch();
@@ -183,7 +200,7 @@ export async function completeWecomEntry(onAccepted?: (role: 'technician' | 'man
       throw new Error('企业微信身份响应无效');
     }
     const accepted = commitStaffSession(data as StaffSessionResponse, expectedEpoch);
-    if (accepted) onAccepted?.('technician');
+    if (accepted) onAccepted?.('technician', undefined, workbenchNoticePath(pending, 'technician'));
     return accepted;
   }
   const workspace = Array.isArray(data.workspaces) && data.workspaces.length === 1 ? data.workspaces[0] : null;
@@ -199,7 +216,7 @@ export async function completeWecomEntry(onAccepted?: (role: 'technician' | 'man
   const session = interpretStaffLogin(data as StaffLoginResponse);
   if (session.kind !== 'ready' || session.staff.role !== 'manager') throw new Error('企业微信身份响应无效');
   const accepted = commitStaffSession({ token: session.token, staff: session.staff, auth_method: 'wecom' }, expectedEpoch);
-  if (accepted) onAccepted?.('manager', pending.inspection_notice && typeof data.inspection_weekly_summary === 'string' ? data.inspection_weekly_summary : undefined);
+  if (accepted) onAccepted?.('manager', pending.inspection_notice && typeof data.inspection_weekly_summary === 'string' ? data.inspection_weekly_summary : undefined, workbenchNoticePath(pending, 'manager'));
   return accepted;
 }
 if (typeof window !== 'undefined') {
