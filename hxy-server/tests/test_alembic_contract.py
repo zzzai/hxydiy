@@ -13,6 +13,13 @@ from app import models  # noqa: F401
 from app.db.session import Base
 
 
+WORKBENCH_TABLES = {
+    "training_observations", "personal_training_goals", "training_notification_outbox",
+    "technician_service_grants", "technician_service_notes", "technician_service_handoffs",
+    "member_followup_tasks", "member_followup_events", "member_followup_deliveries",
+}
+
+
 class AlembicContractTests(unittest.TestCase):
     def test_service_reference_revision_adds_version_confirmation_and_indexes(self):
         project_root = Path(__file__).resolve().parents[1]
@@ -86,7 +93,7 @@ class AlembicContractTests(unittest.TestCase):
     def test_production_sms_revision_upgrades_to_current_head(self):
         project_root = Path(__file__).resolve().parents[1]
         previous_metadata = MetaData()
-        excluded_tables = {
+        excluded_tables = WORKBENCH_TABLES | {
             "inspection_followups", "inspection_deliveries", "daily_area_photo_reviews",
             "learning_course_versions", "staff_learning_assignments", "staff_learning_events",
             "service_position_qrs", "customer_profile_records", "customer_profile_consents",
@@ -258,7 +265,7 @@ class AlembicContractTests(unittest.TestCase):
                 "service_position_qrs",
                 inspector.get_table_names(),
             )
-            self.assertTrue({"inspection_followups", "inspection_deliveries"}.issubset(inspector.get_table_names()))
+            self.assertTrue((WORKBENCH_TABLES | {"inspection_followups", "inspection_deliveries"}).issubset(inspector.get_table_names()))
             uniques = inspector.get_unique_constraints("inspection_followups")
             self.assertIn(["root_id", "sequence"], [item["column_names"] for item in uniques])
             delivery_keys = inspector.get_unique_constraints("inspection_deliveries")
@@ -280,7 +287,7 @@ class AlembicContractTests(unittest.TestCase):
 
     def test_catalog_option_migration_upgrades_the_previous_schema(self):
         project_root = Path(__file__).resolve().parents[1]
-        new_tables = {
+        new_tables = WORKBENCH_TABLES | {
             "inspection_followups", "inspection_deliveries", "daily_area_photo_reviews",
             "learning_course_versions", "staff_learning_assignments", "staff_learning_events",
             "project_catalog_versions",
