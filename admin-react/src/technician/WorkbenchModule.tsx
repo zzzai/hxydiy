@@ -25,14 +25,17 @@ export default function WorkbenchModule({ feature, access, manager = false }: Pr
     return <section className="tw-page"><p>本店暂未启用这项服务。</p><Link to={home}>回到工作台</Link></section>;
   }
   const deliveryId = params.get('notice') || undefined;
+  const rawGrant = params.get('grant');
+  const parsedGrant = rawGrant && /^[1-9]\d*$/.test(rawGrant) ? Number(rawGrant) : undefined;
+  const grantId = Number.isSafeInteger(parsedGrant) ? parsedGrant : undefined;
   const token = getToken();
   if (!token) return null;
   return <div className="tw-module">
     <Link className="tw-return" to={home}>‹ 回到{manager ? '门店工作台' : '今天'}</Link>
-    {feature === 'feedback' && <TechnicianCustomersWorkbench />}
+    {feature === 'feedback' && <TechnicianCustomersWorkbench followupsEnabled={access.value.followups} />}
     {feature === 'training' && <PersonalTrainingPanel deliveryId={deliveryId} onOpenLearning={openLesson} />}
     {feature === 'followups' && (manager
       ? <ManagerFollowupPanel token={token} scopeKey={access.value.store_id} deliveryId={deliveryId} taskId={params.get('task') || undefined} />
-      : <TechnicianFollowupPanel token={token} scopeKey={access.value.store_id} deliveryId={deliveryId} taskId={params.get('task') || undefined} />)}
+      : <TechnicianFollowupPanel token={token} scopeKey={access.value.store_id} deliveryId={deliveryId} taskId={params.get('task') || undefined} grantId={grantId} />)}
   </div>;
 }
