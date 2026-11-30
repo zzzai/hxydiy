@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     inspection_ai_enabled: bool = False
     inspection_ai_api_key: str = ""
     inspection_workflow_from: AwareDatetime | None = None
+    technician_training_stores: str = ""
+    technician_feedback_stores: str = ""
+    technician_followup_stores: str = ""
+    personal_training_delivery_enabled: bool = False
+    member_followup_delivery_enabled: bool = False
     inspection_wecom_enabled: bool = False
     inspection_weekly_binding_id: int | None = None
     inspection_weekly_binding_version: int | None = None
