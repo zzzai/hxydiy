@@ -1,0 +1,9 @@
+.tech-feedback{max-width:720px;margin:auto;padding:14px 12px 84px;color:var(--ink,#183c32)}
+.tech-feedback header,.tech-feedback article{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.tech-feedback h1{font-size:24px;margin:4px 0 12px}.tech-feedback h2{font-size:18px;margin:0}
+.tech-feedback-card{background:white;border:1px solid #dce9e2;border-radius:14px;padding:15px;margin:12px 0;display:grid;gap:11px}
+.tech-feedback-card p,.tech-feedback-card article p{margin:0;line-height:1.65}.tech-feedback small{color:#52675c}
+.tech-feedback-card label,.tech-feedback-card details{display:grid;gap:6px}.tech-feedback-card details>*{margin-top:6px}
+.tech-feedback-card .ant-btn{height:auto;min-height:38px;white-space:normal}.tech-feedback-card label>.ant-btn{justify-self:start}
+.tech-feedback-card summary{color:#145545;cursor:pointer;font-weight:600}.tech-feedback-card article{border-top:1px solid #e5ede8;padding-top:8px}
+.tech-feedback-card article p{flex-basis:100%}.tech-feedback-card .ant-qrcode{justify-self:center}

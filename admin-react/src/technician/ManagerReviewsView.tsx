@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Drawer, Input, Select, Spin, Tag } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
+import ManagerReviewSharing from './ManagerReviewSharing';
 import type { PendingReview } from '../wecomSession';
 import { getFeedback, getFeedbackDetail, updateFeedbackFollowUp } from '../api';
 
@@ -155,6 +156,7 @@ export default function ManagerReviewsView({ focus, onFocusConsumed, onChanged, 
         {saveError && <Alert type="error" showIcon message={saveError} />}
         <div className="manager-detail-intro"><span><Tag color={selected.rating <= 2 ? 'red' : 'gold'}>{selected.rating} 星</Tag></span><Tag color={statusColor[selected.follow_up_status]}>{statusText[selected.follow_up_status]}</Tag></div>
         <p className="manager-review-note">{selected.note || '顾客未填写文字评价'}</p>
+        {selected.feedback_type === 'service_review' && <ManagerReviewSharing key={selected.id} reviewId={selected.id} />}
         <dl className="manager-detail-meta">
           <div><dt>来源</dt><dd>{selected.feedback_type === 'visit_feedback' ? '到店扫码评价' : '服务评价'}</dd></div>
           <div><dt>标签</dt><dd>{selected.tags.join('、') || '未选择标签'}</dd></div>

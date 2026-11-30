@@ -1,0 +1,6 @@
+.service-confirm{max-width:520px;margin:auto;min-height:100dvh;padding:20px 18px 56px;background:white;color:#183c32;font-family:inherit}
+.service-confirm h1{font-size:25px}.service-confirm h2{font-size:20px}.service-confirm section{display:grid;gap:12px}
+.service-confirm p{margin:0;line-height:1.65}.service-confirm header,.service-confirm [role=alert],.service-confirm [role=status]{margin-bottom:16px}
+.service-confirm a{color:#145545}.service-confirm button,.service-confirm select{border:1px solid #bfd4c8;background:white;color:#145545;border-radius:9px;padding:10px 12px;font:inherit}
+.service-confirm .primary{background:#145545;color:white}.service-confirm label{line-height:1.6;display:block}.service-confirm label input{margin-right:8px}
+.service-confirm select,.service-confirm small{display:block;width:100%;margin-top:4px}.service-confirm button:disabled{opacity:.55}

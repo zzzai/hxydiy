@@ -12,10 +12,11 @@ export default function RecordLoginDialog({ open, selectionSessionId, selectionT
   selectionToken: string;
   onClose: () => void;
   onSuccess: (auth: CustomerAuth) => void;
-  purpose?: 'record' | 'report';
+  purpose?: 'record' | 'report' | 'service-consent';
   notice?: string;
 }) {
-  const copy = purpose === 'report' ? { title: '我的检测报告', detail: '用检测时的手机号登录，查看最近一次报告。', action: '登录并查看报告' } : customerLoginCopy('record');
+  const consent = purpose === 'service-consent';
+  const copy = consent ? { title: '确认本次服务记录', detail: '用会员手机号登录，查看门店、技师和您可选择的授权范围。', action: '登录并查看本次授权' } : purpose === 'report' ? { title: '我的检测报告', detail: '用检测时的手机号登录，查看最近一次报告。', action: '登录并查看报告' } : customerLoginCopy('record');
   const active = useRef(false);
   const submitting = useRef(false);
   useEffect(() => { active.current = open; return () => { active.current = false; }; }, [open]);
@@ -57,16 +58,16 @@ export default function RecordLoginDialog({ open, selectionSessionId, selectionT
   };
 
   const confirm = async () => {
-    if (purpose === 'report' && submitting.current) return;
+    if ((purpose === 'report' || consent) && submitting.current) return;
     if (!isValidPhone(phone) || code.length !== 6) return setError('请输入手机号和 6 位验证码');
     submitting.current = true;
     setBusy(true);
     setError('');
     try {
       const auth = await loginByPhone(phone, code, selectionSessionId, selectionToken);
-      if (purpose === 'report' && !active.current) return;
+      if ((purpose === 'report' || consent) && !active.current) return;
       writeCustomerAuth(auth);
-      await bindPendingGuestCoupons(auth.token);
+      if (!consent) await bindPendingGuestCoupons(auth.token);
       onSuccess(auth);
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : reason instanceof Error ? reason.message : '登录失败');
@@ -78,7 +79,7 @@ export default function RecordLoginDialog({ open, selectionSessionId, selectionT
 
   return (
     <div className={`coupon-login-page${purpose === 'report' ? ' report-entry-login' : ''}`} role="dialog" aria-modal="true" aria-labelledby={purpose === 'report' ? undefined : 'record-login-title'} aria-label={purpose === 'report' ? '查看我的检测报告' : undefined}>
-      <header><button type="button" aria-label="返回" onClick={onClose}><ArrowLeft size={22} /></button><strong>{purpose === 'report' ? '' : '查看服务记录'}</strong><span /></header>
+      <header><button type="button" aria-label="返回" onClick={onClose}><ArrowLeft size={22} /></button><strong>{purpose === 'report' ? '' : consent ? '本次服务授权' : '查看服务记录'}</strong><span /></header>
       <main>
         <section className="coupon-login-ticket">
           <UserRoundCheck size={28} />

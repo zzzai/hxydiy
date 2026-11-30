@@ -194,6 +194,7 @@ export default function ProfilePage({ open, auth, onClose, onAuthChange, initial
           </main>
         : reportsOpen ? <MyReports key={auth.token} token={auth.token} onVerify={() => { clearCustomerAuth(); onAuthChange(null); }} /> : (
           <main className="profile-body">
+            <a className="profile-consent-link" href="?view=service-confirm">我的服务授权</a>
             <ProfileMemberOverview key={auth.token} user={auth.user} membership={membership} consumption={consumption} showMemberCode={SHOW_DYNAMIC_MEMBER_CODE} onShowCode={() => setMemberCodeOpen(true)} />
             <h2 className="profile-overview-services-title">常用服务</h2>
             <nav className="profile-shortcuts" aria-label="常用功能">

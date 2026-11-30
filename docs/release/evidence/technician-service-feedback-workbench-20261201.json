@@ -1,0 +1,78 @@
+{
+  "generated_at": "2026-11-30T17:11:19.610376+00:00",
+  "baseline": "b55c71fc378c50f2a883b554a4bf77a3df46e353",
+  "scope": "isolated development with synthetic identities",
+  "postgresql": {
+    "suite": "test_technician_service_feedback_workbench",
+    "passed": 9,
+    "failed": 0,
+    "covers": [
+      "same-name members in two stores",
+      "same display number across stores",
+      "formal completion proof",
+      "once-only consent race",
+      "concurrent note replay",
+      "pilot disabled and withdrawal",
+      "legacy review endpoint disclosure and manager revocation",
+      "migration rollback protection"
+    ]
+  },
+  "sqlite": {
+    "passed": 54,
+    "failed": 0,
+    "skipped": 1,
+    "skip": "PostgreSQL-only concurrency",
+    "also_exercised": [
+      "workbench rollout scope",
+      "legacy completed-service handoff",
+      "legacy technician customer dossier"
+    ]
+  },
+  "browser": {
+    "engine": "Chromium",
+    "viewport_css_pixels": [
+      390,
+      844
+    ],
+    "api": "Uvicorn over loopback HTTP, isolated file-backed SQLite",
+    "technician_mount": "actual TechnicianCustomersWorkbench mounted in isolated /technician/customers BrowserRouter; shared application shell belongs to integration",
+    "customer_mount": "normal built diy-web root and service-confirm entry",
+    "completed": [
+      "technician entered compose, displayed one-use QR",
+      "authenticated synthetic member opened the code and approved pre-service access with followup unchecked",
+      "technician recorded request and no reply, proposed next-time handoff",
+      "member explicitly confirmed a structured preference on own screen",
+      "newly authorized same-store technician saw the selected preference without the original response",
+      "member revoked authorization; next technician no longer saw the shared preference",
+      "three browser surfaces fit 390px without horizontal overflow"
+    ],
+    "synthetic_boundary": [
+      "member session injected locally",
+      "QR link opened from the generated code; a physical camera was not exercised",
+      "next technician's second grant created through isolated API"
+    ],
+    "http_responses": 22,
+    "actual_messages_sent": 0
+  },
+  "ai": {
+    "provider_live": false,
+    "verified": [
+      "opt-in draft only",
+      "source-grounded permitted clauses",
+      "suppression of phone and private material",
+      "manual save after unavailable provider"
+    ]
+  },
+  "frontend": {
+    "admin_react": "npm run build passed",
+    "diy_web": "npm run build passed"
+  },
+  "log_sha256": {
+    "postgresql": "f3bc011cff4c3606cb9e758110865fafbd060a312c7e5a5fa4061a5718112d6e",
+    "sqlite": "5086806fe8e7951b9ed58a8a6fed72ca0b935ddf504ef6be510b9082897ad685",
+    "chromium": "9f4fc1c43d6da5bc004c628e04a1eaff1db03e79b80ed192bc6385f14b9ff4ff",
+    "technician_build": "171417a872dea81729bffd2a0bcb2a7b3585890082f150d9569926157db775c4",
+    "customer_build": "3f63e6bbb4343806388f3937e77e7cf40d0acdec0128647957a46f387ebc8045"
+  },
+  "field_acceptance": "pending"
+}

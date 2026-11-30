@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.technician import current_technician
+from app.core.workbench_scope import store_enabled
 from app.db.session import get_db
 from app.domain.customer_operational_tags import operational_tag_view
 from app.domain.technician_pricing import selection_pricing
@@ -144,6 +145,15 @@ def reviews(occupancy_id: int, request: Request, page: int = Query(1, ge=1), pag
     _reject_override(request)
     staff, technician = current_technician(authorization, db)
     occupancy, _, user = _scope(db, staff, technician, occupancy_id)
+    if store_enabled("feedback", staff.store_id):
+        from app.api.technician_review_sharing import shared_items
+        items = shared_items(db, staff, technician, customer_id=user.id)
+        start = (page - 1) * page_size
+        _audit(db, staff, occupancy, user, "reviews")
+        return {"items": [{"id": item["review_id"], "rating": None, "content": item["action"], "created_at": item["shared_at"],
+                           "feedback_type": "service", "source": "manager_shared", "tags": [],
+                           "projects": [{"name": item["project"], "quantity": 1}]} for item in items[start:start + page_size]],
+                "total": len(items), "page": page, "page_size": page_size}
     completed = select(PositionOccupancy.id).where(PositionOccupancy.selection_session_id == ServiceFeedback.selection_session_id, PositionOccupancy.store_id == staff.store_id, PositionOccupancy.actual_service_end_at.is_not(None)).exists()
     service = select(
         ServiceFeedback.id.label("id"), ServiceFeedback.rating.label("rating"), ServiceFeedback.note.label("content"), ServiceFeedback.created_at.label("created_at"),
