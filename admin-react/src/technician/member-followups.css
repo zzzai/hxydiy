@@ -1,0 +1,18 @@
+.fu-panel { color: #183c34; background: #fff; padding: 16px; border-radius: 14px; line-height: 1.55; text-align: left; overflow-wrap: anywhere; }
+.fu-panel h2, .fu-panel h3, .fu-panel h4 { margin: 12px 0 6px; color: #133e32; }
+.fu-panel p { margin: 8px 0; }
+.fu-panel button, .fu-panel .fu-action { display: inline-flex; justify-content: center; align-items: center; min-height: 42px; padding: 6px 14px; border: 1px solid #cbded5; border-radius: 9px; background: white; color: #184d3a; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.fu-panel button:disabled { opacity: .55; cursor: default; }
+.fu-panel .fu-action, .fu-panel .fu-primary { background: #1a6046; color: #fff; border-color: #1a6046; }
+.fu-panel fieldset { margin: 8px 0; padding: 0; border: 0; min-width: 0; }
+.fu-panel label { display: grid; gap: 4px; font-weight: 600; margin: 9px 0; }
+.fu-panel input, .fu-panel select, .fu-panel textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; font: inherit; color: #1c3c30; background: #fff; border: 1px solid #b9cfc3; border-radius: 8px; padding: 7px 9px; }
+.fu-panel select { text-overflow: ellipsis; }
+.fu-panel textarea { resize: vertical; min-height: 56px; }
+.fu-panel .fu-list, .fu-panel .fu-history { list-style: none; margin: 12px 0; padding: 0; }
+.fu-list li, .fu-history li { border-bottom: 1px solid #dde9e2; padding: 7px 0; }
+.fu-panel .fu-list button { display: grid; width: 100%; text-align: left; justify-content: stretch; gap: 4px; border: 0; }
+.fu-panel small, .fu-meta { display: block; color: #496456; font-weight: 400; }
+.fu-panel [role="alert"] { padding: 9px; background: #fbf4e5; color: #624927; }
+.fu-search { display: flex; align-items: end; gap: 8px; } .fu-search label { flex: 1; min-width: 0; margin: 0; }
+.fu-pages, .fu-transfer { margin-top: 12px; } .fu-compact { border-left: 3px solid #2b7254; }

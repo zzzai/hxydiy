@@ -1,0 +1,226 @@
+"""Manager and technician views of the same service follow-up."""
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from jose import jwt
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.admin import _current_staff
+from app.core.config import settings
+from app.db.session import get_db
+from app.models import Staff, User
+from app.models.member_followup import MemberFollowupDelivery as Delivery, MemberFollowupEvent as Event, MemberFollowupTask as Task
+from app.models.technician_service_feedback import TechnicianServiceGrant as Grant
+from app.schemas.member_followup import MemberFollowupAssign, MemberFollowupCreate, MemberFollowupHandoff, MemberFollowupResult
+from app.services import member_followups as follow
+from app.services.member_followup_dispatch import current_binding
+from app.services.technician_service_feedback import authorized_followup
+
+
+def actor_for(role):
+    def actor(authorization: str | None = Header(None), db: Session = Depends(get_db)):
+        current = _current_staff(authorization, db)
+        if not current.store_id or current.role != role:
+            follow.fail(403, "FOLLOWUP_ROLE_REQUIRED", "当前身份不能进入这个回访工作台")
+        follow.require_store(current.store_id)
+        staff = follow.staff_for_store(db, current.id, current.store_id, role=role)
+        if not staff:
+            follow.fail(403, "FOLLOWUP_STORE_REQUIRED", "请核对本店在岗身份后重新进入")
+        claims = jwt.decode(authorization[7:], settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        wecom = claims.get("auth_method") == "wecom"
+        return follow.Actor(staff.id, staff.store_id, role, staff.technician_id, staff.credentials_version,
+                            claims.get("external_identity_id") if wecom else None,
+                            claims.get("binding_version") if wecom else None)
+    return actor
+
+
+def restrict_request(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store, private"
+    allowed = {"keyword"} if request.url.path.endswith("/options") else set()
+    if request.method == "GET" and request.url.path.endswith("/member-followups"):
+        allowed = {"due_only", "offset"}
+    if set(request.query_params) - allowed:
+        follow.fail(422, "FOLLOWUP_SCOPE_OVERRIDE", "回访范围由当前登录身份确定")
+
+
+manager_router = APIRouter(prefix="/admin/v2/manager/member-followups", tags=["member-followups-manager"],
+                           dependencies=[Depends(restrict_request)])
+technician_router = APIRouter(prefix="/technician/member-followups", tags=["member-followups-technician"],
+                              dependencies=[Depends(restrict_request)])
+manager = actor_for("manager")
+technician = actor_for("technician")
+
+
+def store_options(db, staff, keyword):
+    now = follow.now()
+    used = select(Task.id).where(Task.store_id == Grant.store_id, Task.grant_id == Grant.id).exists()
+    stopped = select(Event.id).where(Event.store_id == Grant.store_id, Event.customer_id == Grant.customer_id,
+                                     Event.kind == "do_not_contact").exists()
+    query = (select(Grant, User).join(User, User.id == Grant.customer_id)
+             .where(Grant.store_id == staff.store_id, Grant.status == "authorized", Grant.revoked_at.is_(None),
+                    Grant.customer_confirmed_at.is_not(None), Grant.followup_expires_at > now,
+                    Grant.followup_channel.in_(("phone", "in_person")), ~used, ~stopped))
+    if staff.role == "technician":
+        query = query.where(Grant.staff_id == staff.id, Grant.technician_id == staff.technician_id)
+    keyword = keyword.strip()
+    if keyword:
+        condition = User.nickname.contains(keyword, autoescape=True)
+        if len(keyword) == 11 and keyword.isascii() and keyword.isdecimal():
+            condition = or_(condition, User.phone == keyword)
+        query = query.where(condition)
+    grants = []
+    for grant, user in db.execute(query.order_by(Grant.customer_confirmed_at.desc(), Grant.id.desc())):
+        if authorized_followup(db, grant_id=grant.id, store_id=staff.store_id, customer_id=user.id):
+            grants.append({"id": grant.id, "label": follow.member_label(user), "channel": grant.followup_channel,
+                           "confirmed_at": follow.utc(grant.customer_confirmed_at),
+                           "expires_at": follow.utc(grant.followup_expires_at)})
+            if len(grants) == 30:
+                break
+    return {"grants": grants, "staff": []}
+
+
+def store_assignees(db, staff):
+    employees = []
+    if staff.role == "manager":
+        ids = db.scalars(select(Staff.id).where(Staff.store_id == staff.store_id,
+                         Staff.role.in_(("manager", "technician")), Staff.status == "active").order_by(Staff.id))
+        for staff_id in ids:
+            owner = follow.staff_for_store(db, staff_id, staff.store_id)
+            if owner:
+                employees.append({"id": owner.id, "label": owner.name, "role": owner.role})
+    return {"grants": [], "staff": employees}
+
+
+def list_tasks(db, staff, due_only, offset):
+    query = select(Task.id).where(Task.store_id == staff.store_id)
+    if staff.role == "technician":
+        query = query.where(Task.owner_role == "technician", Task.owner_staff_id == staff.id)
+    if due_only:
+        query = query.where(Task.status.in_(follow.OPEN), Task.due_at <= follow.now())
+    query = query.order_by(Task.status.in_(follow.OPEN).desc(), Task.due_at.asc().nulls_last(),
+                           Task.created_at.desc(), Task.id)
+    ids = list(db.scalars(query)) if due_only else list(db.scalars(query.offset(offset).limit(41)))
+    items = []
+    for task_id in ids if due_only else ids[:40]:
+        task = follow.lock_task(db, task_id, staff.store_id)
+        if not task:
+            continue
+        follow.check_actor(db, staff, lock=True)
+        grant = follow.reconcile(db, task)
+        if staff.role == "manager" or (task.owner_staff_id == staff.id and task.owner_role == "technician"):
+            if not due_only or (grant and task.status in follow.OPEN and task.due_at and follow.utc(task.due_at) <= follow.now()):
+                items.append(follow.summary(db, task, grant, staff))
+        db.commit()
+        if due_only and items:
+            break
+    return {"items": items, "next_offset": offset + 40 if not due_only and len(ids) > 40 else None}
+
+
+def open_task(db, staff, task_id):
+    task = follow.lock_task(db, task_id, staff.store_id)
+    if not task:
+        follow.missing()
+    follow.check_actor(db, staff, lock=True)
+    grant = follow.reconcile(db, task)
+    if staff.role != "manager" and (task.owner_role != "technician" or task.owner_staff_id != staff.id):
+        db.commit()
+        follow.missing()
+    if not grant:
+        db.commit()
+        follow.fail(410, "FOLLOWUP_AUTHORITY_ENDED", "本次联系授权已结束")
+    item = follow.detail(db, task, grant, staff)
+    db.commit()
+    return item
+
+
+def open_notice(db, staff, delivery_id):
+    notice = db.get(Delivery, delivery_id)
+    if (not notice or staff.binding_id is None or notice.staff_id != staff.id
+            or notice.binding_id != staff.binding_id
+            or notice.binding_version != staff.binding_version):
+        follow.missing()
+    task = follow.lock_task(db, notice.task_id, staff.store_id)
+    if not task:
+        follow.missing()
+    follow.check_actor(db, staff, lock=True)
+    grant = follow.reconcile(db, task)
+    notice = follow.fresh(db, Delivery, delivery_id, lock=True)
+    identity = current_binding(db, task) if grant and task.owner_staff_id == staff.id else None
+    if (not identity or identity.id != notice.binding_id or identity.binding_version != notice.binding_version
+            or not grant or task.status not in follow.OPEN or notice.state not in ("accepted", "unknown", "claimed")
+            or notice.task_version != task.version or task.owner_staff_id != staff.id or task.owner_role != staff.role):
+        db.commit()
+        follow.missing()
+    item = follow.detail(db, task, grant, staff)
+    if not notice.opened_at:
+        notice.opened_at = follow.now()
+    db.commit()
+    return item
+
+
+def mutate(db, staff, action, subject, body, header_key):
+    key = follow.request_key(header_key)
+    digest = follow.fingerprint(action, subject, body)
+    try:
+        if action == "create":
+            result = follow.create(db, staff, staff.role, body, key, digest)
+        else:
+            result = follow.change(db, staff, staff.role, subject, action, body, key, digest)
+        db.commit()
+        return result
+    except IntegrityError:
+        db.rollback()
+        receipt = follow.replay(db, staff, key, digest)
+        if receipt:
+            return receipt
+        follow.fail(409, "FOLLOWUP_CHANGED", "另一次操作已更新回访，请刷新核对")
+
+
+def add_common_routes(router, actor):
+    @router.get("/options", name=f"{actor.__name__}_{router.tags[0]}_options")
+    def options(keyword: str = Query("", max_length=64), staff=Depends(actor), db: Session = Depends(get_db)):
+        return store_options(db, staff, keyword)
+
+    @router.get("", name=f"{router.tags[0]}_list")
+    def tasks(due_only: bool = False, offset: int = Query(0, ge=0), staff=Depends(actor), db: Session = Depends(get_db)):
+        return list_tasks(db, staff, due_only, offset)
+
+    @router.post("", name=f"{router.tags[0]}_create")
+    def create(body: MemberFollowupCreate, key: str | None = Header(None, alias="Idempotency-Key"),
+               staff=Depends(actor), db: Session = Depends(get_db)):
+        return mutate(db, staff, "create", body.grant_id, body, key)
+
+    @router.get("/notices/{delivery_id}", name=f"{router.tags[0]}_notice")
+    def notice(delivery_id: str, staff=Depends(actor), db: Session = Depends(get_db)):
+        return open_notice(db, staff, delivery_id)
+
+    @router.get("/{task_id}", name=f"{router.tags[0]}_detail")
+    def detail(task_id: str, staff=Depends(actor), db: Session = Depends(get_db)):
+        return open_task(db, staff, task_id)
+
+    @router.post("/{task_id}/result", name=f"{router.tags[0]}_result")
+    def result(task_id: str, body: MemberFollowupResult, key: str | None = Header(None, alias="Idempotency-Key"),
+               staff=Depends(actor), db: Session = Depends(get_db)):
+        return mutate(db, staff, "result", task_id, body, key)
+
+
+@manager_router.get("/assignees")
+def assignees(staff=Depends(manager), db: Session = Depends(get_db)):
+    return store_assignees(db, staff)
+
+
+add_common_routes(manager_router, manager)
+add_common_routes(technician_router, technician)
+
+
+@manager_router.post("/{task_id}/assign")
+def assign(task_id: str, body: MemberFollowupAssign, key: str | None = Header(None, alias="Idempotency-Key"),
+           staff=Depends(manager), db: Session = Depends(get_db)):
+    return mutate(db, staff, "assign", task_id, body, key)
+
+
+@technician_router.post("/{task_id}/handoff")
+def handoff(task_id: str, body: MemberFollowupHandoff, key: str | None = Header(None, alias="Idempotency-Key"),
+            staff=Depends(technician), db: Session = Depends(get_db)):
+    return mutate(db, staff, "handoff", task_id, body, key)
