@@ -8,7 +8,7 @@ export type Grant = {
 };
 export type Fields = { customer_request: string; action: string; response: string; private_note: string };
 export type Note = Fields & { id: number; grant_id: number | null; proposed: string[]; reviewed: boolean; created_at: string };
-export type Context = Grant & { can_read_previous: boolean; handoffs: { label: string; confirmed_at: string }[]; note: Note | null };
+export type Context = Grant & { can_schedule_followup: boolean; followup_expires_at: string | null; can_read_previous: boolean; handoffs: { label: string; confirmed_at: string }[]; note: Note | null };
 export type Home = {
   services: { occupancy_id: number; nickname: string; ended: boolean; at: string | null }[];
   grants: Grant[]; notes: Note[]; options: Record<string, string>;

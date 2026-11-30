@@ -294,6 +294,26 @@ def test_ai_uses_only_approved_clauses_and_never_saves_or_contacts(env):
     save(e, g)
 
 
+def test_followup_entry_requires_live_contact_and_both_store_features(env, monkeypatch):
+    e = env
+    monkeypatch.setattr(settings, "technician_followup_stores", str(e.stores[1]))
+    g = issue(e); accept(e, g, channel="in_person")
+    assert context(e, g, 0)["can_schedule_followup"] is False
+    monkeypatch.setattr(settings, "technician_followup_stores", str(e.stores[0]))
+    assert context(e, g, 0)["can_schedule_followup"] is True
+    save(e, g)
+    assert context(e, g, 0)["can_schedule_followup"] is True
+    assert e.http.get(STAFF + f"/grants/{g['id']}", headers=e.tech[1]).status_code == 404
+    with e.session.begin() as db:
+        db.get(Grant, g["id"]).followup_expires_at = now() - timedelta(seconds=1)
+    assert context(e, g, 0)["can_schedule_followup"] is False
+    silent = issue(e); accept(e, silent)
+    assert context(e, silent, 0)["can_schedule_followup"] is False
+    stopped = issue(e); accept(e, stopped, channel="phone")
+    ok(e.http.delete(CUSTOMER + f"/mine/{stopped['id']}/followup", headers=e.users[0]))
+    assert context(e, stopped, 0)["can_schedule_followup"] is False
+
+
 def test_disabled_store_has_only_personal_withdrawal(env):
     e = env; g = issue(e); accept(e, g, channel="in_person"); save(e, g, proposed=["quiet"])
     pending = issue(e)

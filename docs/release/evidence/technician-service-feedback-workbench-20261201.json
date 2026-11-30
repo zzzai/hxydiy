@@ -74,5 +74,32 @@
     "technician_build": "171417a872dea81729bffd2a0bcb2a7b3585890082f150d9569926157db775c4",
     "customer_build": "3f63e6bbb4343806388f3937e77e7cf40d0acdec0128647957a46f387ebc8045"
   },
-  "field_acceptance": "pending"
+  "field_acceptance": "pending",
+  "followup_bridge": {
+    "baseline": "3b575a1b132c68ca5ef835e8ea4c21d6ae65d254",
+    "verified_at": "2026-11-30T17:22:30.190056+00:00",
+    "postgresql_passed": 10,
+    "sqlite_passed": 9,
+    "sqlite_skipped": 1,
+    "admin_build": "passed",
+    "browser": "actual TechnicianCustomersWorkbench in a BrowserRouter at 390 CSS pixels, Uvicorn over loopback and synthetic SQLite",
+    "normal_entry": [
+      "view granted customer then arrange followup",
+      "save feedback then arrange followup"
+    ],
+    "destination": "/technician/followups?grant=<authorized grant ID>",
+    "suppressed": [
+      "staff-shell flag disabled",
+      "no customer contact permission",
+      "contact permission expired",
+      "authority withdrawn between render and click"
+    ],
+    "target_boundary": "isolated route receiver confirmed exact path and query; follow-up workflow belongs to its integration owner",
+    "logs_sha256": {
+      "pg": "88e4b288f71066ecdb8a83bdcdaf8de265c55e085afdc828d24392d3e754ea4f",
+      "sqlite": "447e84042d6dd47373fc33336181bf750e1612b935ed7739f6c43e1d5f58dad1",
+      "browser": "e790a38182660d1b973ae9c5d5cdfa5b18e39b80acab2e80c1e2756227fa9cb5",
+      "build": "e8bf4cff734ece30cb4f3e4c7477571051377ab14b9786b23f2279016c66cfdc"
+    }
+  }
 }

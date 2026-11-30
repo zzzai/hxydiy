@@ -20,7 +20,7 @@ from app.models import PositionOccupancy, Staff, Store, Technician, User
 from app.models.technician_service_feedback import TechnicianServiceGrant as Grant, TechnicianServiceHandoff as Handoff, TechnicianServiceNote as Note
 from app.services.technician_feedback_draft import draft as prepare_draft, provider as draft_provider
 from app.services.technician_service_feedback import (
-    OPTIONS, audit, available_owner, can_read_previous, digest, fail, formal_service, formal_services, now,
+    OPTIONS, audit, authorized_followup, available_owner, can_read_previous, digest, fail, formal_service, formal_services, now,
     own_grant, prior_handoffs, require_enabled, token_for, utc,
 )
 
@@ -215,7 +215,10 @@ def context(grant_id: int, authorization: str | None = Header(None), db: Session
     if facts:
         audit(db, "staff", staff.id, staff.store_id, "tech_service_read_handoffs", "service_grant", g.id)
         db.commit()
-    return {**description(db, g), "can_read_previous": readable, "handoffs": facts, "note": note_view(note) if note else None}
+    can_schedule = bool(g.customer_id and store_enabled("followups", g.store_id) and authorized_followup(
+        db, grant_id=g.id, store_id=g.store_id, customer_id=g.customer_id))
+    return {**description(db, g), "can_read_previous": readable, "handoffs": facts,
+            "can_schedule_followup": can_schedule, "note": note_view(note) if note else None}
 
 
 @router.post(STAFF + "/notes")

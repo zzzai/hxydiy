@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Input, QRCode } from 'antd';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { choicesByDimension, errorText, feedbackApi, localTime, requestKey,
   type Context, type DraftItem, type Excerpt, type Fields, type Grant, type Home } from './serviceFeedbackApi';
 import './technician-service-feedback.css';
@@ -64,12 +64,21 @@ function NoteForm({ grant, options, onSaved, reviewId }: { reviewId?: number; gr
   </section>;
 }
 
-export default function TechnicianCustomersWorkbench() {
+function canArrangeFollowup(detail: Context | null) {
+  if (!detail?.can_schedule_followup || !detail.followup_expires_at) return false;
+  const expiry = detail.followup_expires_at;
+  return Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(expiry) ? expiry : expiry + 'Z') > Date.now();
+}
+
+export default function TechnicianCustomersWorkbench({ followupsEnabled = false }: { followupsEnabled?: boolean } = {}) {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const compose = params.get('compose') === '1';
   const [home, setHome] = useState<Home | null>(null);
   const [excerpts, setExcerpts] = useState<Excerpt[]>([]);
   const [selected, setSelected] = useState<Grant | null>(null);
+  const [savedGrantId, setSavedGrantId] = useState<number>();
+  const [checkingFollowup, setCheckingFollowup] = useState(false);
   const [detail, setDetail] = useState<Context | null>(null);
   const [improvement, setImprovement] = useState<number>();
   const [privateMode, setPrivateMode] = useState(false);
@@ -97,7 +106,9 @@ export default function TechnicianCustomersWorkbench() {
     window.addEventListener('focus', check); document.addEventListener('visibilitychange', check);
     return () => { active.current = false; ++request.current; window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check); };
   }, [refresh]);
-  const id = selected?.id;
+  const id = selected?.id ?? savedGrantId;
+  const currentGrant = useRef(id);
+  currentGrant.current = id;
   useEffect(() => {
     setDetail(null);
     if (!id) return;
@@ -112,9 +123,9 @@ export default function TechnicianCustomersWorkbench() {
     const timer = window.setInterval(() => void check(), 8000);
     window.addEventListener('focus', check);
     return () => { live = false; window.clearInterval(timer); window.removeEventListener('focus', check); };
-  }, [id]);
+  }, [id, savedGrantId]);
 
-  function reset(write = false) { setSelected(null); setDetail(null); setPrivateMode(false); setImprovement(undefined); setError(''); setParams(write ? { compose: '1' } : {}); }
+  function reset(write = false) { setSelected(null); setSavedGrantId(undefined); setDetail(null); setPrivateMode(false); setImprovement(undefined); setError(''); setParams(write ? { compose: '1' } : {}); }
   async function open(phase: 'before' | 'after', occupancy?: number) {
     if (issuing.current) return;
     issuing.current = true; setBusy(true); setNotice(''); setError('');
@@ -122,11 +133,30 @@ export default function TechnicianCustomersWorkbench() {
     issueKeys.current[label] ||= requestKey();
     try {
       const grant = await feedbackApi.issue(issueKeys.current[label], phase, occupancy);
-      if (active.current) { setSelected(grant); setPrivateMode(false); delete issueKeys.current[label]; setParams({ compose: '1' }); }
+      if (active.current) { setSavedGrantId(undefined); setSelected(grant); setPrivateMode(false); delete issueKeys.current[label]; setParams({ compose: '1' }); }
     } catch (e) { if (active.current) setError(errorText(e)); }
     finally { issuing.current = false; if (active.current) setBusy(false); }
   }
-  function saved() { reset(); setNotice('已保存，可在本人近期记录中查看。'); void refresh(); }
+  function saved() {
+    const grantId = selected?.id;
+    reset();
+    if (followupsEnabled && grantId) setSavedGrantId(grantId);
+    setNotice('已保存，可在本人近期记录中查看。');
+    void refresh();
+  }
+  async function arrangeFollowup() {
+    if (!followupsEnabled || !id || checkingFollowup) return;
+    setCheckingFollowup(true);
+    try {
+      const fresh = await feedbackApi.context(id);
+      if (!active.current || currentGrant.current !== id) return;
+      setDetail(fresh);
+      if (canArrangeFollowup(fresh)) navigate('/followups?grant=' + id);
+      else setError('本次联系授权已不可用。');
+    } catch (e) {
+      if (active.current && currentGrant.current === id) { setDetail(null); setError(errorText(e)); }
+    } finally { if (active.current) setCheckingFollowup(false); }
+  }
   const serviceList = home?.services.map(service => <Button key={service.occupancy_id} disabled={busy}
     onClick={() => void open(service.ended ? 'after' : 'before', service.occupancy_id)}>
     {service.nickname} · {localTime(service.at)} · {service.ended ? '已完成' : '服务中'}</Button>);
@@ -136,6 +166,8 @@ export default function TechnicianCustomersWorkbench() {
   return <section className="tech-feedback" aria-label="顾客与服务反馈"><header><h1>{compose ? '记服务反馈' : '顾客要点'}</h1>
     <Button onClick={() => { reset(!compose); setNotice(''); }}>{compose ? '返回本人记录' : '记服务反馈'}</Button></header>
     {notice && <Alert type="success" message={notice} />}
+    {followupsEnabled && detail?.id === id && canArrangeFollowup(detail) &&
+      <Button loading={checkingFollowup} onClick={() => void arrangeFollowup()}>约定回访</Button>}
     {error && <Alert type="error" message={error} action={<Button onClick={() => void refresh()}>重试</Button>} />}
     {!home && !error && <p role="status">正在读取本人服务…</p>}
     {home && compose && !selected && !privateMode && <>
@@ -158,7 +190,7 @@ export default function TechnicianCustomersWorkbench() {
         : <NoteForm key={selected.id} grant={selected} options={home.options} onSaved={saved} />)}
       <Button onClick={() => { setSelected(null); setDetail(null); }}>选择其他记录方式</Button></>}
     {home && !compose && <><Link to="/history">查看本人正式服务历史</Link>{Boolean(home.grants.some(g => g.status === 'authorized')) && <section className="tech-feedback-card"><h2>本人近期顾客</h2>
-      {home.grants.filter(g => g.status === 'authorized').map(g => <Button key={g.id} onClick={() => { setSelected(g); setParams({ compose: '1' }); }}>{g.nickname || '本次顾客'} · {g.source === 'formal' ? '正式服务' : '线下确认'} · 第 {g.id} 次记录</Button>)}</section>}
+      {home.grants.filter(g => g.status === 'authorized').map(g => <Button key={g.id} onClick={() => { setSavedGrantId(undefined); setSelected(g); setParams({ compose: '1' }); }}>{g.nickname || '本次顾客'} · {g.source === 'formal' ? '正式服务' : '线下确认'} · 第 {g.id} 次记录</Button>)}</section>}
       {!!excerpts.length && <section className="tech-feedback-card"><h2>店长确认分享的反馈</h2>{excerpts.map((entry, i) => <p key={i}>{entry.project} · {entry.action} <Button onClick={() => { reset(true); setImprovement(entry.review_id); setPrivateMode(true); }}>记下次准备怎么改</Button></p>)}</section>}
       <section className="tech-feedback-card"><h2>本人近期记录</h2>{home.notes.length ? home.notes.map(n => <article key={n.id}><strong>{n.grant_id ? '本次服务反馈' : '本人私有随记'}</strong><small>{localTime(n.created_at)}</small>
         <p>{[n.customer_request, n.action, n.response, n.private_note].filter(Boolean).join(' · ')}</p>{!!n.proposed.length && <small>{n.reviewed ? '顾客已核对交接项' : '待顾客确认交接项'}</small>}</article>) : <p>暂无本人反馈记录。</p>}</section></>}
