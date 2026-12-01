@@ -1824,6 +1824,85 @@
         "title": "CustomerProfileRecordIn",
         "type": "object"
       },
+      "DailyPolicy": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "managerAvailable": {
+            "title": "Manageravailable",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "roster": {
+            "items": {
+              "$ref": "#/components/schemas/RosterEntry"
+            },
+            "title": "Roster",
+            "type": "array"
+          },
+          "selected": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Selected",
+            "type": "array"
+          },
+          "storeId": {
+            "title": "Storeid",
+            "type": "integer"
+          },
+          "unavailableCount": {
+            "title": "Unavailablecount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "storeId",
+          "revision",
+          "enabled",
+          "roster",
+          "selected",
+          "unavailableCount",
+          "managerAvailable"
+        ],
+        "title": "DailyPolicy",
+        "type": "object"
+      },
+      "DailyRoster": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "staff_ids": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "title": "Staff Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "staff_ids",
+          "expected_revision"
+        ],
+        "title": "DailyRoster",
+        "type": "object"
+      },
       "DirectUploadCompleteRequest": {
         "properties": {
           "ticket": {
@@ -5847,6 +5926,24 @@
           "action"
         ],
         "title": "RoomOperateIn",
+        "type": "object"
+      },
+      "RosterEntry": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RosterEntry",
         "type": "object"
       },
       "SegmentIn": {
@@ -27702,6 +27799,112 @@
           }
         },
         "summary": "Coach",
+        "tags": [
+          "staff-learning"
+        ]
+      }
+    },
+    "/api/v1/staff-learning/daily-automation": {
+      "get": {
+        "operationId": "get_daily_automation_api_v1_staff_learning_daily_automation_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Daily Automation",
+        "tags": [
+          "staff-learning"
+        ]
+      },
+      "put": {
+        "operationId": "update_daily_automation_api_v1_staff_learning_daily_automation_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyRoster"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Daily Automation",
         "tags": [
           "staff-learning"
         ]

@@ -4,6 +4,7 @@ import { client, getStaff } from '../../api';
 import { requestErrorMessage } from '../../requestError';
 import { LearningEntry } from './LearningPage';
 import DailyLearningPage from './DailyLearningPage';
+import DailyAutomationControl from './DailyAutomationControl';
 import TodayLesson from './TodayLesson';
 import type { LearningActor, LearningAssignment, LearningCourse, LearningGateway } from './learningModel';
 import { shanghaiDay } from './dailyLearningModel';
@@ -168,7 +169,7 @@ export default function LearningLive({ entry = false, todayEntry = false, traini
     <label htmlFor="learning-date">学习日期（北京时间）<input id="learning-date" type="date" required value={learningDate} disabled={busy} onChange={e=>{setLearningDate(e.target.value);changedSchedule();}}/></label>
     <label htmlFor="learning-due">当天截止<input id="learning-due" type="time" required value={dueTime} disabled={busy} onChange={e=>{setDueTime(e.target.value);changedSchedule();}}/></label>
   </div>;
-  const arrangeForm=data.actor.role==='manager' && <section className="dl-arrange">
+  const arrangeForm=data.actor.role==='manager' && <>{trainingEnabled && <DailyAutomationControl actor={data.actor}/>}<section className="dl-arrange">
       <button className="dl-secondary" aria-expanded={assigning} onClick={()=>setAssigning(value=>!value)}>安排学习</button>
       {assigning && (data.roster.length ? <form onSubmit={arrange}>
         <label htmlFor="learning-person">安排给谁</label><select id="learning-person" value={learner} disabled={busy} onChange={event=>{setLearner(event.target.value);changedSchedule();}} required>
@@ -181,6 +182,6 @@ export default function LearningLive({ entry = false, todayEntry = false, traini
           {busy ? '正在安排…' : report?.errors.length ? '重试未安排的 ' + report.errors.length + ' 人' : learner === 'all' ? '确认安排给 ' + data.roster.length + ' 人' : '确认安排'}</button>
         {report && <div role="status"><p>已安排 {report.done}/{report.total} 人。</p>{report.errors.map(message=><p key={message}>{message}</p>)}</div>}
       </form> : <p className="dl-muted">本店暂无可安排的技师。请先核对在岗技师及其企微绑定，再刷新名单。</p>)}
-    </section>;
+    </section></>;
   return <DailyLearningPage key={identityKey+':'+tasks(data).map(a=>a.id).join(':')} actor={data.actor} courses={data.courses} gateway={gateway} arrange={arrangeForm} scheduleControls={scheduleControls} learningDate={learningDate} dueTime={dueTime} today={today} roster={data.roster} storeName={getStaff()?.store_name} aiCoachEnabled={ai.coach} aiPlanEnabled={ai.plan}/>;
 }

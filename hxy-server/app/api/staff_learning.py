@@ -1,26 +1,25 @@
-import hashlib
-import json
 import time
-import uuid
 from datetime import UTC, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.admin import _current_staff, normalize_staff_role
 from app.api.technician import current_technician
 from app.core.config import settings
 from app.db.session import get_db
+from app.domain import foot_practice_bank as bank
 from app.domain.learning_content import applies_to_store
-from app.domain.learning_cycle import new_daily_payload
 from app.domain.learning_daily import SHANGHAI, daily_projection, normalize_plan
 from app.domain.service_record_status import pending_record_summary
 from app.models import AuditLog, ServiceFeedback, Staff, Store
-from app.models.operations import Technician
 from app.models.staff_learning import LearningCourseVersion, StaffLearningAssignment, StaffLearningEvent
 from app.schemas.staff_learning import LearningActionIn, LearningAssignmentIn, LearningCoachIn, LearningWeeklyPlanIn
+from app.services.learning_assignments import (
+    assign_course, assignable_courses, available, checked_content, content_hash, error, record, roster_query,
+)
+from app.services.learning_practice import add_automatic_practice
 from app.services.learning_ai import (
     LearningAIError,
     LearningAIProvider,
@@ -31,14 +30,6 @@ from app.services.learning_ai import (
 )
 
 router = APIRouter(prefix="/staff-learning", tags=["staff-learning"])
-
-
-def error(status, code, message):
-    return HTTPException(status, detail={"code": code, "message": message})
-
-
-def content_hash(value):
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def actor(authorization, db, request, *, enabled=True):
@@ -55,25 +46,6 @@ def actor(authorization, db, request, *, enabled=True):
     if enabled and not settings.staff_learning_enabled:
         raise error(404, "LEARNING_DISABLED", "学习功能尚未开放")
     return staff, role
-
-
-def available(course):
-    return course.status == "published" and bool(course.approval_reference.strip()) or (
-        course.status == "pilot" and settings.environment in {"local", "test"}
-    )
-
-
-def assignable_courses(courses, store_id):
-    active = [c for c in courses if available(c) and applies_to_store(c.content, store_id)]
-    replaced = {(c.code, c.content["replacesVersion"]) for c in active if "replacesVersion" in c.content}
-    eligible = [c for c in active if (c.code, c.version) not in replaced]
-    return sorted(eligible, key=lambda c: "storeIds" not in c.content)
-
-
-def checked_content(course):
-    if content_hash(course.content) != course.content_sha256:
-        raise error(409, "LEARNING_CONTENT_CHANGED", "课程版本内容需要核验，请联系课程负责人")
-    return course.content
 
 
 def validate_section_order(content, sections_read, section_id):
@@ -104,13 +76,6 @@ def public_course(course):
 
 def iso(value):
     return value.replace(tzinfo=timezone.utc).isoformat() if value.tzinfo is None else value.isoformat()
-
-
-def roster_query(store_id):
-    return select(Staff).join(Technician, Staff.technician_id == Technician.id).where(
-        Staff.store_id == store_id, Technician.store_id == store_id,
-        Staff.role == "technician", Staff.status == "active", Technician.status.in_(["available", "busy"])
-    ).order_by(Staff.id)
 
 
 def snapshot(db, staff, role):
@@ -185,11 +150,6 @@ def receipt(db, staff, request_id, fingerprint):
     return event
 
 
-def record(db, staff, assignment, kind, request_id, fingerprint, payload):
-    db.add(StaffLearningEvent(id=str(uuid.uuid4()), store_id=staff.store_id, assignment_id=assignment.id,
-        actor_id=staff.id, actor_name=staff.name, request_id=request_id, assignment_revision=assignment.revision, fingerprint=fingerprint, kind=kind, payload=payload))
-
-
 @router.get("/status")
 def status(request: Request, authorization: str | None = Header(None), db: Session = Depends(get_db)):
     actor(authorization, db, request, enabled=False)
@@ -233,38 +193,7 @@ def assign(body: LearningAssignmentIn, request: Request, authorization: str | No
     if course is None:
         raise error(409, "LEARNING_COURSE_UNAVAILABLE", "该课程尚未开放安排")
     checked_content(course)
-    item = db.scalar(select(StaffLearningAssignment).where(
-        StaffLearningAssignment.store_id == staff.store_id, StaffLearningAssignment.staff_id == learner.id,
-        StaffLearningAssignment.course_version_id == course.id
-    ).with_for_update())
-    if not item:
-        # A savepoint handles two managers assigning the same course concurrently.
-        try:
-            with db.begin_nested():
-                item = StaffLearningAssignment(id=str(uuid.uuid4()), store_id=staff.store_id, staff_id=learner.id,
-                    staff_name=learner.name, course_version_id=course.id, assigned_by=staff.id, revision=0, sections_read=[])
-                db.add(item)
-                db.flush()
-        except IntegrityError:
-            item = db.scalar(select(StaffLearningAssignment).where(
-                StaffLearningAssignment.store_id == staff.store_id, StaffLearningAssignment.staff_id == learner.id,
-                StaffLearningAssignment.course_version_id == course.id
-            ))
-            if item is None:
-                raise
-    payload = {}
-    if plan is not None:
-        existing = next((event for event in db.scalars(select(StaffLearningEvent).where(
-            StaffLearningEvent.assignment_id == item.id, StaffLearningEvent.kind == "assign"
-        )) if event.payload.get("daily_plan", {}).get("learning_date") == plan["learning_date"]), None)
-        if existing:
-            if existing.payload["daily_plan"] != plan:
-                raise error(409, "LEARNING_DATE_ALREADY_ASSIGNED", "这一天已安排本课，请保留原截止时间")
-            payload = {"daily_plan_replay": existing.id}
-        else:
-            item.revision += 1
-            payload = new_daily_payload(plan, course, staff.store_id)
-    record(db, staff, item, "assign", body.request_id, fingerprint, payload)
+    assign_course(db, staff, learner, course, plan, body.request_id, fingerprint)
     db.commit()
     return snapshot(db, staff, role)
 
@@ -320,7 +249,13 @@ def action(assignment_id: str, body: LearningActionIn, request: Request, authori
     if body.daily_plan_id:
         payload["daily_plan_id"] = body.daily_plan_id
     item.revision += 1
-    record(db, staff, item, body.kind, body.request_id, fingerprint, payload)
+    event = record(db, staff, item, body.kind, body.request_id, fingerprint, payload)
+    if (body.daily_plan_id and body.kind == "submit" and not daily["attempts"]
+            and plan.payload.get("automatic_policy_id") and plan.payload.get("practice_version") == bank.PRACTICE_VERSION
+            and payload["correct"] != payload["total"]):
+        db.flush()
+        skills = bank.wrong_skills(content["questions"], body.answers)
+        add_automatic_practice(db, plan, item, event, event, skills, event.created_at)
     db.commit()
     return snapshot(db, staff, role)
 

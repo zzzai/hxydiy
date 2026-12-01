@@ -5,13 +5,14 @@ from fastapi import FastAPI
 
 from app.api import admin, admin_catalog, admin_v2, auth, catalog, coupons, health, integrations, occupancies, operations, orders, payments, selections, share, technician, technician_admin, tracking, media, visit_feedback, wechat_official
 from app.core.config import settings
-from app.api import learning_cycle, learning_tryouts, tcm_reports, staff_workbench, personal_training, technician_service_feedback, member_followups
+from app.api import daily_learning, learning_cycle, learning_tryouts, tcm_reports, staff_workbench, personal_training, technician_service_feedback, member_followups
 from app.api import technician_customers, wecom_staff, staff_learning, manager_coupons, manager_daily
 from app.core.staff_access import bind_staff_request_scope, reset_staff_request_scope
 from app.openapi import install_admin_catalog_openapi
 from app.release_static import mount_release_static_files
 from app.services.occupancy_scheduler import start_occupancy_scheduler, stop_occupancy_scheduler
 from app.services.service_anomaly_scheduler import start_service_anomaly_scheduler, stop_service_anomaly_scheduler
+from app.services.daily_learning import run_worker as schedule_daily_learning
 from app.services.workbench_notifications import enabled as workbench_notifications_enabled, run_worker as deliver_workbench_notices
 from app.services.inspection_reviews import run_worker as inspect_photos
 from app.services.inspection_dispatch import enabled as inspection_dispatch_enabled, run_dispatcher
@@ -25,11 +26,15 @@ async def lifespan(_: FastAPI):
     inspection_worker = asyncio.create_task(inspect_photos()) if settings.inspection_ai_ready else None
     delivery_worker = asyncio.create_task(run_dispatcher()) if inspection_dispatch_enabled() else None
     stop_notices = asyncio.Event()
+    learning_worker = (asyncio.create_task(schedule_daily_learning(stop_notices))
+                       if settings.staff_learning_enabled and settings.technician_training_stores else None)
     notice_worker = asyncio.create_task(deliver_workbench_notices(stop_notices)) if workbench_notifications_enabled() else None
     try:
         yield
     finally:
         stop_notices.set()
+        if learning_worker is not None:
+            await learning_worker
         if notice_worker is not None:
             await notice_worker
         if delivery_worker is not None:
@@ -108,6 +113,7 @@ app.include_router(technician.router, prefix="/api/v1")
 app.include_router(technician_customers.router, prefix="/api/v1")
 app.include_router(wecom_staff.router, prefix="/api/v1")
 app.include_router(staff_learning.router, prefix="/api/v1")
+app.include_router(daily_learning.router, prefix="/api/v1")
 app.include_router(learning_cycle.router, prefix="/api/v1")
 app.include_router(learning_tryouts.router, prefix="/api/v1")
 app.include_router(manager_coupons.router, prefix="/api/v1")

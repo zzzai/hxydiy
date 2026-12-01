@@ -20,6 +20,7 @@ from app.models import Staff
 from app.models.learning_cycle import LearningActivitySpan as Span, LearningPracticeEvent as Practice
 from app.models.staff_learning import LearningCourseVersion as Course, StaffLearningAssignment as Assignment, StaffLearningEvent as Event
 from app.services.learning_cycle_coach import METHODS, recommend_order
+from app.services.learning_practice import add_automatic_practice, plan_history
 
 router = APIRouter(prefix="/staff-learning", tags=["staff-learning"])
 MAX_INTERVAL_SECONDS = 35
@@ -72,23 +73,6 @@ def load_plan(db, staff, role, plan_id, *, lock=False):
     if row is None:
         raise error(404, "LEARNING_PLAN_UNAVAILABLE", "未找到可查看的每日学习安排")
     return row
-
-
-def plan_history(db, plans):
-    first, practice = {}, defaultdict(list)
-    if not plans:
-        return first, practice
-    plan_owners = {plan.id: (assignment.id, assignment.staff_id, assignment.store_id) for plan, assignment, _ in plans}
-    assignments = {a.id for _, a, _ in plans}
-    for event in db.scalars(sa.select(Event).where(Event.assignment_id.in_(assignments), Event.kind == "submit")
-                             .order_by(Event.assignment_revision, Event.id)):
-        key = event.payload.get("daily_plan_id")
-        if plan_owners.get(key) == (event.assignment_id, event.actor_id, event.store_id):
-            first.setdefault(key, event)
-    for event in db.scalars(sa.select(Practice).where(Practice.plan_id.in_(plan_owners)).order_by(Practice.id)):
-        if (event.staff_id, event.store_id) == plan_owners[event.plan_id][1:]:
-            practice[event.plan_id].append(event)
-    return first, practice
 
 
 def measured_seconds(db, plans, now):
@@ -264,6 +248,11 @@ def practice_action(plan_id: str, body: Action, request: Request, authorization:
         db.add(event)
         db.flush()
         history.append(event)
+        if (body.kind == "retest" and payload["wrong_skills"]) or (body.kind == "onsite" and not payload["passed"]):
+            skills = payload["wrong_skills"] if body.kind == "retest" else bank.all_skill_ids()
+            automatic = add_automatic_practice(db, plan, assignment, first, event, skills, now)
+            if automatic:
+                history.append(automatic)
         state = state_for(plan, first, history, now)
     totals, _ = measured_seconds(db, [row], now)
     result = view(plan, assignment, course, first, state, totals[plan_id])

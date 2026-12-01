@@ -4590,6 +4590,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff-learning/daily-automation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Daily Automation */
+        get: operations["get_daily_automation_api_v1_staff_learning_daily_automation_get"];
+        /** Update Daily Automation */
+        put: operations["update_daily_automation_api_v1_staff_learning_daily_automation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff-learning/status": {
         parameters: {
             query?: never;
@@ -5953,6 +5971,32 @@ export interface components {
             technician_id?: number | null;
             /** User Id */
             user_id: number;
+        };
+        /** DailyPolicy */
+        DailyPolicy: {
+            /** Enabled */
+            enabled: boolean;
+            /** Manageravailable */
+            managerAvailable: boolean;
+            /** Revision */
+            revision: number;
+            /** Roster */
+            roster: components["schemas"]["RosterEntry"][];
+            /** Selected */
+            selected: number[];
+            /** Storeid */
+            storeId: number;
+            /** Unavailablecount */
+            unavailableCount: number;
+        };
+        /** DailyRoster */
+        DailyRoster: {
+            /** Enabled */
+            enabled: boolean;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Staff Ids */
+            staff_ids: number[];
         };
         /** DirectUploadCompleteRequest */
         DirectUploadCompleteRequest: {
@@ -7434,6 +7478,13 @@ export interface components {
             note: string;
             /** Technician Id */
             technician_id?: number | null;
+        };
+        /** RosterEntry */
+        RosterEntry: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
         };
         /** SegmentIn */
         SegmentIn: {
@@ -18552,6 +18603,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_daily_automation_api_v1_staff_learning_daily_automation_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyPolicy"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_daily_automation_api_v1_staff_learning_daily_automation_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyRoster"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyPolicy"];
                 };
             };
             /** @description Validation Error */

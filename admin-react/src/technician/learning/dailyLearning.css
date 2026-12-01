@@ -35,3 +35,11 @@
 .dl-observation legend { font-weight: 600; }
 .dl-observation fieldset label { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 400; }
 .dl-observation input { accent-color: var(--mobile-brand); }
+
+.dl-auto-roster { display: grid; gap: .75rem; margin-top: .75rem; }
+.dl-auto-roster p { margin: 0; }
+.dl-auto-roster fieldset { margin: 0; padding: 0; border: 0; }
+.dl-auto-roster legend { margin-bottom: .25rem; font-weight: 600; }
+.dl-auto-roster fieldset label { display: flex; align-items: center; gap: .65rem; min-height: 44px; }
+.dl-auto-roster input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
+.dl-auto-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
