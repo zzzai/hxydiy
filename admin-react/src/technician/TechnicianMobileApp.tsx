@@ -96,7 +96,7 @@ function TechnicianSessionRoutes() {
             <Route path="store" element={manager ? <ManagerP0Page workbenchAccess={workbenchAccess} learningEnabled={learningEnabled} /> : <Navigate to="/store/login" replace />} />
             <Route path="store/recordings" element={manager ? <ManagerRecordingsPage /> : <Navigate to="/store/login" replace />} />
             {manager && <>
-              {learningEnabled && <Route path="store/learning" element={<LearningLive />} />}
+              {learningEnabled && <Route path="store/learning" element={<LearningLive trainingEnabled={workbenchAccess.value?.training} />} />}
               {learningEnabled && hasTechnician && <Route path="store/learning-trial/:trialId" element={<LearningTrialPage />} />}
               <Route path="store/training" element={<WorkbenchModule manager feature="training" access={workbenchAccess}/>} />
               <Route path="store/followups" element={<WorkbenchModule manager feature="followups" access={workbenchAccess}/>} />
@@ -111,7 +111,7 @@ function TechnicianSessionRoutes() {
               <Route path="history" element={<TechnicianHistoryPage />} />
               <Route path="me" element={<TechnicianMePage learningEntry={learningEnabled && <LearningLive entry />} />} />
             </>}
-            {learningEnabled && <Route path="learning" element={<LearningLive />} />}
+            {learningEnabled && <Route path="learning" element={<LearningLive trainingEnabled={workbenchAccess.value?.training} />} />}
             <Route path="member-verify" element={manager ? <TechnicianMembershipPausedPage /> : <Navigate to="/today" replace />} />
             <Route path="*" element={homeRedirect} />
           </Routes>

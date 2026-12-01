@@ -10,13 +10,26 @@ export function progressLabel(item:LearningAssignment){
  const last=latestAttempt(item);return last ? isComplete(item)?'练习全对':String(last.total-last.correct)+' 道错题待复习' : item.sectionsRead.length?'继续学习':'还没开始';
 }
 export function needsCoaching(item:LearningAssignment){if(item.dailyStatus)return item.dailyStatus==='needs_coaching';return !!latestAttempt(item)&&!isComplete(item);}
-export function selectDailyTasks(items:LearningAssignment[],day:string,filter:DailyFilter){
- return items.filter(item=>!!item.dailyPlanId&&(filter==='overdue'?item.overdue&&!isComplete(item):item.learningDate===day&&(
- filter==='all'||filter==='pending'&&!isComplete(item)||filter==='coach'&&needsCoaching(item)||filter==='retry'&&item.dailyStatus==='needs_retry')));
+type Stages = ReadonlyMap<string, import('./learningCycleModel').CycleStage>;
+export function completedPlan(item: LearningAssignment, stages?: Stages) {
+  return item.practiceVersion ? stages?.get(item.dailyPlanId!) === 'complete' : isComplete(item);
 }
-export function learningStats(items:LearningAssignment[],day:string,rosterIds:number[]){
- const daily=selectDailyTasks(items,day,'all');
- return {assigned:daily.length,completed:daily.filter(isComplete).length,incomplete:daily.filter(i=>!isComplete(i)).length,
- coaching:daily.filter(needsCoaching).length,retry:daily.filter(i=>i.dailyStatus==='needs_retry').length,
+export function selectDailyTasks(items:LearningAssignment[],day:string,filter:DailyFilter,stages?:Stages){
+ return items.filter(item=>{
+   if (!item.dailyPlanId) return false;
+   const stage = item.practiceVersion && stages?.get(item.dailyPlanId);
+   if (filter === 'overdue') return !!item.overdue && !completedPlan(item, stages) && (!item.practiceVersion || !item.attempts.length);
+   if (item.learningDate !== day) return false;
+   if (filter === 'all') return true;
+   if (filter === 'pending') return !completedPlan(item, stages);
+   if (filter === 'coach') return item.practiceVersion ? stage === 'onsite' : needsCoaching(item);
+   return item.practiceVersion ? stage === 'practice' || stage === 'retest' || stage === 'recommend' : item.dailyStatus === 'needs_retry';
+ });
+}
+export function learningStats(items:LearningAssignment[],day:string,rosterIds:number[],stages?:Stages){
+ const daily=selectDailyTasks(items,day,'all',stages);
+ const completed = daily.filter(item => completedPlan(item,stages)).length;
+ return {assigned:daily.length,completed,incomplete:daily.length-completed,
+ coaching:selectDailyTasks(daily,day,'coach',stages).length,retry:selectDailyTasks(daily,day,'retry',stages).length,
  unassigned:rosterIds.filter(id=>!daily.some(i=>i.staffId===id)).length};
 }

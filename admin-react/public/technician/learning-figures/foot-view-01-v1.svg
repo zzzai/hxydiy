@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 252" role="img" aria-labelledby="figure-title">
+  <title id="figure-title">横放足底的三个编号</title>
+  <rect x="1" y="1" width="358" height="250" rx="14" fill="#F6F8F5" stroke="#D8E1D9"/>
+  <g font-family="system-ui, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+    <text x="16" y="27" font-size="17" font-weight="700" fill="#244A39">足底面</text>
+    <text x="343" y="26" text-anchor="end" font-size="15" fill="#4B6658">趾端朝左</text>
+    <path d="M91 90
+      C84 89 75 92 65 92 C48 94 36 87 35 77 C34 68 40 62 48 59
+      C58 55 71 57 82 62 C92 67 97 67 109 66 C127 64 141 64 158 69
+      C177 74 192 85 209 88 C229 92 245 84 263 80 C284 75 301 78 311 88
+      C322 99 322 118 316 132 C310 147 296 155 279 158 C259 162 233 158 210 161
+      C184 164 161 175 138 179 C120 182 105 180 94 175
+      C88 171 85 171 80 172 C69 176 62 172 61 166 C60 160 65 156 73 154
+      L81 152 Q87 149 81 150 L69 154 C60 157 51 153 50 147
+      C49 141 55 138 64 136 L79 134 Q87 131 79 132 L60 136
+      C50 139 42 135 41 129 C39 122 47 117 56 115 L79 113
+      Q88 111 80 110 L58 113 C45 115 37 112 36 104
+      C35 97 42 94 53 93 L77 91 Q85 89 91 90Z"
+      fill="#F6E3D2" stroke="#6D5B4E" stroke-width="2.2" stroke-linejoin="round"/>
+    <g fill="none" stroke="#B29881" stroke-width="1.45" stroke-linecap="round">
+      <path d="M82 68 Q88 78 84 87 M76 98 Q81 103 78 107 M76 119 Q81 124 78 129
+        M79 139 Q82 143 81 147 M84 156 Q88 162 87 166"/>
+      <path d="M104 77 C119 89 116 100 112 107 M111 117 C118 132 115 147 108 158
+        M134 76 C145 83 156 90 170 94 M151 166 C165 160 174 152 182 147
+        M253 91 C244 111 247 133 261 147"/>
+    </g>
+    <path d="M84 111 299 116" fill="none" stroke="#597768" stroke-width="1.7" stroke-dasharray="4 3"/>
+    <path d="M283 131 299 174 306 192" fill="none" stroke="#345746" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="283" cy="131" r="3.6" fill="#244F3C" stroke="#FFFFFF" stroke-width="1.4"/>
+    <circle cx="307" cy="206" r="13.5" fill="#244F3C"/>
+    <text x="307" y="211.8" text-anchor="middle" font-size="17" font-weight="700" fill="#FFFFFF">1</text>
+    <path d="M124 159 87 190 68 201" fill="none" stroke="#345746" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="124" cy="159" r="3.6" fill="#244F3C" stroke="#FFFFFF" stroke-width="1.4"/>
+    <circle cx="56" cy="207" r="13.5" fill="#244F3C"/>
+    <text x="56" y="212.8" text-anchor="middle" font-size="17" font-weight="700" fill="#FFFFFF">2</text>
+    <path d="M156 113 160 71 174 62" fill="none" stroke="#345746" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="156" cy="113" r="3.6" fill="#244F3C" stroke="#FFFFFF" stroke-width="1.4"/>
+    <circle cx="185" cy="55" r="13.5" fill="#244F3C"/>
+    <text x="185" y="60.8" text-anchor="middle" font-size="17" font-weight="700" fill="#FFFFFF">3</text>
+  </g>
+</svg>

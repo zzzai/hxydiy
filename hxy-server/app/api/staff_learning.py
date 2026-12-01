@@ -14,6 +14,7 @@ from app.api.technician import current_technician
 from app.core.config import settings
 from app.db.session import get_db
 from app.domain.learning_content import applies_to_store
+from app.domain.learning_cycle import new_daily_payload
 from app.domain.learning_daily import SHANGHAI, daily_projection, normalize_plan
 from app.domain.service_record_status import pending_record_summary
 from app.models import AuditLog, ServiceFeedback, Staff, Store
@@ -156,6 +157,7 @@ def snapshot(db, staff, role):
         for plan in plans:
             daily_tasks.append({
                 **base, "id": "daily:" + plan.id, "assignmentId": item.id,
+                "readOnly": not (available(course) and applies_to_store(course.content, staff.store_id)),
                 **daily_projection(plan, history, [section["id"] for section in checked_content(course)["sections"]], now),
             })
     return {
@@ -261,7 +263,7 @@ def assign(body: LearningAssignmentIn, request: Request, authorization: str | No
             payload = {"daily_plan_replay": existing.id}
         else:
             item.revision += 1
-            payload = {"daily_plan": plan}
+            payload = new_daily_payload(plan, course, staff.store_id)
     record(db, staff, item, "assign", body.request_id, fingerprint, payload)
     db.commit()
     return snapshot(db, staff, role)

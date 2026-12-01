@@ -61,6 +61,9 @@ __all__ = [
 
 from app.models.staff_learning import LearningCourseVersion, StaffLearningAssignment, StaffLearningEvent
 
+from app.models.learning_cycle import LearningActivitySpan, LearningPracticeEvent
+__all__.extend(["LearningActivitySpan", "LearningPracticeEvent"])
+
 from app.models.inspection import InspectionDelivery, InspectionFollowup
 from app.models.daily_ops import DailyAreaPhoto, DailyAreaPhotoReview, DailyMeetingRecording, DailyStoreCheckin, TrainingAssessment
 

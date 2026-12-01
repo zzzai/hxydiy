@@ -15,7 +15,7 @@ from app.models import DailyAreaPhotoReview, InspectionDelivery
 from app.models.staff_external_identity import StaffExternalIdentity
 from app.services.inspection_issues import PROBLEMS, followups_by_root, latest_review, roots_query, verdict
 from app.services.inspection_receipts import notice_key
-from app.services.inspection_weekly import SHANGHAI, weekly_due, weekly_text
+from app.services.inspection_weekly import SHANGHAI, weekly_due, weekly_excerpt, weekly_text
 from app.services.wecom_notify import verified_manager_bindings
 from app.services.wecom_staff import WecomMessageRejected, WecomProviderError, get_wecom_provider, local_binding
 
@@ -102,7 +102,7 @@ def deliver_next(factory=SessionLocal, *, provider=None, now=None):
                 if summary:
                     link = f"\n\n查看完整周报：{entry}"
                     if len((summary + link).encode("utf-8")) > 2000:
-                        summary = summary.splitlines()[0] + "\n两店巡检覆盖、整改和下周重点见完整周报。"
+                        summary = weekly_excerpt(summary)
                     summary += link
         elif valid:
             row = db.execute(roots_query(now).where(DailyAreaPhotoReview.id == item.root_id)).one_or_none()

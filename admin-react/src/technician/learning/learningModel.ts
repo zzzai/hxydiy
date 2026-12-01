@@ -1,3 +1,5 @@
+import type { LearningCycleGateway } from './learningCycleModel';
+
 export type LearningActor = { id: number; storeId: number; role: 'manager' | 'technician'; name: string };
 export type LearningIllustration = { asset: string; alt: string };
 export type LearningSection = { id: string; title: string; paragraphs: string[]; figure?: LearningIllustration };
@@ -6,10 +8,10 @@ export type LearningCourse = { id: string; version: string; title: string; categ
 export type LearningAttempt = { id: string; answers: Record<string, number>; correct: number; total: number; review?: Array<{questionId: string; answer: number; explanation: string}>; createdAt: string };
 export type LearningFollowUp = { id: string; managerId: number; managerName: string; note: string; createdAt: string };
 export type DailyLearningStatus = 'scheduled' | 'not_started' | 'in_progress' | 'ready' | 'needs_coaching' | 'needs_retry' | 'completed';
-export type LearningAssignment = { id: string; assignmentId?: string; dailyPlanId?: string; learningDate?: string; dailyStatus?: DailyLearningStatus; overdue?: boolean; completedLate?: boolean; storeId: number; staffId: number; staffName: string; courseId: string; courseVersion: string; assignedAt: string; dueAt: string | null; revision: number; sectionsRead: string[]; attempts: LearningAttempt[]; followUps: LearningFollowUp[] };
+export type LearningAssignment = { id: string; assignmentId?: string; dailyPlanId?: string; activityTracked?: boolean; readOnly?: boolean; practiceVersion?: string | null; learningDate?: string; dailyStatus?: DailyLearningStatus; overdue?: boolean; completedLate?: boolean; storeId: number; staffId: number; staffName: string; courseId: string; courseVersion: string; assignedAt: string; dueAt: string | null; revision: number; sectionsRead: string[]; attempts: LearningAttempt[]; followUps: LearningFollowUp[] };
 export type LearningState = { schema: 1; assignments: LearningAssignment[]; receipts: Record<string, string> };
 export type LearningCommand = { dailyPlanId?: string; kind: 'mark_section' | 'submit' | 'follow_up'; assignmentId: string; requestId: string; expectedRevision: number; sectionId?: string; answers?: Record<string, number>; note?: string };
-export type LearningGateway = { list: (actor: LearningActor) => Promise<LearningAssignment[]>; execute: (actor: LearningActor, command: LearningCommand) => Promise<LearningAssignment[]>; currentActor: () => LearningActor | null };
+export type LearningGateway = { cycle?: LearningCycleGateway; list: (actor: LearningActor) => Promise<LearningAssignment[]>; execute: (actor: LearningActor, command: LearningCommand) => Promise<LearningAssignment[]>; currentActor: () => LearningActor | null };
 
 export function learningIdentity(actor: LearningActor): string { return `${actor.storeId}:${actor.id}:${actor.role}`; }
 export function visibleLearning(state: LearningState, actor: LearningActor): LearningAssignment[] {

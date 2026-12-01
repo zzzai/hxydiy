@@ -13,13 +13,13 @@ from test_staff_learning_api import learning, PREFIX
 app=FastAPI()
 app.include_router(router, prefix='/api/v1')
 app.include_router(learning_router, prefix='/api/v1')
-learning_module.app=app
 P='/api/v1/personal-training'
 
 import pytest
 from app.core.config import settings
 @pytest.fixture(autouse=True)
 def training_scope(monkeypatch):
+    monkeypatch.setattr(learning_module, 'app', app)
     monkeypatch.setattr(settings,'technician_training_stores','1,2')
 
 def test_personal_training_scope_idempotency_and_observations(learning):

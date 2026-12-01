@@ -19,3 +19,19 @@
 .dl-schedule-controls input:focus-visible,.dl-filters button:focus-visible{outline:2px solid #245b42;outline-offset:3px}
 .dl-refresh{display:block;margin:0 0 0 auto;min-height:44px;border:0;background:transparent;color:#245b42;font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:4px}.dl-refresh:focus-visible{outline:2px solid #245b42;outline-offset:2px}
 .dl-filters button{flex:0 0 auto;white-space:nowrap;min-height:42px}.dl-filters b{margin-left:5px}
+.dl-cycle-board, .dl-cycle { margin: 22px 0; }
+.dl-cycle-board summary { min-height: 44px; font-size: 16px; font-weight: 600; }
+.dl-time-list { list-style: none; margin: 0 0 18px; padding: 0; }
+.dl-time-list li, .dl-time-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--mobile-line); }
+.dl-time-list strong, .dl-time-total strong { color: var(--mobile-brand); font-variant-numeric: tabular-nums; }
+.dl-cycle-board .dl-list { margin-top: 18px; }
+.dl-cycle-row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dl-cycle-row > .anticon { flex: 0 0 auto; }
+.dl-cycle h2 { margin: 0 0 8px; font-size: 21px; }
+.dl-cycle form { margin-top: 20px; }
+.dl-cycle .dl-question { min-width: 0; }
+.dl-cycle .learning-figure { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto 18px; }
+.dl-observation fieldset { margin: 0 0 14px; padding: 0; border: 0; }
+.dl-observation legend { font-weight: 600; }
+.dl-observation fieldset label { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 400; }
+.dl-observation input { accent-color: var(--mobile-brand); }

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.domain.learning_cycle import new_daily_payload
 from app.api.staff_learning import actor as learning_actor, assignable_courses, checked_content, content_hash, lock_actor, roster_query, snapshot
 from jose import jwt
 from app.core.config import settings
@@ -227,7 +228,7 @@ def create_goal(body: PlanIn, request: Request, authorization: str | None = Head
         item.revision += 1
         learning_key = 'pt-' + hashlib.sha256((str(staff.id)+body.request_id).encode()).hexdigest()
         plan_event = StaffLearningEvent(id=str(uuid.uuid4()), store_id=staff.store_id, assignment_id=item.id, actor_id=staff.id,
-            actor_name=staff.name, request_id=learning_key, assignment_revision=item.revision, fingerprint=content_hash({'training_goal': fp}), kind='assign', payload={'daily_plan': plan})
+            actor_name=staff.name, request_id=learning_key, assignment_revision=item.revision, fingerprint=content_hash({'training_goal': fp}), kind='assign', payload=new_daily_payload(plan, course, staff.store_id))
         db.add(plan_event); db.flush()
     goal = PersonalTrainingGoal(id=str(uuid.uuid4()), store_id=staff.store_id, staff_id=learner.id, actor_id=staff.id,
         request_id=body.request_id, fingerprint=fp, observation_id=obs.id, course_version_id=course.id, assignment_id=item.id, daily_plan_id=plan_event.id, action=obs.action, status='active')

@@ -8,8 +8,10 @@ from sqlalchemy import select
 from app.domain.inspection_checklist import CHECKLISTS
 from app.models import DailyAreaPhoto, DailyAreaPhotoReview, DailyStoreCheckin, MediaAsset, Store
 from app.services.inspection_issues import PROBLEMS, STORE_CODES, followups_by_root, roots_query, verdict
+from app.services.learning_weekly import LEARNING_LINE, learning_lines, summarize_learning_week
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
+WEEKLY_TITLE = "荷小悦巡检与学习周报 · "
 
 
 def utc(value):
@@ -24,7 +26,7 @@ def weekly_due(now):
     return monday - timedelta(days=7)
 
 
-def summarize_week(db, start: date, *, as_of: datetime):
+def summarize_week(db, start: date, *, as_of: datetime, include_learning=True):
     if start.weekday() != 0:
         raise ValueError("The reporting week must begin on Monday.")
     stop = start + timedelta(days=7)
@@ -94,14 +96,18 @@ def summarize_week(db, start: date, *, as_of: datetime):
                     data["followup_failed"] += 1
             elif utc(completed.finished_at) >= beginning:
                 data["closed"] += 1
+        if include_learning:
+            data["learning"] = summarize_learning_week(db, store.id, beginning, cutoff)
         result[store.store_code] = data
     return result
 
 
 def weekly_text(db, start, *, as_of):
     this = summarize_week(db, start, as_of=as_of)
-    previous = summarize_week(db, start - timedelta(days=7), as_of=as_of)
-    lines = [f"荷小悦巡检周报 · {start:%m.%d}—{start + timedelta(days=6):%m.%d}"]
+    previous = summarize_week(db, start - timedelta(days=7), as_of=as_of, include_learning=False)
+    lines = [f"{WEEKLY_TITLE}{start:%m.%d}—{start + timedelta(days=6):%m.%d}"]
+    learning = {code: learning_lines(row["store"], row["learning"]) for code, row in this.items()}
+    lines.extend(summary for summary, _ in learning.values())
     for code, row in this.items():
         lines.extend(["", row["store"], f"已提交 {row['submitted']} 天，草稿 {row['draft']} 天，无日报记录 {row['no_record']} 天。"])
         if row["submitted"]:
@@ -129,4 +135,11 @@ def weekly_text(db, start, *, as_of):
             lines.append(f"能判断现场的照片中，需整改 {row['fix']}/{judged} 张，上周 {old['fix']}/{old_judged} 张。")
         elif judged:
             lines.append("上周缺少可比较的初审照片。")
+        lines.extend(learning[code][1])
     return "\n".join(lines)
+
+
+def weekly_excerpt(summary):
+    lines = summary.splitlines()
+    learning = [line for line in lines[1:] if line.startswith(LEARNING_LINE)] if lines[0].startswith(WEEKLY_TITLE) else []
+    return "\n".join([lines[0], *learning, "两店巡检覆盖、整改和下周重点见完整周报。"])

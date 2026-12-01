@@ -53,6 +53,8 @@ def daily_projection(plan, events, section_ids, now):
         "dailyPlanId": plan.id, "learningDate": info["learning_date"], "dueAt": info["due_at"],
         "assignedAt": aware(plan.created_at).isoformat(), "sectionsRead": reads, "attempts": attempts,
         "followUps": followups, "dailyStatus": status,
+        "activityTracked": plan.payload.get("activity_version") == 1,
+        "practiceVersion": plan.payload.get("practice_version"),
         "overdue": status != "completed" and aware(now) > due,
         "completedLate": status == "completed" and datetime.fromisoformat(latest["createdAt"]) > due,
     }

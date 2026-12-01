@@ -11,7 +11,7 @@ export default function TechnicianWorkbenchToday({ learningEnabled, access }: { 
   return <div className="tw-page">
     <header className="tw-heading"><h1>今天</h1><span>{date}</span></header>
     {access.value?.followups && getToken() && <TechnicianFollowupPanel compact token={getToken()!} scopeKey={access.value.store_id} />}
-    {learningEnabled && <LearningLive todayEntry />}
+    {learningEnabled && <LearningLive todayEntry trainingEnabled={access.value?.training} />}
     {access.error && <p role="alert">{access.error} <button className="dl-secondary" onClick={access.reload}>重新读取工作台</button></p>}
     <section className="tw-links" aria-label="服务工作">
       {access.value?.feedback && <Link className="tw-action-row" to="/customers?compose=1"><FormOutlined /><strong>记服务反馈</strong><ArrowRightOutlined /></Link>}
