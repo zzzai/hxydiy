@@ -1,0 +1,55 @@
+{
+  "release_id": "server-98f70d0d9adf-1796097993",
+  "source_sha": "98f70d0d9adf73957dae7d0beb967bb08a37b9cc",
+  "previous_release": "server-46d1e58dc602-1795781684",
+  "public_observed_at": "2026-12-01T04:20:31.386457+00:00",
+  "production": {
+    "stores": {
+      "1": "紫薇壹号店",
+      "2": "华富世家店"
+    },
+    "features": [
+      "training",
+      "feedback",
+      "followups"
+    ],
+    "third_store_default": false,
+    "public_entry_count": 8,
+    "matched_asset_count": 5,
+    "anonymous_business_apis_denied": 6,
+    "notification_workers_configured": true
+  },
+  "database": {
+    "backup_sha256": "1c6c227d5c62e05108dc5e5ce3384b068c8b3d56750da2c86d49686d5b248f1b",
+    "isolated_restore_and_migrate": true,
+    "old_tables": 77,
+    "old_rows": 13028,
+    "changed_old_tables": [],
+    "original_schema_and_acl_identical": true,
+    "new_tables": 9,
+    "new_rows_at_acceptance": 0,
+    "alembic_head": "20261201_member_followups"
+  },
+  "tests": {
+    "backend_selected": 116,
+    "backend_skipped": 2,
+    "backend_subtests": 11,
+    "admin_node_pass": 330,
+    "customer_node_pass": 413,
+    "customer_node_skipped": 1,
+    "windows_node_pass": 19,
+    "authenticated_phone_viewports": [
+      375,
+      390
+    ],
+    "both_store_training_observe_wrong_coach_retry_onsite": true,
+    "both_store_feedback_consent_handoff_followup_and_revoke": true,
+    "revoked_owner_detail_status": 410,
+    "synthetic_external_model_check": true
+  },
+  "field": {
+    "actual_employee_wecom_received_and_opened": "awaiting first genuine store activity",
+    "physical_device_and_onsite": "pending"
+  },
+  "private_receipt_directory": "technician-workbench-20261201"
+}
