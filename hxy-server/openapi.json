@@ -3753,6 +3753,12 @@
         "title": "OccupancyOut",
         "type": "object"
       },
+      "OpenToday": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "OpenToday",
+        "type": "object"
+      },
       "OptionChoiceIn": {
         "additionalProperties": false,
         "properties": {
@@ -27952,6 +27958,63 @@
           }
         },
         "summary": "Status",
+        "tags": [
+          "staff-learning"
+        ]
+      }
+    },
+    "/api/v1/staff-learning/today/open": {
+      "post": {
+        "operationId": "open_today_api_v1_staff_learning_today_open_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenToday"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Today",
         "tags": [
           "staff-learning"
         ]

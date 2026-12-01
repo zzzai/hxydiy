@@ -58,10 +58,12 @@ const cycleGateway: LearningCycleGateway = {
     client.post<{credited_seconds: number}>('/staff-learning/plans/' + encodeURIComponent(planId) + '/activity', body, {timeout: 10_000})),
 };
 type Batch = { signature: string; people: Array<{ id: number; name: string; done: boolean; error: string }> };
-async function readSnapshot(expected: LearningActor): Promise<Snapshot> {
+async function readSnapshot(expected: LearningActor, openToday = false): Promise<Snapshot> {
   assertIdentity(expected);
   try {
-    const {data} = await client.get<Snapshot>('/staff-learning/bootstrap');
+    const {data} = openToday && expected.role === 'technician'
+      ? await client.post<Snapshot>('/staff-learning/today/open', {})
+      : await client.get<Snapshot>('/staff-learning/bootstrap');
     return checkedSnapshot(data, expected);
   } catch (error) { throw new Error(requestErrorMessage(error)); }
 }
@@ -70,6 +72,7 @@ export default function LearningLive({ entry = false, todayEntry = false, traini
   const navigate = useNavigate();
   const identity = currentActor();
   const identityKey = identity && learningIdentity(identity);
+  const openOwnDay = !entry && trainingEnabled && identity?.role === 'technician';
   const [data,setData] = useState<Snapshot|null>(null);
   const [disabled,setDisabled] = useState(false);
   const [error,setError] = useState('');
@@ -100,12 +103,12 @@ export default function LearningLive({ entry = false, todayEntry = false, traini
         if (!active) return;
         if (!status.data.enabled) {setDisabled(true);return;}
         setAi({coach:!!status.data.ai_coach_enabled,plan:!!status.data.ai_plan_enabled});
-        const snapshot=await readSnapshot(expected);
+        const snapshot=await readSnapshot(expected,openOwnDay);
         if(active){setData(snapshot);setLearningDate(snapshot.learningToday ?? shanghaiDay());setToday(snapshot.learningToday ?? shanghaiDay());}
       } catch(failure) {if(active)setError(requestErrorMessage(failure));}
     })();
     return ()=>{active=false;alive.current=false;};
-  },[identityKey,reload]);
+  },[identityKey,reload,openOwnDay]);
   const gateway=useMemo<LearningGateway|null>(()=>!data ? null : {
     currentActor, cycle: trainingEnabled ? cycleGateway : undefined,
     list: async actor => {const snapshot=await readSnapshot(actor);if(alive.current){setToday(snapshot.learningToday ?? shanghaiDay());setData(previous=>{

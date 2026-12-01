@@ -66,7 +66,7 @@ function RosterForm({actor}: {actor: LearningActor}) {
       });
       if (mounted.current && sameManager()) {
         accept(data);
-        setNotice(enabled ? '名单已保存，系统将在五分钟内检查今日学习。' : '已暂停每日自动排课。');
+        setNotice(enabled ? '名单已保存。' : '已暂停每日自动排课。');
       }
     } catch (failure) {
       if (mounted.current && sameManager()) {
@@ -81,7 +81,7 @@ function RosterForm({actor}: {actor: LearningActor}) {
   return <div className="dl-auto-roster" aria-busy={busy}>
     {policy && <>
       <p><strong>{policy.enabled ? '自动排课已开启' : '自动排课已暂停'}</strong></p>
-      <p className="dl-muted">选入名单的技师每天在「今天」学习。有到期复测或店长已安排课程时，系统优先保留当天任务。</p>
+      <p className="dl-muted">每天零点（北京时间）自动派课。当天新加入名单会立即补派；已有课程或到期复测优先。</p>
       {!policy.managerAvailable && <p role="alert">原确认人已不在本店店长岗位，请重新确认名单。</p>}
       {policy.unavailableCount > 0 && <p role="status">原名单中有 {policy.unavailableCount} 人目前不可排课。</p>}
       {policy.roster.length ? <fieldset disabled={busy}>

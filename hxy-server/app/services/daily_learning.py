@@ -1,9 +1,10 @@
 """Store-approved daily enrollment; each run covers only the current Shanghai date."""
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeout
 
 from app.core.config import settings
 from app.core.workbench_scope import store_enabled
@@ -84,6 +85,13 @@ def save_policy(db, manager, enabled, staff_ids, revision):
                     scope_type="store", scope_id=store_id, action=POLICY_ACTION, entity_type="daily_learning",
                     entity_id=str(store_id), detail=detail))
     db.flush()
+    if enabled:
+        previous_members = set()
+        if previous and previous.detail["enabled"] and previous.actor_id == str(manager.id):
+            previous_members = {tuple(member) for member in previous.detail["members"]}
+        additions = {staff_id for staff_id, tech_id in members if (staff_id, tech_id) not in previous_members}
+        if additions:
+            assign_today(db, store_id, utc_now(), staff_ids=additions)
 
 
 def approved_rotation(db, store_id):
@@ -122,7 +130,7 @@ def learning_for_day(db, learner, rotation, now):
     return min(rotation, key=lambda c: last_days.get(c.code, ""), default=None)
 
 
-def assign_today(db, store_id, now):
+def assign_today(db, store_id, now, *, staff_ids=None):
     if not settings.staff_learning_enabled or not store_enabled("training", store_id):
         return 0
     day = aware(now).astimezone(SHANGHAI).date()
@@ -135,6 +143,9 @@ def assign_today(db, store_id, now):
     policy = latest_policy(db, store_id)
     if not policy or not policy.detail["enabled"]:
         return 0
+    members = [(person, tech) for person, tech in policy.detail["members"] if staff_ids is None or person in staff_ids]
+    if not members:
+        return 0
     manager = eligible_staff(db, int(policy.actor_id), store_id, role="manager", lock=True)
     if not manager:
         return 0
@@ -142,7 +153,7 @@ def assign_today(db, store_id, now):
     if not rotation:
         raise error(409, "LEARNING_NO_DAILY_CURRICULUM", "本店缺少已发布的每日课程")
     created = 0
-    for staff_id, tech_id in policy.detail["members"]:
+    for staff_id, tech_id in members:
         # Manual scheduling locks this same staff row before looking for an assignment.
         db.scalar(select(Staff.id).where(Staff.id == staff_id, Staff.store_id == store_id).with_for_update())
         learner = eligible_staff(db, staff_id, store_id, technician_id=tech_id, lock=True)
@@ -157,33 +168,77 @@ def assign_today(db, store_id, now):
     return created
 
 
-def run_once(factory=SessionLocal):
-    with factory() as db:
-        stores = list(db.scalars(select(AuditLog.store_id).where(AuditLog.action == POLICY_ACTION).distinct()))
-    total = 0
-    for store_id in stores:
+def catch_up_learner(db, learner, now):
+    if not store_enabled("training", learner.store_id):
+        return 0
+    policy = latest_policy(db, learner.store_id)
+    if not policy or not policy.detail["enabled"] or [learner.id, learner.technician_id] not in policy.detail["members"]:
+        return 0
+    return assign_today(db, learner.store_id, now, staff_ids={learner.id})
+
+
+def utc_now():
+    return datetime.now(UTC)
+
+
+def next_midnight(now):
+    day = aware(now).astimezone(SHANGHAI).date() + timedelta(days=1)
+    return datetime.combine(day, time.min, SHANGHAI)
+
+
+def run_once(store_ids=None, *, factory=SessionLocal):
+    if store_ids is None:
+        with factory() as db:
+            store_ids = list(db.scalars(select(AuditLog.store_id).where(AuditLog.action == POLICY_ACTION).distinct()))
+    failed = set()
+    for store_id in store_ids:
         if not store_enabled("training", store_id):
             continue
         try:
             with factory.begin() as db:
                 policy = latest_policy(db, store_id)
                 if policy and policy.detail["enabled"]:
-                    created = assign_today(db, store_id, datetime.now(UTC))
-                else:
-                    created = 0
-            total += created
+                    assign_today(db, store_id, utc_now())
+        except (OperationalError, PoolTimeout):
+            failed.add(store_id)
+            logger.exception("Transient daily learning failure for store %s", store_id)
         except Exception:
             logger.exception("Daily learning scheduling failed for store %s", store_id)
-    return total
+    return failed
+
+
+async def wait_until(stop, deadline):
+    while not stop.is_set():
+        seconds = (deadline - utc_now()).total_seconds()
+        if seconds <= 0:
+            return
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=seconds)
+        except TimeoutError:
+            pass
 
 
 async def run_worker(stop):
     while not stop.is_set():
-        try:
-            await asyncio.to_thread(run_once)
-        except Exception:
-            logger.exception("Daily learning scheduler could not read policies")
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=300)
-        except TimeoutError:
-            pass
+        midnight = next_midnight(utc_now())
+        failed = None
+        for delay in (0, 10, 30):
+            if delay:
+                retry_at = utc_now() + timedelta(minutes=delay)
+                if retry_at >= midnight:
+                    break
+                await wait_until(stop, retry_at)
+            if stop.is_set():
+                return
+            if utc_now() >= midnight:
+                break
+            try:
+                failed = await asyncio.to_thread(run_once, failed)
+                if not failed:
+                    break
+            except (OperationalError, PoolTimeout):
+                logger.exception("Daily learning scheduler could not read policies")
+            except Exception:
+                logger.exception("Daily learning scheduler stopped this day's run")
+                break
+        await wait_until(stop, midnight)

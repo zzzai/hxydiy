@@ -4625,6 +4625,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff-learning/today/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Today */
+        post: operations["open_today_api_v1_staff_learning_today_open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff-learning/weekly-plan": {
         parameters: {
             query?: never;
@@ -6627,6 +6644,8 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** OpenToday */
+        OpenToday: Record<string, never>;
         /** OptionChoiceIn */
         OptionChoiceIn: {
             /**
@@ -18692,6 +18711,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_today_api_v1_staff_learning_today_open_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenToday"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
