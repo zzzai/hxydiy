@@ -1,0 +1,84 @@
+{
+  "scope": "Two-store illustrated foot landmark course",
+  "observed_at": "2026-12-01T13:14:39+08:00",
+  "stores": [
+    1,
+    2
+  ],
+  "course": "foot-landmarks-reflex-01",
+  "version": "20261201-v1",
+  "content_sha256": "7bf870f2109b81e9a32562d120222cd09b710d85dbe5b525ec646d1d355aabc8",
+  "production": {
+    "status": "verified",
+    "release_id": "server-3d8b99490126-1796101351",
+    "source_sha": "3d8b99490126ed7f9ff55d48ecac08c01da1960d",
+    "backup_sha256": "005642871099bbad149f914ff39fb2dcb600e21b164c45c33391ba2f46034c32",
+    "restored_and_rehearsed": true,
+    "tables": 87,
+    "old_rows_protected": 13030,
+    "old_courses": 20,
+    "courses_after": 21,
+    "historical_assignments": 0,
+    "historical_events": 0,
+    "new_courses": 1,
+    "new_questions": 6,
+    "new_audit_rows": 1,
+    "apply_count": 1,
+    "repeat_changes": 0,
+    "preview_sha256": "aa04dc35c0476044c62dfbe22ea0f4fc3ef63c38f229b041498b4f30bd39065b"
+  },
+  "public_interface": {
+    "release": "server-3d8b99490126-1796101351",
+    "learning_entry_http": 200,
+    "index_cache": "no-store",
+    "assets": {
+      "/admin/assets/index-ChmkKXJY.js": "d5c323aa0506748950facec5f9d3c135b5549ae28f81c81413764aacb8885439",
+      "/admin/assets/index-tu_vyU0O.css": "3c863dc4103a4eeb92d9a3bc881c56b930897638503551abe4b5d24beb3503cc",
+      "/admin/assets/ankle-medial-v1-BpyLl99p.svg": "d12152afb80c7a149941ab3d3c222eec041a8f64817ec5f8538e3a6bd832acf5",
+      "/admin/assets/sole-landmarks-v1-jQMhKNzn.svg": "97aeb9a707d1b5f8eb39c94a662fcda781582afb04baf4d41b9b37a6f4b146a9",
+      "/admin/assets/toe-regions-v1-BHvA8s96.svg": "84b020a95a40f5e1f36fbe086249f4bd4d8edbd866a9ec5789923f868274ba39"
+    },
+    "anonymous_staff_access_denied": true,
+    "health": "ok"
+  },
+  "mobile_acceptance": {
+    "status": "passed",
+    "environment": "isolated-synthetic-http",
+    "stores": [
+      {
+        "store": 1,
+        "width": 375,
+        "figures": 3,
+        "questions": 6,
+        "correct": 5,
+        "explanations": 6
+      },
+      {
+        "store": 2,
+        "width": 320,
+        "figures": 3,
+        "questions": 6,
+        "correct": 6,
+        "explanations": 6
+      }
+    ]
+  },
+  "assignment_status_at_course_publication": [
+    {
+      "store": 1,
+      "eligible": 6,
+      "excluded_fixtures": 1,
+      "missing_binding": 0,
+      "assigned": 0
+    },
+    {
+      "store": 2,
+      "eligible": 0,
+      "excluded_fixtures": 0,
+      "missing_binding": 0,
+      "assigned": 0
+    }
+  ],
+  "wechat_messages_sent_at_publication": 0,
+  "receipt_note": "No daily assignments or WeCom sends at course publication. A genuine manager account is required to assign in each store with eligible technicians."
+}
