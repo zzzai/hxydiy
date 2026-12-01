@@ -1,0 +1,32 @@
+{
+  "release": "server-575ef1aa06ae-1796105371",
+  "source_sha": "575ef1aa06aef12e0216378b415d50b9c0356e2f",
+  "store_id": 2,
+  "course": "foot-landmarks-reflex-01",
+  "version": "20261201-v1",
+  "expires_at": "2026-12-08T06:16:28+00:00",
+  "verification_time": "2026-12-01T06:18:14.195487+00:00",
+  "health": "ok",
+  "existing_rows_verified": 13046,
+  "tables_verified": 87,
+  "backup_sha256": "282f144b97f20a06ce6a123877e4eabc020e87dad8093fba94b506279e153a23",
+  "restored_preview_and_idempotence": true,
+  "new_invitations": 1,
+  "formal_assignments_added": 0,
+  "formal_scores_added": 0,
+  "wecom_message_accepted": 1,
+  "wecom_message_invalid": 0,
+  "delivery_attempts": 1,
+  "recorded_read_sections": 0,
+  "recorded_submissions": 0,
+  "mobile_synthetic": {
+    "figures": 3,
+    "questions": 6,
+    "first_correct": 5,
+    "retry_correct": 6,
+    "review": true,
+    "reopened": true,
+    "forwarded_recipient_denied": true
+  },
+  "concurrency_test": "PostgreSQL 16, repeated simultaneous submission recorded once"
+}
