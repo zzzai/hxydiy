@@ -52,12 +52,13 @@ export function OnsiteObservation({ busy, submit }: {
 }) {
   const [result, setResult] = useState('');
   const [note, setNote] = useState('');
-  const [notice, setNotice] = useState('');
+  const [showValidation, setShowValidation] = useState(false);
+  const valid = result !== '' && note.trim().length >= 4;
   return <form className="dl-coach dl-observation" onSubmit={event => {
     event.preventDefault();
     if (busy) return;
-    if (!result || note.trim().length < 4) { setNotice('请选择本次复评结果，并用至少四个字写下现场看到的动作。'); return; }
-    setNotice('');
+    if (!valid) { setShowValidation(true); return; }
+    setShowValidation(false);
     void submit({ kind: 'onsite', passed: result === 'passed', note: note.trim() });
   }}>
     <fieldset disabled={busy}><legend>本次现场观察结果</legend>
@@ -67,7 +68,7 @@ export function OnsiteObservation({ busy, submit }: {
     <label htmlFor="dl-observation-note">现场看到的动作</label>
     <textarea id="dl-observation-note" maxLength={300} value={note} disabled={busy} onChange={event => setNote(event.target.value)}
       placeholder="写下技师怎样识图、指出位置，以及哪些地方还需要练习。"/>
-    {notice && <p role="alert">{notice}</p>}
+    {showValidation && !valid && <p role="alert">请选择本次复评结果，并用至少四个字写下现场看到的动作。</p>}
     <button className="dl-primary" disabled={busy}>{busy ? '正在保存…' : '保存现场复评'}</button>
   </form>;
 }

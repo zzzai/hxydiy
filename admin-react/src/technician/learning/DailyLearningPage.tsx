@@ -28,12 +28,12 @@ export default function DailyLearning({actor,courses,gateway,arrange,scheduleCon
  const [askOpen,setAskOpen]=useState(false);const [ask,setAsk]=useState('');const [askBusy,setAskBusy]=useState(false);const [askAnswer,setAskAnswer]=useState<CoachReply|null>(null);const [askError,setAskError]=useState('');
  const [plan,setPlan]=useState<PlanSuggestion[]|null>(null);const [planBusy,setPlanBusy]=useState(false);const [planError,setPlanError]=useState('');
  const planRequest=useRef<{payload:string;key:string}>();
- const alive=useRef(false);const lock=useRef(false);const pending=useRef<{payload:string;command:LearningCommand}>();const opened=useRef('');
+ const alive=useRef(false);const lock=useRef(false);const pending=useRef<{payload:string;command:LearningCommand}>();const [opened,setOpened]=useState('');
  const selected=params.get('lesson');const item=items.find(value=>value.id===selected);const course=courses.find(c=>c.id===item?.courseId&&c.version===item?.courseVersion);const manager=actor.role==='manager';
  const current=()=>alive.current&&!!gateway.currentActor()&&learningIdentity(gateway.currentActor()!)===learningIdentity(actor);
- const load=async()=>{setLoading(true);setError('');try{const list=await gateway.list(actor);if(current()){opened.current='';pending.current=undefined;setItems(list);}}catch(e){if(current())setError(e instanceof Error?e.message:'学习进度暂未读取成功');}finally{if(current())setLoading(false);}};
+ const load=async()=>{setLoading(true);setError('');try{const list=await gateway.list(actor);if(current()){setOpened('');pending.current=undefined;setItems(list);}}catch(e){if(current())setError(e instanceof Error?e.message:'学习进度暂未读取成功');}finally{if(current())setLoading(false);}};
  useEffect(()=>{alive.current=true;void load();return()=>{alive.current=false;};},[actor,gateway]);
- useEffect(()=>{if(!item||!course||opened.current===item.id)return;opened.current=item.id;const index=course.sections.findIndex(s=>!item.sectionsRead.includes(s.id));setStep(index<0?0:index);setPhase(item.attempts.length?'result':index<0?'quiz':'read');const restored=readDraft(actor,item,course);setAnswers(restored);const blank=course.questions.findIndex(q=>restored[q.id]===undefined);setQuestion(blank<0?0:blank);setNote('');setSaved(false);setAskAnswer(null);setAsk('');setAskError('');},[item,course]);
+ useEffect(()=>{if(!item||!course){setOpened('');return;}if(opened===item.id)return;setOpened(item.id);const index=course.sections.findIndex(s=>!item.sectionsRead.includes(s.id));setStep(index<0?0:index);setPhase(item.attempts.length?'result':index<0?'quiz':'read');const restored=readDraft(actor,item,course);setAnswers(restored);const blank=course.questions.findIndex(q=>restored[q.id]===undefined);setQuestion(blank<0?0:blank);setNote('');setSaved(false);setAskAnswer(null);setAsk('');setAskError('');},[item,course,opened]);
  const surface = useRef<HTMLElement>(null);
  const entered = useRef<{planId: string; at: number} | null>(null);
  const [cycleStudying, setCycleStudying] = useState(false);
@@ -45,14 +45,14 @@ export default function DailyLearning({actor,courses,gateway,arrange,scheduleCon
  const skillPlan = !!(item?.dailyPlanId && item.practiceVersion);
  const readOnly = !!(item?.readOnly || item?.dailyPlanId && (closedPlan===item.dailyPlanId || board.rows.find(row=>row.plan_id===item.dailyPlanId)?.read_only));
  const studyPage = phase !== 'result' || !skillPlan || cycleStudying || reviewOpen;
- const tracking = !loading && !readOnly && !manager && item?.activityTracked && item.staffId === actor.id && item.dailyStatus !== 'scheduled' && studyPage;
+ const tracking = !loading && !readOnly && !manager && item?.activityTracked && opened===item.id && item.staffId === actor.id && item.dailyStatus !== 'scheduled' && studyPage;
  useLearningActivity(surface, actor, gateway, tracking ? item?.dailyPlanId : undefined, entered, setActivityFailed);
  const selectedRef = useRef(selected);
  selectedRef.current = selected;
  const top=()=>window.scrollTo({top:0});
  const openId=(id:string)=>{setClosedPlan(null);entered.current=id.startsWith('daily:')?{planId:id.slice(6),at:performance.now()}:null;setReviewOpen(false);setActivityFailed(false);setParams(p=>{p.set('lesson',id);return p;});setError('');pending.current=undefined;top();};
  const open=(value:LearningAssignment)=>openId(value.id);
- const back=()=>{if(lock.current)return;opened.current='';entered.current=null;setReviewOpen(false);setActivityFailed(false);setParams(p=>{p.delete('lesson');return p;});setError('');pending.current=undefined;top();};
+ const back=()=>{if(lock.current)return;setOpened('');entered.current=null;setReviewOpen(false);setActivityFailed(false);setParams(p=>{p.delete('lesson');return p;});setError('');pending.current=undefined;top();};
  const run=async(body:Omit<LearningCommand,'assignmentId'|'requestId'|'expectedRevision'>)=>{
   if(!item||lock.current||!current())return false;
   const payload=JSON.stringify({id:item.id,...body});if(pending.current?.payload!==payload)pending.current={payload,command:{...body,assignmentId:item.assignmentId ?? item.id,dailyPlanId:item.dailyPlanId,requestId:crypto.randomUUID(),expectedRevision:item.revision}};
@@ -142,7 +142,7 @@ export default function DailyLearning({actor,courses,gateway,arrange,scheduleCon
  {error&&<div className="dl-error" role="alert">{error}{!busy&&<button onClick={()=>void load()}>重新读取</button>}</div>}
  {item?.dailyPlanId&&<p className="dl-date-note">{item.learningDate} · 截止 {stamp(item.dueAt!)} · {label(item)}</p>}
  {item && activityFailed && <p className="dl-muted" role="status">这段时长暂未确认。继续操作后会重新计时。</p>}
- {loading?<p role="status">正在读取学习进度…</p>:selected&&!item?<div className="dl-empty"><p>当前身份下没有这项学习任务。</p><button onClick={back}>返回学习列表</button></div>:!selected?(manager?<>
+ {loading||item&&course&&opened!==item.id?<p role="status">正在读取学习进度…</p>:selected&&!item?<div className="dl-empty"><p>当前身份下没有这项学习任务。</p><button onClick={back}>返回学习列表</button></div>:!selected?(manager?<>
  <div className="dl-lead"><h2>安排一课，跟进到会</h2><p>按日期安排学习，看未完成和错题，辅导后再练。</p></div>
  {scheduleControls}
  <div className="dl-day-stats" aria-label="当日任务统计"><span><b>{stats.assigned}</b>已安排</span><span><b>{stats.completed}</b>已完成</span><span><b>{stats.incomplete}</b>未完成</span></div>

@@ -1,9 +1,9 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, type MutableRefObject, type RefObject } from 'react';
 import { activityClock, idlePeriod, pulsePeriod } from './learningActivity';
 import type { LearningActor, LearningGateway } from './learningModel';
 
 export function useLearningActivity(surface: RefObject<HTMLElement>, actor: LearningActor, gateway: LearningGateway,
-  planId: string | undefined, entered: RefObject<{ planId: string; at: number } | null>, warn: (failed: boolean) => void) {
+  planId: string | undefined, entered: MutableRefObject<{ planId: string; at: number } | null>, warn: (failed: boolean) => void) {
   useEffect(() => {
     const node = surface.current;
     const cycle = gateway.cycle;
@@ -44,7 +44,10 @@ export function useLearningActivity(surface: RefObject<HTMLElement>, actor: Lear
     window.addEventListener('blur', pause);
     window.addEventListener('pagehide', pause);
     const opening = entered.current;
-    if (opening?.planId === planId && performance.now() - opening.at < pulsePeriod && node.querySelector('[data-learning-study]')) engage();
+    if (opening?.planId === planId && performance.now() - opening.at < pulsePeriod && foreground() && node.querySelector('[data-learning-study]')) {
+      entered.current = null;
+      engage();
+    }
     return () => {
       mounted = false;
       pause();
