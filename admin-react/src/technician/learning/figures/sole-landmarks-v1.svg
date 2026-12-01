@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 252" role="img" aria-label="足底面的三个定位标记">
+  <rect width="360" height="252" rx="14" fill="#f5f7f1"/>
+  <g font-family="system-ui, 'Microsoft YaHei', sans-serif" fill="#234d3d"><text x="18" y="27" font-size="14" font-weight="650">足底面</text><text x="338" y="27" font-size="12" text-anchor="end" fill="#547063">足趾朝上</text>
+<g transform="translate(55 23) scale(1.08)"><path d="M66 194 C55 190 48 177 48 162 C48 144 54 134 50 120 C47 106 38 95 32 80 C27 67 26 53 29 42 C30 37 28 32 26 26 C23 14 28 5 36 4 C46 2 53 10 53 21 L53 30 Q54 35 56 29 L57 19 C58 12 63 8 68 10 C76 11 78 21 75 31 Q74 36 77 35 L79 25 C80 18 85 16 89 18 C95 21 95 28 93 36 Q91 41 94 41 L97 33 C100 27 104 27 107 30 C112 34 110 41 106 48 Q104 51 107 52 L111 45 C115 40 120 42 122 46 C125 53 120 62 118 68 C115 77 118 87 118 96 C117 113 111 129 109 144 C107 162 109 178 100 189 C94 199 78 201 66 194 Z" fill="#faeadc" stroke="#695747" stroke-width="1.8" stroke-linejoin="round"/>
+<g fill="none" stroke="#b39478" stroke-width="1.2" stroke-linecap="round"><path d="M30 34 Q40 39 50 34 M57 34 Q65 39 73 34 M78 39 Q84 43 91 39 M95 44 Q99 48 105 45 M108 54 Q113 58 118 54"/><path d="M36 56 Q61 46 76 53 M83 55 Q100 59 111 70 M40 75 Q48 94 62 101"/><path d="M54 147 Q61 130 57 117 M60 166 Q77 154 98 163"/></g>
+<path d="M76 36 L81 186" fill="none" stroke="#829b88" stroke-width="1.3" stroke-dasharray="3 3"/>
+<g fill="none" stroke="#547363" stroke-width="1.35"><path d="M78 87 H17 L6 100"/><path d="M111 81 H140 L151 70"/><path d="M81 173 H146"/></g>
+<circle cx="78" cy="87" r="3.6" stroke="white" stroke-width="1.5" fill="#205941"/><circle cx="111" cy="81" r="3.6" stroke="white" stroke-width="1.5" fill="#205941"/><circle cx="81" cy="173" r="3.6" stroke="white" stroke-width="1.5" fill="#205941"/><g transform="translate(-3 107)"><circle r="11.5" fill="#205941"/><text y="4.5" text-anchor="middle" font-size="13" font-weight="700" fill="white">A</text></g><g transform="translate(158 64)"><circle r="11.5" fill="#205941"/><text y="4.5" text-anchor="middle" font-size="13" font-weight="700" fill="white">B</text></g><g transform="translate(158 173)"><circle r="11.5" fill="#205941"/><text y="4.5" text-anchor="middle" font-size="13" font-weight="700" fill="white">C</text></g>
+</g>
+<path d="M139 62 L186 47 H228" stroke="#788b7c" fill="none"/><text x="232" y="51" font-size="13">第 2、3 趾间</text>
+<text x="264" y="223" font-size="13" fill="#547063">虚线通向足跟</text></g>
+</svg>

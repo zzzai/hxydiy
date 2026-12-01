@@ -78,7 +78,10 @@ def checked_content(course):
 def public_course(course):
     source = checked_content(course)
     return {key: source[key] for key in ("id", "version", "title", "category", "minutes", "intro", "sections", "sources")} | {
-        "questions": [{key: q[key] for key in ("id", "prompt", "choices")} for q in source["questions"]]
+        "questions": [
+            {key: q[key] for key in ("id", "prompt", "choices", "figure") if key in q}
+            for q in source["questions"]
+        ]
     }
 
 

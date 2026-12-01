@@ -1,6 +1,7 @@
 export type LearningActor = { id: number; storeId: number; role: 'manager' | 'technician'; name: string };
-export type LearningSection = { id: string; title: string; paragraphs: string[] };
-export type LearningQuestion = { id: string; prompt: string; choices: string[]; answer?: number; explanation?: string };
+export type LearningIllustration = { asset: string; alt: string };
+export type LearningSection = { id: string; title: string; paragraphs: string[]; figure?: LearningIllustration };
+export type LearningQuestion = { id: string; prompt: string; choices: string[]; figure?: LearningIllustration; answer?: number; explanation?: string };
 export type LearningCourse = { id: string; version: string; title: string; category: string; minutes: string; intro: string; sections: LearningSection[]; questions: LearningQuestion[]; sources: Array<{ title: string; url: string }> };
 export type LearningAttempt = { id: string; answers: Record<string, number>; correct: number; total: number; review?: Array<{questionId: string; answer: number; explanation: string}>; createdAt: string };
 export type LearningFollowUp = { id: string; managerId: number; managerName: string; note: string; createdAt: string };

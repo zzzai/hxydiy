@@ -4,6 +4,19 @@ import json
 from pathlib import Path
 
 
+ILLUSTRATION_ASSETS = frozenset({"sole-landmarks-v1", "ankle-medial-v1", "toe-regions-v1"})
+
+
+def validate_figure(block):
+    if "figure" not in block:
+        return
+    figure = block["figure"]
+    if (not isinstance(figure, dict) or set(figure) != {"asset", "alt"}
+            or not isinstance(figure["asset"], str) or figure["asset"] not in ILLUSTRATION_ASSETS
+            or not isinstance(figure["alt"], str) or not 1 <= len(figure["alt"].strip()) <= 240):
+        raise ValueError("invalid_learning_figure")
+
+
 def applies_to_store(content, store_id):
     if not isinstance(content, dict) or "storeIds" not in content:
         return True
@@ -53,6 +66,8 @@ def load_package(manifest_path: Path):
             raise ValueError("duplicate_section")
         if len({q["id"] for q in c["questions"]}) != len(c["questions"]):
             raise ValueError("duplicate_question")
+        for block in (*c["sections"], *c["questions"]):
+            validate_figure(block)
         for q in c["questions"]:
             if (type(q["answer"]) is not int or not 0 <= q["answer"] < len(q["choices"])
                     or not q["explanation"].strip() or len(q["choices"]) < 2

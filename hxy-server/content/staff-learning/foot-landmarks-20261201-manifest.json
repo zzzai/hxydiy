@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "status": "approved",
+  "content_file": "foot-landmarks-20261201-v1.json",
+  "content_sha256": "7bf870f2109b81e9a32562d120222cd09b710d85dbe5b525ec646d1d355aabc8",
+  "courses": 1,
+  "questions": 6,
+  "production_approval_reference": "user-20261201-foot-illustrated-choice-active-technicians-store-1-2",
+  "audit_actor_id": "LEARNING-FOOT-20261201",
+  "sources": [
+    {
+      "reference_kind": "referenced_foot_training",
+      "document_sha256": "8d6c39824b33f8bad56699ad58722d013fbd1ce246bdc1edcf0493b512b1d824"
+    }
+  ]
+}
