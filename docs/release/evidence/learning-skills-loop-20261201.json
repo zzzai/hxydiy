@@ -1,0 +1,68 @@
+{
+  "release": "server-87bfbcab0aa0-1796110481",
+  "source_sha": "87bfbcab0aa0ba0475c1844982d2c623ab521d6d",
+  "verified_at_shanghai": "2026-12-01T15:42+08:00",
+  "scope": "Formal daily learning in Ziwei and Huafu. Function-only release.",
+  "huafu_roster": {
+    "checked_at": "2026-12-01T14:45+08:00",
+    "onboarding_records": 6,
+    "eligible_formal_staff": 0,
+    "directory_members_visible": 3,
+    "current_manager_profiles": 2,
+    "matched_roster_count": 0
+  },
+  "production": {
+    "real_assignments_created_by_release": 0,
+    "real_notifications_sent_by_acceptance": 0,
+    "real_assessments_created_by_release": 0,
+    "health": "ok/production",
+    "protected_business_tables": 86,
+    "protected_business_rows": 13054,
+    "original_row_digests_match": true,
+    "original_schema_and_privileges_match": true,
+    "new_table_counts": {
+      "learning_activity_spans": 0,
+      "learning_practice_events": 0
+    },
+    "backup_sha256": "1e771ba1e9722f234c79fad1e3dc55d83ffebc125e4f6415dd8bbc15bfa4d619",
+    "isolated_restore_and_migration_verified": true,
+    "original_images_served": 3,
+    "alternate_images_served": 4,
+    "public_routes": {
+      "/technician/learning": 200,
+      "/technician/store/learning": 200,
+      "/api/v1/staff-learning/progress-board": 401,
+      "/api/v1/staff-learning/plans/read-only-probe/progress": 401
+    },
+    "staff_and_customer_bundles_verified": true,
+    "running_file_hashes_checked": 6
+  },
+  "isolated_acceptance": {
+    "stores": 2,
+    "synthetic_logins": 5,
+    "alternate_retest_questions": 6,
+    "store_one": {
+      "first": "4/6",
+      "targeted_drills": 2,
+      "next_day_retest": "6/6",
+      "manager_observation": "passed"
+    },
+    "store_two": {
+      "first": "6/6",
+      "next_day_retest": "6/6",
+      "manager_observation": "requires_more_practice"
+    },
+    "stop_after_idle_verified": true,
+    "no_duplicate_learning_time": true,
+    "wrong_round_request_rejected": true,
+    "historical_sentinel_events_unchanged": 5,
+    "weekly_recipient_test": "synthetic WeCom recipient, both stores, no external delivery",
+    "live_learning_provider_test": "two synthetic missed skills, valid ordered drills and study methods",
+    "browser": "390px mobile Chromium, synthetic accounts and a private clock for next-day tests",
+    "browser_artifact_sha256": "06836860e193aaaf12a8bb60a6a2900c0c7e4d0937f00581cb101fe74db6fc69",
+    "staff_frontend_tests_passed": 337,
+    "postgres_contracts_passed": 40,
+    "weekly_postgres_and_dispatch_tests_passed": 10,
+    "release_tests_passed": 45
+  }
+}
