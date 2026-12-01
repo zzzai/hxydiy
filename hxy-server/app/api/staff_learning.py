@@ -75,6 +75,22 @@ def checked_content(course):
     return course.content
 
 
+def validate_section_order(content, sections_read, section_id):
+    ids = [section["id"] for section in content["sections"]]
+    if section_id not in ids or any(value not in sections_read for value in ids[:ids.index(section_id)]):
+        raise error(422, "LEARNING_SECTION_ORDER", "请先学习前面的内容")
+
+
+def grade_answers(content, sections_read, answers):
+    questions = content["questions"]
+    if any(section["id"] not in sections_read for section in content["sections"]):
+        raise error(422, "LEARNING_READING_REQUIRED", "请先读完本课内容")
+    if set(answers) != {q["id"] for q in questions} or any(not 0 <= answers[q["id"]] < len(q["choices"]) for q in questions):
+        raise error(422, "LEARNING_ANSWERS_INCOMPLETE", "请完整回答本课题目")
+    return {"answers": answers, "correct": sum(answers[q["id"]] == q["answer"] for q in questions),
+            "total": len(questions), "review": [{"questionId": q["id"], "answer": q["answer"], "explanation": q["explanation"]} for q in questions]}
+
+
 def public_course(course):
     source = checked_content(course)
     return {key: source[key] for key in ("id", "version", "title", "category", "minutes", "intro", "sections", "sources")} | {
@@ -291,20 +307,12 @@ def action(assignment_id: str, body: LearningActionIn, request: Request, authori
             raise error(409, "LEARNING_COACHING_NOT_REQUIRED", "请在有错题的练习后记录辅导建议")
         sections_read = daily["sectionsRead"]
     if body.kind == "mark_section":
-        ids = [section["id"] for section in content["sections"]]
-        if body.section_id not in ids or any(value not in sections_read for value in ids[:ids.index(body.section_id)]):
-            raise error(422, "LEARNING_SECTION_ORDER", "请先学习前面的内容")
+        validate_section_order(content, sections_read, body.section_id)
         if not body.daily_plan_id:
             item.sections_read = list(dict.fromkeys([*item.sections_read, body.section_id]))
         payload = {"sectionId": body.section_id}
     elif body.kind == "submit":
-        questions = content["questions"]
-        if any(section["id"] not in sections_read for section in content["sections"]):
-            raise error(422, "LEARNING_READING_REQUIRED", "请先读完本课内容")
-        if set(body.answers) != {q["id"] for q in questions} or any(not 0 <= body.answers[q["id"]] < len(q["choices"]) for q in questions):
-            raise error(422, "LEARNING_ANSWERS_INCOMPLETE", "请完整回答本课题目")
-        payload = {"answers": body.answers, "correct": sum(body.answers[q["id"]] == q["answer"] for q in questions),
-            "total": len(questions), "review": [{"questionId": q["id"], "answer": q["answer"], "explanation": q["explanation"]} for q in questions]}
+        payload = grade_answers(content, sections_read, body.answers)
     else:
         payload = {"note": body.note.strip()}
     if body.daily_plan_id:

@@ -1,6 +1,9 @@
 type RequestError = { code?: string; status?: number; response?: { status?: number; data?: { detail?: unknown } }; detail?: unknown };
 
 const codeMessages: Record<string, string> = {
+  LEARNING_TRYOUT_UNAVAILABLE: '请从本人收到的企微试学消息进入',
+  LEARNING_TRYOUT_EXPIRED: '本次试学已结束',
+  LEARNING_TRYOUT_COURSE_CLOSED: '这门试学课程已停止开放',
   HEADQUARTERS_ADMIN_REQUIRED: '仅总部管理员可以修改此内容，请切换有权限的账号。',
   STORE_SCOPE_DENIED: '当前账号不能操作这个门店，请切换回所属门店。',
   STORE_SCOPE_REQUIRED: '当前账号尚未绑定门店，请联系管理员处理。',

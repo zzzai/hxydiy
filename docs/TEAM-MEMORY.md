@@ -450,3 +450,7 @@ The controlled finance verifier binds newly inserted counts to the current previ
 ### 2026-11-19 技师内训手册 V1.1
 
 紫薇壹号店的手册与带教册以两个成品 PDF 的 SHA 绑定 8 课 30 题。新安排按门店选课程版本，旧任务始终引用原版本。精选草本泡内训为 45 分钟手法加 15 分钟热敷。未定的器具参数、分项计时和套盒条款不出题；学习成绩只表示知识和场景判断。日安排与复练契约见 `docs/contracts/staff-learning-v1.md`。
+
+### 2026-12-01 店长从企微试学技师课程
+
+兼有同店技师档案的店长可从定向企微邀请体验本人课程。真实企业身份和既有岗位继续作为鉴权依据，试学成绩另记。企微发送受理、本人开始阅读、本人交卷是三个独立的事实。[员工学习契约](contracts/staff-learning-v1.md)

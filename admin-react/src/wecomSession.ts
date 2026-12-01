@@ -11,7 +11,7 @@ export function parseManagerReview(raw: string | null): PendingReview | null {
 }
 const DELIVERY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function workbenchNoticeQuery(query: URLSearchParams): string | undefined {
-  const notices = [...query].filter(([key]) => key === 'training' || key === 'followup');
+  const notices = [...query].filter(([key]) => key === 'training' || key === 'followup' || key === 'trial');
   if (notices.length !== 1 || !DELIVERY_ID.test(notices[0][1])) return undefined;
   return new URLSearchParams([[notices[0][0], notices[0][1].toLowerCase()]]).toString();
 }
@@ -21,6 +21,7 @@ export function workbenchNoticePath(pending: Pick<PendingEntry, 'entry_path' | '
   const canonical = workbenchNoticeQuery(new URLSearchParams(pending.workbench_notice));
   if (!canonical) return undefined;
   const [kind, delivery] = canonical.split('=');
+  if (kind === 'trial') return role === 'manager' ? '/store/learning-trial/' + delivery : undefined;
   const module = kind === 'training' ? 'training' : 'followups';
   return (role === 'manager' ? '/store/' : '/') + module + '?notice=' + delivery;
 }

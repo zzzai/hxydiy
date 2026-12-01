@@ -8,6 +8,7 @@ import ManagerP0Page from './ManagerP0Page';
 import { useWorkbenchAccess } from './workbenchAccess';
 import WorkbenchModule from './WorkbenchModule';
 import ManagerRecordingsPage from './ManagerRecordingsPage';
+import LearningTrialPage from './learning/LearningTrialPage';
 import LearningLive from './learning/LearningLive';
 import { isMobileManager } from './managerMobile';
 import TechnicianMobileLoginPage from './TechnicianMobileLoginPage';
@@ -96,6 +97,7 @@ function TechnicianSessionRoutes() {
             <Route path="store/recordings" element={manager ? <ManagerRecordingsPage /> : <Navigate to="/store/login" replace />} />
             {manager && <>
               {learningEnabled && <Route path="store/learning" element={<LearningLive />} />}
+              {learningEnabled && hasTechnician && <Route path="store/learning-trial/:trialId" element={<LearningTrialPage />} />}
               <Route path="store/training" element={<WorkbenchModule manager feature="training" access={workbenchAccess}/>} />
               <Route path="store/followups" element={<WorkbenchModule manager feature="followups" access={workbenchAccess}/>} />
             </>}

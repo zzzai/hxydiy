@@ -41,6 +41,7 @@ class StaffContext:
     def __init__(self, staff: Staff, assignment: StaffScopeAssignment | None = None):
         self.staff = staff
         self.assignment = assignment
+        self.wecom_binding: tuple[int, int] | None = None
 
     def __getattr__(self, name: str):
         return getattr(self.staff, name)
@@ -221,6 +222,8 @@ def resolve_staff_context(token: str, db: Session) -> StaffContext:
             raise _auth_error(403, "STAFF_STORE_REQUIRED", "普通员工必须绑定门店")
         if context.role == "staff" and context.assignment_role != "hq_operator" and not staff_read_only_request_allowed():
             raise _auth_error(403, "STAFF_READ_ONLY", "普通员工仅可查看本店运营信息")
+        if payload.get("auth_method") == "wecom":
+            context.wecom_binding = (int(payload["external_identity_id"]), int(payload["binding_version"]))
         return context
     except HTTPException:
         raise

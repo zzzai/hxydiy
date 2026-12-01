@@ -18,3 +18,11 @@ test('unrecognized destinations, malformed delivery IDs and ambiguous notices ca
   }
   assert.equal(workbenchNoticePath({entry_path:'/technician/elsewhere',workbench_notice:'training='+id}, 'technician'), undefined);
 });
+
+test('a trial card returns only to the original manager entry and one UUID', () => {
+  const workbench_notice = workbenchNoticeQuery(new URLSearchParams({trial:id}));
+  assert.equal(workbenchNoticePath({entry_path:'/technician/store/wecom',workbench_notice}, 'manager'), '/store/learning-trial/'+id);
+  assert.equal(workbenchNoticePath({entry_path:'/technician/wecom',workbench_notice}, 'technician'), undefined);
+  assert.equal(workbenchNoticeQuery(new URLSearchParams('trial='+id+'&followup='+id)), undefined);
+  assert.equal(workbenchNoticeQuery(new URLSearchParams('trial=external')), undefined);
+});
