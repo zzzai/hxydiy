@@ -40,7 +40,7 @@ class MemberFollowupEvent(Base):
     __table_args__ = (
         UniqueConstraint("store_id", "actor_id", "request_key", name="uq_followup_actor_request"),
         Index("uq_followup_event_version", "task_id", "version", unique=True,
-              postgresql_where=text("kind <> 'matched'"), sqlite_where=text("kind <> 'matched'")),
+              postgresql_where=text("kind NOT IN ('matched','opening_draft')"), sqlite_where=text("kind NOT IN ('matched','opening_draft')")),
         Index("ix_followup_stop", "store_id", "customer_id", "kind"),
     )
 

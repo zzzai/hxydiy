@@ -20,6 +20,7 @@ from app.services.technician_service_feedback import authorized_followup, formal
 
 
 OPEN = ("pending", "awaiting_reply")
+TOPICS = {"pressure": "力度", "temperature": "温度", "communication": "沟通方式"}
 
 
 @dataclass(frozen=True)
@@ -234,7 +235,7 @@ def detail(db, task, grant, actor):
     if not grant or task.status == "stopped":
         fail(410, "FOLLOWUP_AUTHORITY_ENDED", "本次联系授权已结束")
     item = summary(db, task, grant, actor)
-    events = db.scalars(select(Event).where(Event.task_id == task.id, Event.kind != "matched").order_by(Event.version)).all()
+    events = db.scalars(select(Event).where(Event.task_id == task.id, Event.kind.notin_(("matched", "opening_draft"))).order_by(Event.version)).all()
     item["history"] = [{"actor_label": db.get(Staff, e.actor_id).name if e.actor_id else "", "kind": e.kind, "note": e.note, "next_at": utc(e.next_at),
                         "created_at": utc(e.created_at)} for e in events]
     if item["owned"] and task.status in OPEN:
@@ -246,13 +247,15 @@ def detail(db, task, grant, actor):
 
 def request_key(value):
     key = (value or "").strip()
-    if not 8 <= len(key) <= 96:
+    if key.startswith("ai-draft-") or not 8 <= len(key) <= 96:
         fail(400, "FOLLOWUP_REQUEST_KEY_REQUIRED", "请携带本次操作的请求编号")
     return key
 
 
 def fingerprint(action, subject, body):
     payload = body.model_dump(mode="json")
+    if action == "create" and payload.get("reason_topic") is None:
+        payload.pop("reason_topic", None)
     for field in ("due_at", "next_at"):
         value = getattr(body, field, None)
         if value:
@@ -294,7 +297,9 @@ def create(db, actor, role, body, key, digest):
         return previous
     task = db.scalar(select(Task).where(Task.store_id == actor.store_id, Task.grant_id == grant.id))
     if task:
-        if (task.reason, utc(task.original_due_at)) != (body.reason, body.due_at):
+        topic_label = db.scalar(select(Event.note).where(Event.task_id == task.id, Event.kind == "created"))
+        if ((task.reason, utc(task.original_due_at)) != (body.reason, body.due_at)
+                or (body.reason_topic and topic_label != TOPICS[body.reason_topic])):
             fail(409, "FOLLOWUP_ALREADY_EXISTS", "本次服务已有回访约定，请打开已有回访")
         log_event(db, task, "matched", actor_id=actor.id, key=key, digest=digest)
         return receipt(task.id, task.version)
@@ -307,7 +312,8 @@ def create(db, actor, role, body, key, digest):
     set_owner(task, owner)
     db.add(task)
     db.flush()
-    log_event(db, task, "created", actor_id=actor.id, key=key, digest=digest, next_at=body.due_at)
+    log_event(db, task, "created", actor_id=actor.id, key=key, digest=digest, next_at=body.due_at,
+              note=TOPICS.get(body.reason_topic, ""))
     return receipt(task.id, task.version)
 
 

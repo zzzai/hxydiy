@@ -42,7 +42,7 @@ async function main() {
     const task = {id:'00000000-0000-4000-8000-000000000001', version:1, status:'pending',
       member_label:'林女士', owner_label:'09号', owner_role:'technician', owned:true, available:true,
       reason:'上次约好的力度回访', channel:'phone', due_at:'2026-12-01T01:00:00Z'};
-    let created = false, failedCompact = true, waitOld = null;
+    let created = false, directMade = false, failedCompact = true, waitOld = null;
     let oldSeen;
     const waitingOld = new Promise(resolve => { oldSeen = resolve; });
     const response = body => ({status:200,json:body});
@@ -56,8 +56,13 @@ async function main() {
       if (req.method() === 'POST') {
         const write = {path:endpoint, key:req.headers()['idempotency-key'], body:req.postDataJSON()};
         writes.push(write);
+        if (endpoint.endsWith('/draft')) {
+          await new Promise(resolve => setTimeout(resolve,80));
+          return route.fulfill(response({source:'ai',opening:'您好，上次约好聊聊力度。', question:'您觉得上次的力度怎么样？'}));
+        }
         if (endpoint === '') {
           created = true;
+          if (write.body.grant_id === 77) directMade = true;
           if (writes.filter(w => w.path === '').length === 1) return route.abort('connectionreset');
         } else if (endpoint.endsWith('/result')) {
           task.status = write.body.outcome;
@@ -68,6 +73,8 @@ async function main() {
         }
         return route.fulfill(response({id:task.id,version:task.version}));
       }
+      if (endpoint === '/grants/77') return route.fulfill(response(directMade ? {state:'existing',task_id:task.id} :
+        {state:'available',grant:{id:77,label:'陈女士',channel:'in_person',confirmed_at:task.due_at,expires_at:'2026-12-03T05:00:00Z'}}));
       if (endpoint === '/options' || endpoint === '/assignees') return route.fulfill(response({
         grants:[{id:41,label:'林女士',channel:'phone',confirmed_at:task.due_at,expires_at:'2026-12-03T05:00:00Z'}],
         staff:[{id:8,label:'小郑',role:'technician'}],
@@ -122,6 +129,13 @@ async function main() {
     assert.equal(await page.getByText('上次约好的力度回访').count(),1);
     cases.push('Today retries a failed due request and opens the specific technician task');
     await show('technician',{token:'store-A-tech',taskId:task.id});
+    await page.getByLabel('本次结果').waitFor();
+    assert.equal(writes.filter(w => w.path.endsWith('/draft')).length,0);
+    await page.getByRole('button',{name:'用 AI 准备开场和问题'}).evaluate(button => {button.click();button.click();});
+    await page.getByRole('button',{name:'采用到开场参考'}).click();
+    assert.equal(await page.getByLabel('开场参考（可改）').inputValue(),'您好，上次约好聊聊力度。您觉得上次的力度怎么样？');
+    assert.equal(writes.filter(w => w.path.endsWith('/draft')).length,1);
+    cases.push('Opening the task performs no inference; the owner explicitly prepares and adopts two editable sentences');
     await page.getByLabel('本次结果').selectOption('awaiting_reply');
     await page.getByLabel('结果说明（选填）').fill('已联系，等回复');
     assert.equal(await page.getByRole('link',{name:'13900000031'}).getAttribute('href'),'tel:13900000031');
@@ -129,6 +143,22 @@ async function main() {
     await page.getByRole('button',{name:/已联系待回复/}).waitFor();
     assert.equal(writes.filter(w => w.path.endsWith('/result')).length,1);
     cases.push('Owner has the authorized channel; a double click registers a single contact action');
+    await show('technician',{token:'store-A-tech',grantId:77});
+    await page.getByText('陈女士',{exact:true}).waitFor();
+    assert.equal(await page.getByLabel('查找已授权的服务').count(),0);
+    await page.getByLabel('回访主题（选填）').selectOption('temperature');
+    await page.getByLabel('约定什么事').fill('当面确认上次水温');
+    await page.getByLabel('约定时间（北京时间）').fill('2026-12-02T12:10');
+    await page.getByRole('button',{name:'建立约定',exact:true}).click();
+    await page.getByText('已保存').waitFor();
+    assert.equal(writes.at(-1).body.grant_id,77);
+    assert.equal(writes.at(-1).body.reason_topic,'temperature');
+    await show('technician',{token:'store-A-tech'});
+    await page.getByRole('button',{name:/林女士/}).waitFor();
+    await show('technician',{token:'store-A-tech',grantId:77});
+    await page.getByRole('button',{name:'打开已有约定'}).click();
+    await page.getByLabel('本次结果').waitFor();
+    cases.push('A specific customer-authorized service creates a technician promise and revisiting offers the existing task');
     await show('technician',{token:'store-A-tech',deliveryId:'old-notice'});
     await waitingOld;
     await show('technician',{token:'store-B-tech'});

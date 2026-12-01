@@ -47,7 +47,7 @@ def upgrade():
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("store_id", "actor_id", "request_key", name="uq_followup_actor_request"))
     op.create_index("ix_followup_stop", "member_followup_events", ["store_id", "customer_id", "kind"])
-    predicate = sa.text("kind <> 'matched'")
+    predicate = sa.text("kind NOT IN ('matched','opening_draft')")
     op.create_index("uq_followup_event_version", "member_followup_events", ["task_id", "version"],
                     unique=True, postgresql_where=predicate, sqlite_where=predicate)
     op.create_table("member_followup_deliveries",

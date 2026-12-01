@@ -1,5 +1,5 @@
 export type FollowupRole = 'manager' | 'technician';
-export type FollowupPanelProps = { token: string; taskId?: string; deliveryId?: string; compact?: boolean; scopeKey?: string | number };
+export type FollowupPanelProps = { token: string; taskId?: string; deliveryId?: string; grantId?: number; compact?: boolean; scopeKey?: string | number };
 export type Status = 'pending' | 'awaiting_reply' | 'replied' | 'closed' | 'stopped';
 export type Channel = 'phone' | 'in_person';
 export type Followup = {
@@ -14,6 +14,8 @@ export type Options = {
   grants: {id: number; label: string; channel: Channel; confirmed_at: string; expires_at: string}[];
   staff: {id: number; label: string; role: FollowupRole}[];
 };
+export type GrantEntry = {state: 'available'; grant: Options['grants'][number]} | {state: 'existing'; task_id: string} | {state: 'assigned'};
+export type OpeningDraft = {source: 'ai' | 'neutral' | 'pending'; opening: string; question: string};
 export type List = {items: Followup[]; next_offset: number | null};
 export const channels = {phone: '电话', in_person: '到店当面沟通'};
 export const statuses: Record<Status, string> = {

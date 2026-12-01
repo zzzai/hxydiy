@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { appointment, channels, displayTime, fetchFollowup, FollowupRequestError, historyLabels, statuses } from './memberFollowups';
-import type { Detail, FollowupPanelProps, FollowupRole, List, Options } from './memberFollowups';
+import type { Detail, FollowupPanelProps, FollowupRole, GrantEntry, List, OpeningDraft, Options } from './memberFollowups';
 import { useTechnicianSession } from './useTechnicianSession';
 import './member-followups.css';
 
@@ -32,30 +32,34 @@ function ReadState({read, loading = '正在加载回访…'}: {read: Read<unknow
   return <p role="status">{loading}</p>;
 }
 
-function CreateForm({options, search, submit, disabled}: {
-  options: Read<Options>; search: (word: string) => void; submit: (body: object) => void; disabled: boolean;
+function CreateForm({options, search, submit, disabled, fixed}: {
+  options: Read<Options>; search: (word: string) => void; submit: (body: object) => void; disabled: boolean; fixed?: Options['grants'][number];
 }) {
   const [word, setWord] = useState('');
-  const [grantId, setGrantId] = useState('');
+  const [grantId, setGrantId] = useState(fixed ? String(fixed.id) : '');
+  const [topic, setTopic] = useState('');
   const [reason, setReason] = useState('');
   const [when, setWhen] = useState('');
-  const selected = options.value?.grants.find(g => g.id === Number(grantId));
+  const selected = fixed || options.value?.grants.find(g => g.id === Number(grantId));
   function save(event: FormEvent) {
     event.preventDefault();
-    if (selected && reason.trim() && when) submit({grant_id: selected.id, reason: reason.trim(), due_at: appointment(when)});
+    if (selected && reason.trim() && when) submit({grant_id: selected.id, reason: reason.trim(), due_at: appointment(when), ...(topic ? {reason_topic:topic} : {})});
   }
   return <section><h3>建立回访约定</h3>
-    <form onSubmit={e => {e.preventDefault(); setGrantId(''); search(word.trim());}} className="fu-search">
+    {!fixed && <form onSubmit={e => {e.preventDefault(); setGrantId(''); search(word.trim());}} className="fu-search">
       <label>查找已授权的服务<input value={word} onChange={e => setWord(e.target.value)} placeholder="顾客昵称或完整手机号" maxLength={64}/></label>
       <button type="submit" disabled={disabled}>查找</button>
-    </form>
+    </form>}
     <form onSubmit={save}><fieldset disabled={disabled}>
-      {options.value ? options.value.grants.length ? <label>本次服务
+      {fixed ? <p><strong>{fixed.label}</strong> · {displayTime(fixed.confirmed_at)} 确认的服务</p> : options.value ? options.value.grants.length ? <label>本次服务
         <select value={grantId} onChange={e => setGrantId(e.target.value)} required>
           <option value="">选择顾客本次授权的服务</option>
           {options.value.grants.map(g => <option key={g.id} value={g.id}>{g.label} · {displayTime(g.confirmed_at)} · {channels[g.channel]}</option>)}
         </select></label> : <p>没有找到可用于新约定的服务授权。</p> : <ReadState read={options} loading="正在查找服务授权…"/>}
       {selected && <p className="fu-meta">可通过{channels[selected.channel]}联系，有效至 {displayTime(selected.expires_at)}。</p>}
+      <label>回访主题（选填）<select value={topic} onChange={e => setTopic(e.target.value)}>
+        <option value="">其他或未约定主题</option><option value="pressure">力度</option><option value="temperature">温度</option>
+        <option value="communication">沟通方式</option></select></label>
       <label>约定什么事<textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={200} required/></label>
       <label>约定时间（北京时间）<input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} required/></label>
       <button className="fu-primary" disabled={!selected || !reason.trim() || !when}>建立约定</button>
@@ -67,6 +71,28 @@ function TaskDetail({item, role, token, submit, disabled}: {
   submit: (path: string, body: object, listAfter?: boolean) => void;
 }) {
   const [opening, setOpening] = useState(item.opening || '');
+  const [draft, setDraft] = useState<OpeningDraft | null>(null);
+  const [draftError, setDraftError] = useState('');
+  const [draftBusy, setDraftBusy] = useState(false);
+  const draftRequest = useRef<AbortController | null>(null);
+  const current = useTechnicianSession();
+  useEffect(() => () => {draftRequest.current?.abort();}, []);
+  async function prepareDraft() {
+    if (draftRequest.current || !current()) return;
+    const controller = new AbortController();
+    draftRequest.current = controller;
+    setDraftBusy(true); setDraftError(''); setDraft(null);
+    try {
+      const next = await fetchFollowup<OpeningDraft>(role, token, '/' + item.id + '/draft',
+        {body: {version: item.version}, signal: controller.signal});
+      if (!controller.signal.aborted && current()) setDraft(next);
+    } catch (e) {
+      if (!controller.signal.aborted && current()) setDraftError((e as Error).message || '暂时无法准备开场，请重试');
+    } finally {
+      draftRequest.current = null;
+      if (!controller.signal.aborted && current()) setDraftBusy(false);
+    }
+  }
   const [outcome, setOutcome] = useState('');
   const [note, setNote] = useState('');
   const [next, setNext] = useState('');
@@ -88,6 +114,14 @@ function TaskDetail({item, role, token, submit, disabled}: {
       if (outcome) submit(path + '/result', {version: item.version, outcome, note: note.trim(), next_at: canSchedule ? appointment(next) : null}, true);
     }}><fieldset disabled={disabled}>
       {item.opening && <label>开场参考（可改）<textarea value={opening} onChange={e => setOpening(e.target.value)} maxLength={300}/></label>}
+      <button type="button" onClick={() => void prepareDraft()} disabled={draftBusy}>
+        {draftBusy ? '正在准备开场…' : '用 AI 准备开场和问题'}</button>
+      {draftError && <p role="alert">{draftError}</p>}
+      {draft && <div aria-live="polite">
+        <h4>{draft.source === 'ai' ? 'AI 起草' : draft.source === 'pending' ? '草稿正在生成，可先用这两句' : '通用开场和问题'}</h4>
+        <p>{draft.opening}</p><p>{draft.question}</p>
+        <button type="button" onClick={() => setOpening(draft.opening + draft.question)}>采用到开场参考</button>
+      </div>}
       <label>本次结果<select required value={outcome} onChange={e => setOutcome(e.target.value)}>
         <option value="">选择联系结果</option><option value="awaiting_reply">已联系待回复</option>
         <option value="replied">已回复</option><option value="closed">无需再联系，结束本次约定</option>
@@ -119,9 +153,10 @@ function TaskDetail({item, role, token, submit, disabled}: {
   </section>;
 }
 
-function Workspace({role, token, taskId, deliveryId, compact}: Props) {
+function Workspace({role, token, taskId, deliveryId, grantId, compact}: Props) {
   const [chosen, setChosen] = useState(deliveryId ? '/notices/' + encodeURIComponent(deliveryId) : taskId ? '/' + encodeURIComponent(taskId) : '');
-  const [create, setCreate] = useState(false);
+  const [entryId, setEntryId] = useState(grantId);
+  const [create, setCreate] = useState(Boolean(grantId && !taskId && !deliveryId && !compact));
   const [keyword, setKeyword] = useState('');
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -144,9 +179,10 @@ function Workspace({role, token, taskId, deliveryId, compact}: Props) {
   }, []);
   const list = useRead<List>(role, token, !create && !chosen ? compact ? '?due_only=true' : '?offset=' + offset : null, revision, visible);
   const detail = useRead<Detail>(role, token, chosen || null, revision, visible);
-  const options = useRead<Options>(role, token, create
+  const entry = useRead<GrantEntry>(role, token, create && entryId ? '/grants/' + entryId : null, revision, visible);
+  const options = useRead<Options>(role, token, create && !entryId
     ? '/options?keyword=' + encodeURIComponent(keyword) : null, revision, visible);
-  const goList = () => {setChosen(''); setCreate(false); setOffset(0); setKeyword(''); setError(''); setUncertain(false);};
+  const goList = () => {setEntryId(undefined); setChosen(''); setCreate(false); setOffset(0); setKeyword(''); setError(''); setUncertain(false);};
   const perform = useCallback(async (op: Operation) => {
     if (sending.current || !current()) return;
     sending.current = true;
@@ -184,7 +220,12 @@ function Workspace({role, token, taskId, deliveryId, compact}: Props) {
       <a className="fu-action" href={'/technician/followups?task=' + encodeURIComponent(first.id)}>打开回访</a></section>;
   }
   let content: ReactNode;
-  if (create) content = <CreateForm options={options} search={setKeyword} submit={body => submit('', body)} disabled={busy || uncertain}/>;
+  if (create && entryId && !entry.value) content = <ReadState read={entry}/>;
+  else if (create && entry.value?.state === 'assigned') content = <p>这次服务已有回访约定，由原店负责人处理。</p>;
+  else if (create && entry.value?.state === 'existing') {
+    const existingId = entry.value.task_id;
+    content = <section><h3>这次服务已有回访约定</h3><button onClick={() => {setCreate(false);setChosen('/' + existingId);}}>打开已有约定</button></section>;
+  } else if (create) content = <CreateForm options={options} fixed={entry.value?.state === 'available' ? entry.value.grant : undefined} search={setKeyword} submit={body => submit('', body)} disabled={busy || uncertain}/>;
   else if (chosen) content = detail.value ? <TaskDetail key={detail.value.id + ':' + detail.value.version}
     role={role} item={detail.value} token={token} submit={submit} disabled={busy || uncertain}/> : <ReadState read={detail}/>;
   else content = <section><h2>{role === 'manager' ? '本店回访' : '我的回访'}</h2>
@@ -209,5 +250,5 @@ function Workspace({role, token, taskId, deliveryId, compact}: Props) {
 }
 
 export default function FollowupPanel(props: Props) {
-  return <Workspace key={[props.role, props.token, props.scopeKey, props.deliveryId, props.taskId, props.compact].join('|')} {...props}/>;
+  return <Workspace key={[props.role, props.token, props.scopeKey, props.deliveryId, props.taskId, props.grantId, props.compact].join('|')} {...props}/>;
 }

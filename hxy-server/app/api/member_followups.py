@@ -12,9 +12,10 @@ from app.db.session import get_db
 from app.models import Staff, User
 from app.models.member_followup import MemberFollowupDelivery as Delivery, MemberFollowupEvent as Event, MemberFollowupTask as Task
 from app.models.technician_service_feedback import TechnicianServiceGrant as Grant
-from app.schemas.member_followup import MemberFollowupAssign, MemberFollowupCreate, MemberFollowupHandoff, MemberFollowupResult
+from app.schemas.member_followup import MemberFollowupAssign, MemberFollowupCreate, MemberFollowupDraft, MemberFollowupHandoff, MemberFollowupResult
 from app.services import member_followups as follow
 from app.services.member_followup_dispatch import current_binding
+from app.services import member_followup_draft
 from app.services.technician_service_feedback import authorized_followup
 
 
@@ -52,6 +53,35 @@ manager = actor_for("manager")
 technician = actor_for("technician")
 
 
+def option_for(grant, user):
+    return {"id": grant.id, "label": follow.member_label(user), "channel": grant.followup_channel,
+            "confirmed_at": follow.utc(grant.customer_confirmed_at), "expires_at": follow.utc(grant.followup_expires_at)}
+
+
+def grant_entry(db, staff, grant_id):
+    query = select(Grant.customer_id).where(Grant.id == grant_id, Grant.store_id == staff.store_id)
+    if staff.role == "technician":
+        query = query.where(Grant.staff_id == staff.id, Grant.technician_id == staff.technician_id)
+    customer_id = db.scalar(query)
+    if not customer_id:
+        follow.missing()
+    follow.lock_authority(db, customer_id, grant_id)
+    follow.check_actor(db, staff, lock=True)
+    grant = authorized_followup(db, grant_id=grant_id, store_id=staff.store_id, customer_id=customer_id)
+    if not grant or follow.dnd(db, staff.store_id, customer_id):
+        follow.fail(409, "FOLLOWUP_CONSENT_REQUIRED", "顾客当前未授权本店就这次服务联系")
+    existing = db.scalar(select(Task).where(Task.store_id == staff.store_id, Task.grant_id == grant_id).with_for_update())
+    if existing:
+        current = follow.reconcile(db, existing)
+        db.commit()
+        if not current:
+            follow.fail(410, "FOLLOWUP_AUTHORITY_ENDED", "本次联系授权已结束")
+        if staff.role == "manager" or existing.owner_staff_id == staff.id:
+            return {"state": "existing", "task_id": existing.id}
+        return {"state": "assigned"}
+    return {"state": "available", "grant": option_for(grant, db.get(User, customer_id))}
+
+
 def store_options(db, staff, keyword):
     now = follow.now()
     used = select(Task.id).where(Task.store_id == Grant.store_id, Task.grant_id == Grant.id).exists()
@@ -72,9 +102,7 @@ def store_options(db, staff, keyword):
     grants = []
     for grant, user in db.execute(query.order_by(Grant.customer_confirmed_at.desc(), Grant.id.desc())):
         if authorized_followup(db, grant_id=grant.id, store_id=staff.store_id, customer_id=user.id):
-            grants.append({"id": grant.id, "label": follow.member_label(user), "channel": grant.followup_channel,
-                           "confirmed_at": follow.utc(grant.customer_confirmed_at),
-                           "expires_at": follow.utc(grant.followup_expires_at)})
+            grants.append(option_for(grant, user))
             if len(grants) == 30:
                 break
     return {"grants": grants, "staff": []}
@@ -178,6 +206,14 @@ def mutate(db, staff, action, subject, body, header_key):
 
 
 def add_common_routes(router, actor):
+    @router.get("/grants/{grant_id}", name=f"{router.tags[0]}_grant_entry")
+    def selected_grant(grant_id: int, staff=Depends(actor), db: Session = Depends(get_db)):
+        return grant_entry(db, staff, grant_id)
+
+    @router.post("/{task_id}/draft", name=f"{router.tags[0]}_draft")
+    def draft(task_id: str, body: MemberFollowupDraft, staff=Depends(actor), db: Session = Depends(get_db)):
+        return member_followup_draft.prepare(db, staff, task_id, body.version)
+
     @router.get("/options", name=f"{actor.__name__}_{router.tags[0]}_options")
     def options(keyword: str = Query("", max_length=64), staff=Depends(actor), db: Session = Depends(get_db)):
         return store_options(db, staff, keyword)

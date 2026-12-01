@@ -14,6 +14,11 @@ class MemberFollowupCreate(FollowupInput):
     grant_id: int = Field(gt=0)
     reason: Reason
     due_at: AwareDatetime
+    reason_topic: Literal["pressure", "temperature", "communication"] | None = None
+
+
+class MemberFollowupDraft(FollowupInput):
+    version: int = Field(gt=0)
 
 
 class MemberFollowupAssign(FollowupInput):
