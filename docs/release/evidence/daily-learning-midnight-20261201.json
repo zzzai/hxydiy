@@ -1,0 +1,68 @@
+{
+  "acceptanceSha256": "254cd10fd79528723e5f734f314ddcf8b76bc5312e8197f2d857b813aadefd72",
+  "adminNodePassed": 337,
+  "liveEmployeeEnrollment": 0,
+  "liveMessageReceiptTested": false,
+  "mobile": {
+    "calendarDispatches": [
+      {
+        "day": "2026-12-01",
+        "retry": false
+      },
+      {
+        "day": "2026-12-02",
+        "retry": false
+      },
+      {
+        "day": "2026-12-03",
+        "retry": false
+      }
+    ],
+    "clock": "isolated accelerated Shanghai date",
+    "confirmed": 1,
+    "distSha256": "b45054531dd16a82df150ece572b59345204c0ef5bef1bbd269d743985b68745",
+    "externalMessages": 0,
+    "immediateOnEnrollment": true,
+    "managerPausePersisted": true,
+    "pass": true,
+    "personalCatchUp": true,
+    "productionEmployees": 0,
+    "scheduled": 4,
+    "separateStore": true,
+    "stores": 2
+  },
+  "postgresPassed": 52,
+  "production": {
+    "backupSha256": "6602f66c2d42b273e33be0df279ea9c68ba74ef53e8ff3cdba77d36d401d4770",
+    "current": "server-f8a5827453f2-1796129679",
+    "customerAssetMatches": true,
+    "githubBackup": "pending",
+    "health": "ok/production",
+    "http": {
+      "/api/v1/staff-learning/bootstrap": 401,
+      "/api/v1/staff-learning/daily-automation": 401,
+      "/technician/learning": 200,
+      "/technician/store/learning": 200,
+      "/technician/today": 200,
+      "POST /api/v1/staff-learning/today/open": 401
+    },
+    "productionAutoAssignments": 0,
+    "productionPolicies": 0,
+    "protectedRows": 13085,
+    "protectedTables": 89,
+    "restoredAndVerifiedByDeploy": true,
+    "servingNewLearningBundle": true,
+    "sha": "f8a5827453f2908f69a3fc891f75e7e095a75f8e",
+    "verifiedAt": "2026-12-01T12:58:16.303759+00:00"
+  },
+  "protectedTablesSha256": "8b7fb01bb5b68bc09a5f31ed718ba660183707306b8b79cf7981dc722d8c2868",
+  "releaseContractsPassed": 51,
+  "schedule": {
+    "dailyAt": "00:00",
+    "newRosterMembers": "current day immediately",
+    "returnAfterRest": "own day on open",
+    "startup": "current day only",
+    "timezone": "Asia/Shanghai",
+    "transientRetries": "failed stores only, up to two retries before midnight"
+  }
+}
