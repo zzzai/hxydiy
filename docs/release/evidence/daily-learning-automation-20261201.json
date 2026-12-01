@@ -1,0 +1,67 @@
+{
+  "acceptanceSha256": "29290cbb1ebd336364882a200f0bd6d1276931b1665e40885276905837120d61",
+  "externalMessagesInAcceptance": 0,
+  "frontendTests": 337,
+  "phoneAcceptance": {
+    "confirmed": 1,
+    "distSha256": "67e7c6e940aa83f9c0d1c09ad1f5fba1ba301b6b44b28b60c11efc88488c2068",
+    "externalMessages": 0,
+    "managerPausePersisted": true,
+    "pass": true,
+    "productionEmployees": 0,
+    "realTimer": true,
+    "scheduled": 1,
+    "separateStore": true,
+    "stores": 2
+  },
+  "physicalDeviceAcceptance": "pending formal employee roster and in-store use",
+  "postgresTests": 47,
+  "protectedDigest": "8b7fb01bb5b68bc09a5f31ed718ba660183707306b8b79cf7981dc722d8c2868",
+  "releaseTests": 51,
+  "scope": {
+    "followupWeComDispatchEnabled": true,
+    "staffLearning": true,
+    "stores": {
+      "1": {
+        "availableCourses": 12,
+        "confirmed": 0,
+        "dailyEnabled": false,
+        "firstQuestions": 42,
+        "followupAvailable": true,
+        "formalEligible": 7,
+        "trainingAvailable": true
+      },
+      "2": {
+        "availableCourses": 7,
+        "confirmed": 0,
+        "dailyEnabled": false,
+        "firstQuestions": 24,
+        "followupAvailable": true,
+        "formalEligible": 0,
+        "trainingAvailable": true
+      }
+    }
+  },
+  "verification": {
+    "backupSha256": "8d09b20bf9416138d1f5efcf2938e21bce1963cb76c8e37807ced48888a9ab52",
+    "current": "server-8c3dfd4a1956-1796128185",
+    "customerAssetMatches": true,
+    "githubBackup": "pending",
+    "health": "ok/production",
+    "http": {
+      "/api/v1/staff-learning/bootstrap": 401,
+      "/api/v1/staff-learning/daily-automation": 401,
+      "/technician/learning": 200,
+      "/technician/store/learning": 200,
+      "/technician/today": 200
+    },
+    "productionAutoAssignments": 0,
+    "productionPolicies": 0,
+    "protectedRows": 13085,
+    "protectedTables": 89,
+    "restoredAndVerifiedByDeploy": true,
+    "servingNewLearningBundle": true,
+    "sha": "8c3dfd4a195683f40b25d2dd4ca2e71d8c026674",
+    "verifiedAt": "2026-12-01T12:36:17.145704+00:00"
+  }
+}
