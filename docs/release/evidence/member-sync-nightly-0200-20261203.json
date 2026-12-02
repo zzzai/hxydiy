@@ -1,0 +1,18 @@
+{
+  "catch_up": true,
+  "daily_local": "02:00",
+  "disallow_battery_start": true,
+  "logon_trigger": true,
+  "manual_trigger": false,
+  "next_local": "2026-12-03T02:00:00",
+  "previous_xml_sha256": "7c1455539060b547d45453745141b95d25021a0624730973af5d67f27e8af2bf",
+  "requires_interactive_logon": true,
+  "runner_and_permissions_preserved": true,
+  "status": "verified",
+  "sync_state_and_result_preserved": true,
+  "task": "HXY-MemberSync-Controlled",
+  "timezone": "Asia/Shanghai",
+  "updated_xml_sha256": "9b998927af81b9a8e7b5af86f4587ff7df55604904dc06669dd130066b7f2d07",
+  "verified_at": "2026-12-03T01:31:52.7699654+08:00",
+  "wake_to_run": false
+}

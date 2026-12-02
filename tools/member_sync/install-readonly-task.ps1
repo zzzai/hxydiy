@@ -31,7 +31,7 @@ if (Get-ScheduledTask -TaskName $syncName -ErrorAction SilentlyContinue) {
 }
 $syncArgs = '-B "' + (Join-Path $syncPackage 'session.py') + '" --root "' + $syncRoot + '" --package-sha256 ' + $PackageSha256 + ' --scheduled'
 $syncAction = New-ScheduledTaskAction -Execute $syncPython -Argument $syncArgs -WorkingDirectory $syncPackage
-$syncTrigger = @((New-ScheduledTaskTrigger -Daily -At '10:00'), (New-ScheduledTaskTrigger -AtLogOn -User $syncIdentity.Name))
+$syncTrigger = @((New-ScheduledTaskTrigger -Daily -At '02:00'), (New-ScheduledTaskTrigger -AtLogOn -User $syncIdentity.Name))
 $syncPrincipal = New-ScheduledTaskPrincipal -UserId $syncIdentity.Name -LogonType Interactive -RunLevel Limited
 $syncSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 # Match the verified scheduled browser and driver execution priority.
