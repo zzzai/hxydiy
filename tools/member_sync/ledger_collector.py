@@ -26,15 +26,12 @@ def collect_ledger(page, target_bills, checkpoint):
               "query_dates":page.locator(".range-input").evaluate_all("es=>es.map(e=>e.value)"),
               "source_total":total, "page_size":10, "pages":[], "status":"collecting", "business_writes":0}
     scroller = page.locator(".vxe-table--scroll-y-handle")
-    require(scroller.count() == 1, "ledger_scroll_ambiguous")
     for number in range(1, (total + 9)//10 + 1):
         require(page.locator(".ant-pagination-item-active").inner_text().strip() == str(number), "ledger_page_changed")
         require(page.locator(".ant-pagination-total-text").inner_text() == total_text, "ledger_total_changed")
-        scroller.evaluate("e=>{e.scrollTop=0}")
-        page.wait_for_timeout(250)
         seen, matches = set(), {}
         expected = min(10,total-(number-1)*10)
-        for _ in range(1000):
+        for observation in range(1000):
             rows = page.locator("table.vxe-table--body").evaluate_all("""(tables,args)=>{
               let byRow=new Map();
               for (const table of tables) for (const row of table.querySelectorAll('tbody tr')) {
@@ -44,18 +41,20 @@ def collect_ledger(page, target_bills, checkpoint):
               return [...byRow.entries()].map(([key,copies])=>{
                 const bill=copies.map(r=>r.querySelector('td.'+args.columns['单号']))
                   .filter(Boolean).map(c=>(c.innerText||c.textContent||'').trim()).find(Boolean);
-                if(!args.targets.includes(bill))return {key,data:null};
+                if(!bill)return {key,identified:false,data:null};
+                if(!args.targets.includes(bill))return {key,identified:true,data:null};
                 const data={};
                 for(const row of copies) for(const [label,column] of Object.entries(args.columns)) {
                   const cell=row.querySelector('td.'+column); if(!cell)continue;
                   const text=cell.innerText || cell.textContent || '';
                   if(text.trim() || !(label in data))data[label]=text.trim();
                 }
-                return {key,data};
+                return {key,identified:true,data};
               });
             }""", {"columns":columns, "targets":list(target_bills)})
             for row in rows:
                 require(row["key"] is not None, "ledger_row_key_missing")
+                require(row["identified"], "ledger_bill_number_missing")
                 seen.add(row["key"])
                 if row["data"] is not None:
                     require(row["data"]["消费门店"] == SHOP, "ledger_bill_store_conflict")
@@ -64,12 +63,18 @@ def collect_ledger(page, target_bills, checkpoint):
                     matches[row["key"]] = row["data"]
             if len(seen) == expected:
                 break
+            require(scroller.count() == 1, "ledger_virtual_rows_incomplete")
+            if observation == 0:
+                scroller.evaluate("e=>{e.scrollTop=0}")
+                page.wait_for_timeout(150)
+                continue
             state = scroller.evaluate("e=>({top:e.scrollTop,height:e.clientHeight,total:e.scrollHeight})")
             if state["top"] + state["height"] >= state["total"] - 1:
                 break
             scroller.evaluate("e=>{e.scrollTop+=Math.max(80,Math.floor(e.clientHeight/2))}")
             page.wait_for_timeout(70)
-        expected = min(10,total-(number-1)*10)
+        require(page.locator(".ant-pagination-item-active").inner_text().strip() == str(number) and
+                page.locator(".ant-pagination-total-text").inner_text() == total_text, "ledger_page_changed")
         require(len(seen) == expected, "ledger_virtual_rows_incomplete")
         last = "ant-pagination-disabled" in page.locator(".ant-pagination-next").get_attribute("class")
         require(last == (number == (total+9)//10), "ledger_last_page_unproven")

@@ -104,11 +104,12 @@ def test_payment_query_uses_its_own_filters_without_default_rows(login_page):
     with pytest.raises(Stop,match='finance_payments_not_ready'):wait_query_controls(page,'payments',seconds=.2)
 
 
-def test_ledger_scans_each_bill_page_when_table_reuses_row_slots(login_page):
+@pytest.mark.parametrize("mode",["scroll_handle","complete_without_handle","partial_without_handle","missing_bill_number"])
+def test_ledger_scans_each_bill_page_when_table_reuses_row_slots(login_page,mode):
     from contracts import SHOP
     from ledger_collector import FIELDS,collect_ledger
     page=login_page
-    page.evaluate("""([fields,store])=>{
+    page.evaluate("""([fields,store,mode])=>{
       location.hash='/main/bill-record';
       document.body.innerHTML='<p>紫薇壹号店（1581453）</p><input placeholder="单号/手机号/卡号"><input type="radio" value="ALL" checked><div class="ant-pagination"><span class="ant-select-selection-item">10 条/页</span><span class="ant-pagination-item-active">1</span><span class="ant-pagination-total-text">共计 23 条</span><span class="ant-pagination-next"><button>下一页</button></span></div><table class="vxe-table--header"><thead><tr></tr></thead></table><table class="vxe-table--body"><tbody></tbody></table><div class="vxe-table--scroll-y-handle"></div>';
       document.querySelector('thead tr').innerHTML=fields.map((v,i)=>'<th class="col_'+i+'">'+v+'</th>').join('');
@@ -118,6 +119,9 @@ def test_ledger_scans_each_bill_page_when_table_reuses_row_slots(login_page):
           const idx=(number-1)*10+slot;
           return '<tr rowid="slot'+slot+'">'+fields.map((v,i)=>'<td class="col_'+i+'">'+
             (v==='单号'?'SYN-'+idx:v==='消费门店'?store:'synthetic')+'</td>').join('')+'</tr>';}).join('');
+        if(number===2 && mode!=='scroll_handle')document.querySelector('.vxe-table--scroll-y-handle')?.remove();
+        if(number===2 && mode==='partial_without_handle')body.lastElementChild.remove();
+        if(number===2 && mode==='missing_bill_number')body.lastElementChild.firstElementChild.textContent='';
         next.classList.toggle('ant-pagination-disabled',number===3);
       }
       render(1);
@@ -126,8 +130,12 @@ def test_ledger_scans_each_bill_page_when_table_reuses_row_slots(login_page):
         const number=Number(active.textContent)+1; active.textContent=String(number);
         setTimeout(()=>render(number),120);
       };
-    }""",[FIELDS,SHOP])
+    }""",[FIELDS,SHOP,mode])
     targets={'SYN-0','SYN-15','SYN-22'}
+    if mode in ('partial_without_handle','missing_bill_number'):
+        reason='ledger_virtual_rows_incomplete' if mode=='partial_without_handle' else 'ledger_bill_number_missing'
+        with pytest.raises(Stop,match=reason):collect_ledger(page,targets,lambda _:None)
+        return
     result=collect_ledger(page,targets,lambda _:None)
     assert [p['source_rows'] for p in result['pages']]==[10,10,3]
     assert [p['last'] for p in result['pages']]==[False,False,True]
@@ -201,3 +209,16 @@ def test_mixed_history_only_opens_target_rows(login_page, monkeypatch):
             inspector.history(drawer, registry)
     finally:
         registry.dispose()
+
+def test_navigation_uses_store_menu_when_table_repeats_customer_label(login_page):
+    from financial_ui import navigate
+    page=login_page
+    page.evaluate("""()=>{location.hash='/main/bill-record';
+      document.body.innerHTML='<table><tr><th>顾客</th></tr></table><a class="router_link"><p>顾客</p></a><div id="items"></div>';
+      document.querySelector('a').onclick=()=>{
+        const item=document.createElement('button');item.setAttribute('role','menuitem');item.textContent='会员卡查询';
+        item.onclick=()=>document.body.dataset.selected='member';document.querySelector('#items').append(item);
+      };
+    }""")
+    navigate(page,'顾客','会员卡查询')
+    assert page.locator('body').get_attribute('data-selected')=='member'

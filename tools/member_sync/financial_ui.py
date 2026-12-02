@@ -27,10 +27,11 @@ def wait(page,predicate,code,seconds=90):
 
 def navigate(page,section,menu):
     require(trusted_page(page.url) and not allowed_login_url(page.url),'finance_login_required')
-    label=page.locator('span.label').filter(has_text=re.compile('^'+re.escape(section)+'$'))
-    if label.count()!=1:label=page.get_by_text(section,exact=True)
-    activate(label)
-    activate(page.get_by_role('menuitem',name=menu,exact=True))
+    item=page.get_by_role('menuitem',name=menu,exact=True)
+    if item.count()==0:
+        section_link=page.locator('a.router_link:visible').filter(has=page.get_by_text(section,exact=True))
+        activate(section_link)
+    activate(item)
 
 
 def card_frame(page):
