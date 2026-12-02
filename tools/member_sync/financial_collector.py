@@ -69,19 +69,26 @@ def advance_finance_page(page,number,identity_cell):
 
 def history_page_scope(drawer, registry):
     # Foreign bill keys stay in this browser, only to detect collisions and page changes.
-    return drawer.evaluate_handle("""(drawer, {registry, target, other}) => {
+    return drawer.evaluate_handle(r"""(drawer, {registry, target, other}) => {
       const read = () => Array.from(drawer.querySelectorAll('table.vxe-table--body tbody tr'), row => {
         const cells = row.querySelectorAll('td');
-        return [cells[0]?.querySelector('.bill-no')?.innerText, cells[4]?.innerText];
+        return [cells[0]?.querySelector('.bill-no')?.innerText, cells[4]?.innerText, cells[1]?.innerText];
       });
       const rows = read();
-      const keys = new Set();
+      const pageKeys = new Set();
+      const positions = new Set(rows.map(row => JSON.stringify(row)));
       const targetRows = [];
-      for (const [key, shop] of rows) {
-        if (!key?.trim() || keys.has(key) || (shop !== target && shop !== other) ||
-            (registry.has(key) && registry.get(key) !== shop)) return {valid: false};
-        keys.add(key);
-        registry.set(key, shop);
+      for (const [key, shop, time] of rows) {
+        const scopedKey = JSON.stringify([shop, key]);
+        if (!key?.trim() || pageKeys.has(scopedKey) || (shop !== target && shop !== other))
+          return {valid: false};
+        pageKeys.add(scopedKey);
+        const minute = /^20\d\d-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(time) ? time.slice(0, 16) : null;
+        const occurrences = registry.get(key) || new Map();
+        for (const [priorTime, priorShop] of occurrences)
+          if (priorShop !== shop && (!minute || !priorTime || minute === priorTime)) return {valid: false};
+        occurrences.set(minute, shop);
+        registry.set(key, occurrences);
         targetRows.push(shop === target);
       }
       return {
@@ -89,9 +96,9 @@ def history_page_scope(drawer, registry):
         unchanged: () => {
           const live = read();
           return live.length === rows.length &&
-            live.every(([key, shop], i) => key === rows[i][0] && shop === rows[i][1]);
+            live.every((row, i) => row.every((value, j) => value === rows[i][j]));
         },
-        moved: () => read().some(([key]) => key?.trim() && !keys.has(key))
+        moved: () => read().some(row => row[0]?.trim() && !positions.has(JSON.stringify(row)))
       };
     }""", {"registry": registry, "target": SHOP, "other": "华富世家店"})
 

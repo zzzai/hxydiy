@@ -191,5 +191,13 @@ def test_mixed_history_only_opens_target_rows(login_page, monkeypatch):
             page.locator("tbody tr").nth(-2).locator("td").nth(4).evaluate("(td, name)=>td.innerText=name", label)
             with pytest.raises(Stop, match="finance_bill_store_conflict"):
                 inspector.history(drawer, registry)
+        row = page.locator("table.vxe-table--body tbody tr").nth(1)
+        row.locator("td").nth(1).evaluate("(td)=>td.innerText='2026-11-20 11:12'")
+        later = inspector.history(drawer, registry)
+        assert later["pages"][0]["excluded_other_store_rows"] == 0
+        assert len(later["pages"][0]["rows"]) == 3
+        row.locator("td").nth(1).evaluate("(td)=>td.innerText='2026-11-20 10:00'")
+        with pytest.raises(Stop, match="finance_bill_store_conflict"):
+            inspector.history(drawer, registry)
     finally:
         registry.dispose()

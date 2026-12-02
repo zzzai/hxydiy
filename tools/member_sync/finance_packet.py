@@ -105,6 +105,10 @@ def compile_packet(root, batch_key):
         require(ledger_row['消费门店']==SHOP and ledger_row['状态']=='正常单(已结账)',"ledger_bill_not_normal")
         require(amount(ledger_row['金额总计'])==fact['settled_total_cents'],"ledger_amount_mismatch")
         require(any(re.fullmatch(r'消费门店：\s*'+re.escape(SHOP),v) for v in row['detail']['scope_and_time']),"bill_shop_unproven")
+        if two['schema']=='source-member-finance-observation@2':
+            times = [v.split('：',1)[1].strip() for v in row['detail']['scope_and_time'] if v.startswith('结账时间：')]
+            require(len(times)==1 and len(times[0])==19 and len(ledger_row['结账时间'])==19 and
+                    source_time(times[0])==source_time(ledger_row['结账时间']),"ledger_settlement_time_mismatch")
         header=[v for v in row['detail']['financial_summary'] if v.startswith('消费总额：')]
         require(len(header)==1 and amount(header[0].replace('消费总额：','').strip())==fact['settled_total_cents'],"detail_amount_mismatch")
         lines=[]

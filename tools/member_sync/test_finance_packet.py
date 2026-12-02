@@ -78,6 +78,7 @@ def scope_example(evidence):
         history["total"] = 3
         pg = history["pages"][0]
         pg["excluded_other_store_rows"] = 1
+        pg["rows"][0]["detail"]["scope_and_time"].append("结账时间：2026-11-14 10:00:00")
         second = deepcopy(pg["rows"][0])
         second["bill_no"] = second["detail"]["bill_no"] = "SYN-02"
         second["detail"]["observed_title"] = "单据详情-SYN-02"
@@ -123,4 +124,11 @@ def test_target_detail_cannot_carry_two_different_stores(evidence):
         h = next(iter(values[filename]["histories"].values()))
         h["pages"][0]["rows"][0]["detail"]["scope_and_time"].append("消费门店：华富世家店")
     with pytest.raises(Stop, match="bill_shop_unproven"):
+        write()
+
+
+def test_eligible_scoped_bill_requires_ledger_settlement_time(evidence):
+    values, write = scope_example(evidence)
+    values["ledger-pass1.json"]["pages"][0]["rows"][0]["结账时间"] = "2026-11-14 10:01:00"
+    with pytest.raises(Stop, match="ledger_settlement_time_mismatch"):
         write()
