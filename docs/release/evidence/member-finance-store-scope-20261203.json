@@ -1,0 +1,80 @@
+{
+  "as_of": "2026-12-03T01:26:04.514401+08:00",
+  "coverage": {
+    "card_pages": 10,
+    "cards": 144,
+    "known_mixed_member_excluded": 1,
+    "known_mixed_member_raw": 3,
+    "known_mixed_member_target": 2,
+    "ledger_pages": 134,
+    "ledger_source_rows": 1336,
+    "members": 141,
+    "other_store_rows_excluded": 4,
+    "passes": 2,
+    "payment_pages": 24,
+    "payment_source_rows": 351,
+    "query_dates": [
+      "2026-09-19 00:00",
+      "2026-12-03 01:05"
+    ],
+    "raw_personal_rows": 455,
+    "target_rows": 451
+  },
+  "cross_store_number_case": {
+    "distinct_source_times": true,
+    "same_display_number": true,
+    "target_amount_and_settlement_verified": true,
+    "target_store_ledger_matches": 1
+  },
+  "diy_store_id": 1,
+  "finance": {
+    "backup_verified": true,
+    "formal_apply_count": 1,
+    "insert_balances": 58,
+    "insert_bills": 21,
+    "insert_lines": 22,
+    "isolated_restore_verified": true,
+    "old_data_unchanged": true,
+    "protected_prior_rows": 13125,
+    "protected_tables": 89,
+    "rehearsal_verified": true,
+    "replay_business_writes": 0,
+    "visible_owned_bills": 134
+  },
+  "input_sha256": "ba5676d94aef510904667c1877cfcaa719e292ee06d85e4c7fd6698bc8c7742a",
+  "local_receipts_verified": 36,
+  "manifest_sha256": "4238b44474dc1d15246d4270ad842bf62a545bd302476770d6bf9b69e3861ae4",
+  "model_calls": 0,
+  "run_id": "20261202T023621Z-2f914666",
+  "runtime_manifest": "51919cdf676eef03d19d211b732f4945d008928af51b494c28ac24e525db565b",
+  "selection": {
+    "balance_snapshots": 58,
+    "non_service_bills": 0,
+    "revision_conflicts": 3,
+    "shared_or_unresolved_bills": 314,
+    "visible_bills": 134
+  },
+  "separately_committed_membership": {
+    "cards": 8,
+    "reapplied_in_recovery": false,
+    "run_id": "20261202T023443Z-21246b64",
+    "users": 8
+  },
+  "source": "meiguanjia_export",
+  "source_revision": "668eb81624b66dc9835b2279a308ba760eeed31f",
+  "source_store_id": 1581453,
+  "status": "applied_verified",
+  "task": {
+    "enabled": true,
+    "gate_check_receipt": "20261202T172527673751Z.json",
+    "gate_released": true,
+    "name": "HXY-MemberSync-Controlled",
+    "next_local": "2026-12-03T10:00:00",
+    "triggers": [
+      "Daily 10:00 Asia/Shanghai",
+      "Windows user logon"
+    ]
+  },
+  "tenant_id": 1581452,
+  "workstation_manifest": "37087b6978bb31a5e29ff4daf69de629e10ee9a3efc97d282fe9164d16645045"
+}
