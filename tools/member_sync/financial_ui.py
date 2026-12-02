@@ -165,6 +165,12 @@ def collect_finance(page,source):
     two=FinancialCollector(page,lambda value:save(source/'collection-pass2.json',value)).collect_financial()
     targets={row['bill_no'] for history in two['histories'].values() for p in history['pages'] for row in p['rows']}
     dates=query_dates(two['histories'])
+    collect_finance_ledgers(page,source,targets,dates)
+
+
+def collect_finance_ledgers(page,source,targets,dates):
+    # Report pages can remount controls for longer than a single member detail dialog.
+    page.set_default_timeout(45000)
     navigate(page,'流水','营业流水')
     wait_query_controls(page,'ledger')
     set_dates(page,dates)

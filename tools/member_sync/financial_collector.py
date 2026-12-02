@@ -62,7 +62,7 @@ def advance_finance_page(page,number,identity_cell):
     try:
         require(proof.evaluate('state=>state.hasRows'),'finance_page_business_id_missing')
         activate(page.locator('.ant-pagination-next button'))
-        wait_finance_page(page,number,proof)
+        wait_finance_page(page,number,proof,timeout=45000)
     finally:
         proof.dispose()
 

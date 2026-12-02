@@ -10,6 +10,25 @@ FIELDS = ["单号", "状态", "消费内容", "数量", "消费门店", "顾客�
           "卡金", "赠送金", "套餐卡金", "套餐赠金", "代金券", "优惠券", "积分", "免单", "下单时间", "结账时间", "撤单时间"]
 
 
+def ledger_pagination(page, number, timeout=45000):
+    # The source can briefly detach its pager while the next virtual table is mounting.
+    observation = page.wait_for_function(r"""number=>{
+      const active=document.querySelectorAll('.ant-pagination-item-active');
+      const totals=document.querySelectorAll('.ant-pagination-total-text');
+      const next=document.querySelectorAll('.ant-pagination-next');
+      if(active.length!==1 || totals.length!==1 || next.length!==1)return false;
+      const total=totals[0].textContent.trim();
+      if(active[0].textContent.trim()!==String(number) || !/^共计\s*\d+\s*条$/.test(total))return false;
+      if(!document.querySelector('table.vxe-table--body tbody tr[rowid]'))return false;
+      if([...document.querySelectorAll('.ant-spin-spinning')].some(e=>e.getClientRects().length && getComputedStyle(e).visibility!=='hidden'))return false;
+      return [total,next[0].classList.contains('ant-pagination-disabled')];
+    }""",arg=number,polling=200,timeout=timeout)
+    try:
+        return observation.json_value()
+    finally:
+        observation.dispose()
+
+
 def collect_ledger(page, target_bills, checkpoint):
     wait_finance_page(page,1)
     require(page.get_by_text(SHOP_MARKER).filter(visible=True).count() == 1, "ledger_store_unproven")
@@ -19,7 +38,7 @@ def collect_ledger(page, target_bills, checkpoint):
     columns = page.locator("table.vxe-table--header th").evaluate_all("""(es,labels)=>Object.fromEntries(
       es.filter(e=>labels.includes(e.textContent.trim())).map(e=>[e.textContent.trim(),[...e.classList].find(c=>/^col_/.test(c))]))""", FIELDS)
     require(set(columns) == set(FIELDS), "ledger_schema_changed")
-    total_text = page.locator(".ant-pagination-total-text").inner_text()
+    total_text, _ = ledger_pagination(page, 1)
     total = int(re.fullmatch(r"共计\s*(\d+)\s*条", total_text.strip())[1])
     require(0 < total <= 100000, "ledger_total_invalid")
     result = {"schema":"source-ledger-observation@1", "store_name":SHOP, "shop_id":1581453,
@@ -27,8 +46,8 @@ def collect_ledger(page, target_bills, checkpoint):
               "source_total":total, "page_size":10, "pages":[], "status":"collecting", "business_writes":0}
     scroller = page.locator(".vxe-table--scroll-y-handle")
     for number in range(1, (total + 9)//10 + 1):
-        require(page.locator(".ant-pagination-item-active").inner_text().strip() == str(number), "ledger_page_changed")
-        require(page.locator(".ant-pagination-total-text").inner_text() == total_text, "ledger_total_changed")
+        before_total, before_last = ledger_pagination(page, number)
+        require(before_total == total_text, "ledger_total_changed")
         seen, matches = set(), {}
         expected = min(10,total-(number-1)*10)
         for observation in range(1000):
@@ -73,10 +92,9 @@ def collect_ledger(page, target_bills, checkpoint):
                 break
             scroller.evaluate("e=>{e.scrollTop+=Math.max(80,Math.floor(e.clientHeight/2))}")
             page.wait_for_timeout(70)
-        require(page.locator(".ant-pagination-item-active").inner_text().strip() == str(number) and
-                page.locator(".ant-pagination-total-text").inner_text() == total_text, "ledger_page_changed")
+        after_total, last = ledger_pagination(page, number)
+        require(after_total == total_text and before_last == last, "ledger_page_changed")
         require(len(seen) == expected, "ledger_virtual_rows_incomplete")
-        last = "ant-pagination-disabled" in page.locator(".ant-pagination-next").get_attribute("class")
         require(last == (number == (total+9)//10), "ledger_last_page_unproven")
         result["pages"].append({"number":number,"source_rows":len(seen),"rows":list(matches.values()),"last":last})
         checkpoint(result)

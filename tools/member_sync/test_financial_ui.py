@@ -222,3 +222,15 @@ def test_navigation_uses_store_menu_when_table_repeats_customer_label(login_page
     }""")
     navigate(page,'顾客','会员卡查询')
     assert page.locator('body').get_attribute('data-selected')=='member'
+
+def test_ledger_pagination_waits_for_same_page_after_pager_remount(login_page):
+    from ledger_collector import ledger_pagination
+    from playwright.sync_api import TimeoutError
+    page=login_page
+    page.set_default_timeout(100)
+    page.evaluate("""()=>{document.body.innerHTML='<table class="vxe-table--body"><tbody><tr rowid="s1"><td>SYN</td></tr></tbody></table>';
+      setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<i class="ant-pagination-item-active">84</i><i class="ant-pagination-total-text">共计 1336 条</i><i class="ant-pagination-next"></i>'),450);}""")
+    assert ledger_pagination(page,84,timeout=3000)==['共计 1336 条',False]
+    with pytest.raises(TimeoutError):ledger_pagination(page,83,timeout=200)
+    page.evaluate("document.body.insertAdjacentHTML('beforeend','<i class=ant-pagination-total-text>共计 1336 条</i>')")
+    with pytest.raises(TimeoutError):ledger_pagination(page,84,timeout=200)
