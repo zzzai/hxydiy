@@ -1,0 +1,12 @@
+[Unit]
+Description=HXY controlled collection at 02:00 Beijing time
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Shanghai
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=true
+Unit=hxy-zhb-sync.service
+
+[Install]
+WantedBy=timers.target

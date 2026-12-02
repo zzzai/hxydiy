@@ -1,0 +1,30 @@
+[Unit]
+Description=Read-only ZhiHuibao source collection %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=hxy-zhb-source
+Group=hxy-zhb-source
+WorkingDirectory=/opt/hxy-zhb-collector/current
+Environment=HOME=/tmp
+Environment=LANG=C.UTF-8
+Environment=TZ=Asia/Shanghai
+UMask=0077
+LoadCredentialEncrypted=hxy-zhb-login:/etc/credstore.encrypted/hxy-zhb-login.cred
+ExecStart=/opt/hxy-zhb-collector/venv/bin/python -I -B /opt/hxy-zhb-collector/current/linux/source_worker.py %i
+TimeoutStartSec=100min
+TimeoutStopSec=30s
+KillMode=control-group
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+InaccessiblePaths=-/run/docker.sock
+ReadWritePaths=/var/lib/hxy-zhb-source/%i /var/lib/hxy-zhb-source/login
+CapabilityBoundingSet=
+LimitCORE=0

@@ -1,0 +1,14 @@
+[Unit]
+Description=Controlled HXY membership, consumption and balance sync
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/root/hxy-diy-private-operations/member-sync-agent/native/owner.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hxy-zhb-collector/current
+UMask=0077
+ExecStart=/usr/bin/python3 -I -B /opt/hxy-zhb-collector/current/linux/coordinator.py scheduled
+TimeoutStartSec=150min
+KillMode=control-group
+LimitCORE=0

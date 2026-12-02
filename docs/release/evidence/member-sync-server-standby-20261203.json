@@ -1,0 +1,40 @@
+{
+  "stage": "standby_before_real_source_acceptance",
+  "verified_at": "2026-12-02T18:11:04.716807+00:00",
+  "host": "hxy",
+  "source": {
+    "tenant_id": 1581452,
+    "shop_id": 1581453,
+    "diy_store_id": 1
+  },
+  "browser": {
+    "channel": "Google Chrome stable",
+    "version": "158.0.8127.107",
+    "playwright": "1.60.0",
+    "unprivileged": true,
+    "sandbox": true,
+    "trusted_login_form_in_fresh_context": true,
+    "real_password_submitted": false
+  },
+  "credential": {
+    "synthetic_host_encryption_and_service_delivery_verified": true,
+    "real_server_credential_present_at_check": false
+  },
+  "collector_manifest_sha256": "b34bb064dca394d40c5c9d5de146c1e68fbc6733d44193117096b94b0b981217",
+  "existing_importer_manifest_sha256": "51919cdf676eef03d19d211b732f4945d008928af51b494c28ac24e525db565b",
+  "diy_source_keys_in_readonly_index": 145,
+  "source_pages_verified_for_cutover": false,
+  "isolation_tests": {
+    "passed": 114,
+    "skipped": 1,
+    "subtests_passed": 30,
+    "skipped_platform": "Windows DPAPI round trip on Linux"
+  },
+  "schedule": {
+    "on_calendar": "*-*-* 02:00:00 Asia/Shanghai",
+    "server_timer_enabled": false,
+    "server_owner_recorded": false,
+    "windows_task_started_at": "2026-12-03T02:00:00+08:00"
+  },
+  "business_writes_by_migration": 0
+}
