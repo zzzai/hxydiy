@@ -29,11 +29,11 @@ $syncName = 'HXY-MemberSync-Controlled'
 if (Get-ScheduledTask -TaskName $syncName -ErrorAction SilentlyContinue) {
     throw 'Task already exists; inspect it before replacement'
 }
-$syncArgs = '-B "' + (Join-Path $syncPackage 'session.py') + '" --root "' + $syncRoot + '" --package-sha256 ' + $PackageSha256
+$syncArgs = '-B "' + (Join-Path $syncPackage 'session.py') + '" --root "' + $syncRoot + '" --package-sha256 ' + $PackageSha256 + ' --scheduled'
 $syncAction = New-ScheduledTaskAction -Execute $syncPython -Argument $syncArgs -WorkingDirectory $syncPackage
 $syncTrigger = @((New-ScheduledTaskTrigger -Daily -At '10:00'), (New-ScheduledTaskTrigger -AtLogOn -User $syncIdentity.Name))
 $syncPrincipal = New-ScheduledTaskPrincipal -UserId $syncIdentity.Name -LogonType Interactive -RunLevel Limited
-$syncSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 25)
+$syncSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 # Match the verified scheduled browser and driver execution priority.
 $syncSettings.Priority = 6
 Register-ScheduledTask -TaskName $syncName -Action $syncAction -Trigger $syncTrigger -Principal $syncPrincipal -Settings $syncSettings -Description 'Verified additive member sync; no model calls; halt and notify on failures' | Out-Null

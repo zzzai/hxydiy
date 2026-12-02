@@ -4,6 +4,7 @@ import contextlib
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -98,7 +99,16 @@ def serve(root, package_sha, page, owner_held=False):
                 runner.save(root / "request-result.json", {"request_id": ident, "report": report})
                 status(root, package_sha, "blocked" if report["status"].startswith("blocked") else "ready")
                 last_heartbeat = time.monotonic()
-            page.wait_for_timeout(500)
+            try:
+                page.wait_for_timeout(500)
+            except Exception:
+                if path.exists():
+                    raise
+                break
+        if not (root / "request.json").exists():
+            status(root, package_sha, "idle_closed")
+            return {"status": "idle_closed", "business_writes": 0}
+
         def closed():
             raise Stop("source_browser_closed")
         report = runner.run(root, lambda _: None, probe_fn=closed)
@@ -126,15 +136,131 @@ def open_source_browser(pw):
     return pw.chromium.launch(channel="chrome", headless=False, chromium_sandbox=True, args=["--start-minimized"])
 
 
+@contextlib.contextmanager
+def scheduled_page():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        browser = open_source_browser(pw)
+        try:
+            page = browser.new_context(accept_downloads=False).new_page()
+            page.goto(START_URL, wait_until="domcontentloaded", timeout=30000)
+            yield page
+        finally:
+            browser.close()
+
+
+def unresolved_request(root, ident):
+    report = {"status": "blocked", "code": "scheduled_request_outcome_unconfirmed",
+              "request_id": ident, "mode": "controlled_membership_and_finance",
+              "business_outcome": "inspect_exact_receipts", "model_calls": 0}
+    state_file = root / "state.json"
+    current = json.loads(state_file.read_bytes()) if state_file.exists() else {}
+    if current.get("blocked"):
+        report["run_id"] = current.get("run_id")
+    else:
+        runner.save(state_file, dict(report, blocked=True))
+        runner.save(root / "report.json", report)
+    runner.save(root / "request-result.json", {"request_id": ident, "report": report})
+    runner.notify(root)
+    return report
+
+
+def scheduled_once(root, package_sha):
+    from finance_schedule import scheduled_sync
+    with (
+        runner.single_instance(root, "owner.lock") as owner,
+        runner.single_instance(root) as work,
+        runner.single_instance(root, "request.lock") as requests,
+    ):
+        if not (owner and work and requests):
+            return {"status": "already_running", "business_writes": 0, "model_calls": 0}
+        state_file = root / "state.json"
+        pending = root / "request.json"
+        receipt = root / "request-result.json"
+        state = json.loads(state_file.read_bytes()) if state_file.exists() else {"blocked": False}
+        if not isinstance(state, dict) or type(state.get("blocked")) is not bool:
+            raise Stop("state_unreadable")
+        if state["blocked"]:
+            return {"status": "blocked_latched", "run_id": state.get("run_id"), "code": state.get("code"),
+                    "business_writes": 0, "model_calls": 0}
+        if pending.exists():
+            ident = validate_request(json.loads(pending.read_bytes()), package_sha)
+            previous = json.loads(receipt.read_bytes()) if receipt.exists() else {}
+            if previous.get("request_id") == ident and previous.get("report", {}).get("status") == "completed_and_verified":
+                pending.unlink()
+                return previous["report"]
+            return unresolved_request(root, ident)
+        ident = str(uuid.uuid4())
+        runner.save(pending, {"id": ident, "action": "controlled_sync", "package_sha256": package_sha})
+        runner.save(receipt, {"request_id": ident, "report": {"status": "running", "started_at_utc": runner.utc()}})
+        dispatched = False
+        saved = False
+        try:
+            status(root, package_sha, "collecting")
+            with scheduled_page() as page:
+                dispatched = True
+                report = scheduled_sync(root, page)
+                # Commit the exact outcome before Chrome and its transport are torn down.
+                runner.save(receipt, {"request_id": ident, "completed_at_utc": runner.utc(), "report": report})
+                saved = True
+        except Exception:
+            if not saved:
+                if dispatched:
+                    return unresolved_request(root, ident)
+                def failed_before_collection():
+                    raise Stop("scheduled_browser_start_failed")
+                report = runner.run(root, None, probe_fn=failed_before_collection, notify_fn=runner.notify)
+                runner.save(receipt, {"request_id": ident, "completed_at_utc": runner.utc(), "report": report})
+        pending.unlink()
+        status(root, package_sha, "finished" if report["status"] == "completed_and_verified" else "blocked")
+        return report
+
+
+def scheduled_command(root, package_sha):
+    started = datetime.now(timezone.utc)
+    try:
+        result = scheduled_once(root, package_sha)
+    except (OSError, ValueError, Stop):
+        result = {"status": "blocked", "code": "schedule_state_or_receipt_unreadable"}
+    outcome = {"started_at_utc": started.isoformat(), "completed_at_utc": runner.utc(),
+               "status": result["status"], "package_sha256": package_sha, "model_calls": 0,
+               "login": "no_new_confirmation"}
+    if result["status"] in {"blocked_latched", "already_running"}:
+        outcome["login"] = "not_started"
+    else:
+        state = root / "login-state.json"
+        if state.exists():
+            try:
+                login = json.loads(state.read_bytes())
+                when = datetime.fromisoformat(login.get("updated_at", ""))
+                if when >= started and login.get("status") in {"authenticated", "blocked"}:
+                    outcome["login"] = login["status"]
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+    for key in ("code", "run_id"):
+        value = result.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", value):
+            outcome[key] = value
+    history = root / "schedule-history"
+    history.mkdir(mode=0o700, exist_ok=True)
+    runner.save(history / (started.strftime("%Y%m%dT%H%M%S%fZ") + ".json"), outcome)
+    print(json.dumps(outcome))
+    return 0 if result["status"] == "completed_and_verified" else 2
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--package-sha256", required=True)
-    parser.add_argument("--serve", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--serve", action="store_true")
+    mode.add_argument("--scheduled", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     root = args.root.resolve()
     check_runtime(root, args.package_sha256)
+    if args.scheduled:
+        return scheduled_command(root, args.package_sha256)
     if not args.serve:
         result = request(root, args.package_sha256)
         with runner.single_instance(root, "owner.lock") as missing:
