@@ -23,7 +23,8 @@ def source_time(value):
     return datetime.fromisoformat(value).replace(tzinfo=TZ)
 
 def personal_rows(collection):
-    require(collection['schema']=='source-member-finance-observation@1' and collection['scope']==SCOPE and
+    scoped = collection['schema'] == 'source-member-finance-observation@2'
+    require((scoped or collection['schema']=='source-member-finance-observation@1') and collection['scope']==SCOPE and
             collection['status']=='collected_unverified' and collection['business_writes']==0,"source_collection_unverified")
     check_pages(collection['card_pages'],collection['total_cards'],15)
     require(len(collection['cards'])==collection['total_cards'],"source_cards_incomplete")
@@ -31,12 +32,18 @@ def personal_rows(collection):
     require(len(cards)==len(collection['cards']),"source_duplicate_card")
     require(set(cards)=={c for p in collection['card_pages'] for c in p['rows']},"source_card_pages_mismatch")
     result={}
+    exclusions={}
     for phone,history in collection['histories'].items():
-        for row in check_pages(history['pages'],history['total'],10):
+        for row in check_pages(history['pages'],history['total'],10,store_filtered=scoped):
             require(row['bill_no'] not in result,"source_bill_owner_ambiguous")
+            require(row.get('shop')==SHOP,"finance_bill_store_conflict")
+            if scoped:
+                stores = [v for v in row['detail']['scope_and_time'] if re.match(r'^消费门店[：:]',v)]
+                require(len(stores)==1 and re.fullmatch(r'消费门店[：:]\s*'+re.escape(SHOP),stores[0]),"bill_shop_unproven")
             result[row['bill_no']]=(phone,row)
+        exclusions[phone] = tuple(p.get('excluded_other_store_rows',0) for p in history['pages']) if scoped else ()
     require(set(collection['histories'])=={c['phone'] for c in cards.values()},"source_member_history_missing")
-    return cards,result
+    return cards,result,exclusions
 
 def comparable(row):
     detail={k:v for k,v in row['detail'].items() if k!='observed_title'}
@@ -46,7 +53,8 @@ def compile_packet(root, batch_key):
     root=Path(root)
     evidence={name:{'sha256':sha256((root/name).read_bytes()).hexdigest()} for name in FILES}
     one,two,ledger,payments=[json.loads((root/n).read_bytes()) for n in FILES]
-    cards1,bills1=personal_rows(one); cards,bills=personal_rows(two)
+    cards1,bills1,excluded1=personal_rows(one); cards,bills,excluded=personal_rows(two)
+    require(one['schema']==two['schema'] and excluded1==excluded,'source_history_scope_changed_between_passes')
     require(set(cards1)==set(cards) and set(bills1)==set(bills),"source_changed_between_passes")
     for raw,c in cards.items():
         require(all(c[k]==cards1[raw][k] for k in ('phone','card_name','store_name','source_balance_cents','source_bonus_cents')),
@@ -118,6 +126,10 @@ def compile_packet(root, batch_key):
     gaps={'unbounded_personal_history':True,'refund_linkage_unverified':True,'payment_allocation_unverified':True,
           'excluded_shared_or_unresolved':report['shared_or_unresolved_bills'],'excluded_revisions':report['revision_conflicts'],
           'scope':'verified_owned_service_subset'}
+    if two['schema']=='source-member-finance-observation@2':
+        excluded_rows = sum(sum(counts) for counts in excluded.values())
+        report['excluded_other_store_rows'] = excluded_rows
+        gaps['excluded_other_store_rows'] = excluded_rows
     packet=FinancialBatch(batch_key,source_sha,'0'*64,start,end,observed,
                          len(two['card_pages'])+sum(len(h['pages']) for h in two['histories'].values())+len(ledger['pages'])+len(payments['pages']),
                          True,gaps,'source-index.json',tuple(normalized),tuple(balances))

@@ -50,16 +50,20 @@ def bill_fact(row, detail):
             "savings_cents": None, "lines": [line_fact(item) for item in row.get("items", [])]}
 
 
-def check_pages(pages, total, size):
+def check_pages(pages, total, size, *, store_filtered=False):
     require(type(total) is int and 0 <= total <= 100000 and type(size) is int and size > 0,
             "finance_pagination_invalid")
     require(len(pages) == max(1, (total + size - 1) // size), "finance_page_count_mismatch")
     result = []
+    excluded_total = 0
     for number, page in enumerate(pages, 1):
         last = number == len(pages)
         require(page["number"] == number and page["last"] is last, "finance_last_page_unproven")
-        require(len(page["rows"]) == (total - (number - 1) * size if last else size),
+        excluded = page.get("excluded_other_store_rows") if store_filtered else 0
+        require(type(excluded) is int and 0 <= excluded <= size, "finance_exclusion_count_invalid")
+        excluded_total += excluded
+        require(len(page["rows"]) + excluded == (total - (number - 1) * size if last else size),
                 "finance_row_count_mismatch")
         result.extend(page["rows"])
-    require(len(result) == total, "finance_total_mismatch")
+    require(len(result) + excluded_total == total, "finance_total_mismatch")
     return result

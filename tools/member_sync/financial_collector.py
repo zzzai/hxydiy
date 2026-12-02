@@ -67,6 +67,35 @@ def advance_finance_page(page,number,identity_cell):
         proof.dispose()
 
 
+def history_page_scope(drawer, registry):
+    # Foreign bill keys stay in this browser, only to detect collisions and page changes.
+    return drawer.evaluate_handle("""(drawer, {registry, target, other}) => {
+      const read = () => Array.from(drawer.querySelectorAll('table.vxe-table--body tbody tr'), row => {
+        const cells = row.querySelectorAll('td');
+        return [cells[0]?.querySelector('.bill-no')?.innerText, cells[4]?.innerText];
+      });
+      const rows = read();
+      const keys = new Set();
+      const targetRows = [];
+      for (const [key, shop] of rows) {
+        if (!key?.trim() || keys.has(key) || (shop !== target && shop !== other) ||
+            (registry.has(key) && registry.get(key) !== shop)) return {valid: false};
+        keys.add(key);
+        registry.set(key, shop);
+        targetRows.push(shop === target);
+      }
+      return {
+        valid: true, targetRows,
+        unchanged: () => {
+          const live = read();
+          return live.length === rows.length &&
+            live.every(([key, shop], i) => key === rows[i][0] && shop === rows[i][1]);
+        },
+        moved: () => read().some(([key]) => key?.trim() && !keys.has(key))
+      };
+    }""", {"registry": registry, "target": SHOP, "other": "华富世家店"})
+
+
 class FinancialCollector(Collector):
     def __init__(self, page, checkpoint):
         super().__init__(page, set())
@@ -82,7 +111,7 @@ class FinancialCollector(Collector):
             self.page.wait_for_timeout(200)
         require(False, code)
 
-    def member(self, f, position, row, collect_history):
+    def member(self, f, position, row, collect_history, registry):
         link = f.locator(".el-table__fixed .el-table__fixed-body-wrapper tbody tr").nth(position).locator("td").nth(1).locator("a")
         activate(link)
         self.wait_until(lambda: self.page.locator(".member-card-box-item-content:visible").count() > 0,
@@ -118,7 +147,7 @@ class FinancialCollector(Collector):
                        "principal_cents": None, "total_cents": None,
                        "balance_semantics": "source_labels_pending_reconciliation"}
             require(balance["list_balance_cents"] == balance["source_balance_cents"], "finance_balance_list_detail_conflict")
-            history = self.history(drawer) if collect_history(phone) else None
+            history = self.history(drawer, registry) if collect_history(phone) else None
             return balance, history
         finally:
             # Close only our exact member drawer after any child bill is closed.
@@ -142,7 +171,7 @@ class FinancialCollector(Collector):
         finally:
             activate(bill.locator(".ant-drawer-close"))
 
-    def history(self, drawer):
+    def history(self, drawer, registry):
         activate(drawer.get_by_text("消费记录", exact=True))
         self.wait_until(lambda: drawer.get_by_role("button", name="开始查询", exact=True).count() == 1,
                         "finance_history_query_missing")
@@ -165,37 +194,56 @@ class FinancialCollector(Collector):
             table_rows = drawer.locator("table.vxe-table--body tbody tr")
             self.wait_until(lambda: table_rows.count() == min(10, max(0, total - (number - 1) * 10)),
                             "finance_history_rows_not_stable")
-            result = []
-            for position in range(table_rows.count()):
-                line = table_rows.nth(position)
-                expand = line.locator(".consume-expanded")
-                if expand.count() == 1:
-                    activate(expand)
-                value = line.evaluate("""r=>{const td=r.querySelectorAll('td');return {
-                  bill_no:td[0].innerText,time:td[1].innerText,payment:td[3].innerText,shop:td[4].innerText,
-                  items:[...td[2].querySelectorAll('.consume-info-item')].filter(e=>e.getClientRects().length).map(e=>({
-                    type:e.querySelector('.service-type')?.innerText,name:e.querySelector('.service-name')?.innerText,
-                    quantity:e.querySelector('.consume-info-item-center')?.innerText,
-                    settled:e.querySelector('.selling-price')?.innerText,original:e.querySelector('.original-price')?.innerText}))}}""")
-                require(value["shop"] == SHOP, "finance_bill_store_conflict")
-                value["detail"] = self.bill_detail(line, value["bill_no"])
-                result.append(value)
-            last = "ant-pagination-disabled" in drawer.locator(".ant-pagination-next").get_attribute("class")
-            pages.append({"number": number, "rows": result, "last": last})
-            require(drawer.locator(".ant-pagination-total-text").inner_text() == total_text, "finance_history_total_changed")
-            if number < max(1, (total + 9) // 10):
-                require(not last, "finance_history_ended_early")
-                previous = table_rows.locator(".bill-no").all_text_contents()
-                activate(drawer.locator(".ant-pagination-next button"))
-                self.wait_until(lambda: table_rows.locator(".bill-no").all_text_contents() != previous and
-                                drawer.locator(".vxe-loading:visible,.ant-spin-spinning:visible").count() == 0,
-                                "finance_history_page_data_not_changed")
-        check_pages(pages, total, 10)
+            scope = history_page_scope(drawer, registry)
+            try:
+                require(scope.evaluate("s => s.valid"), "finance_bill_store_conflict")
+                flags = scope.evaluate("s => s.targetRows")
+                expected = min(10, max(0, total - (number - 1) * 10))
+                require(len(flags) == expected, "finance_history_rows_not_stable")
+                result = []
+                for position, is_target in enumerate(flags):
+                    if not is_target:
+                        continue
+                    line = table_rows.nth(position)
+                    require(line.locator("td").nth(4).inner_text() == SHOP, "finance_bill_store_conflict")
+                    expand = line.locator(".consume-expanded")
+                    if expand.count() == 1:
+                        activate(expand)
+                    value = line.evaluate("""r=>{const td=r.querySelectorAll('td');return {
+                      bill_no:td[0].innerText,time:td[1].innerText,payment:td[3].innerText,shop:td[4].innerText,
+                      items:[...td[2].querySelectorAll('.consume-info-item')].filter(e=>e.getClientRects().length).map(e=>({
+                        type:e.querySelector('.service-type')?.innerText,name:e.querySelector('.service-name')?.innerText,
+                        quantity:e.querySelector('.consume-info-item-center')?.innerText,
+                        settled:e.querySelector('.selling-price')?.innerText,original:e.querySelector('.original-price')?.innerText}))}}""")
+                    require(value["shop"] == SHOP, "finance_bill_store_conflict")
+                    value["detail"] = self.bill_detail(line, value["bill_no"])
+                    result.append(value)
+                require(scope.evaluate("s => s.unchanged()"), "finance_history_page_changed")
+                last = "ant-pagination-disabled" in drawer.locator(".ant-pagination-next").get_attribute("class")
+                pages.append({"number": number, "rows": result, "last": last,
+                              "excluded_other_store_rows": flags.count(False)})
+                require(drawer.locator(".ant-pagination-total-text").inner_text() == total_text, "finance_history_total_changed")
+                if number < max(1, (total + 9) // 10):
+                    require(not last, "finance_history_ended_early")
+                    activate(drawer.locator(".ant-pagination-next button"))
+                    self.wait_until(lambda: scope.evaluate("s => s.moved()") and
+                                    drawer.locator(".vxe-loading:visible,.ant-spin-spinning:visible").count() == 0,
+                                    "finance_history_page_data_not_changed")
+            finally:
+                scope.dispose()
+        check_pages(pages, total, 10, store_filtered=True)
         return {"total": total, "pages": pages, "observed_at": utc(),
                 "query_range": None, "coverage_complete": False,
                 "coverage_gaps": ["unbounded_source_date_range", "refund_evidence_pending", "source_current_version_pending"]}
 
     def collect_financial(self):
+        registry = self.page.evaluate_handle("() => new Map()")
+        try:
+            return self._collect_financial(registry)
+        finally:
+            registry.dispose()
+
+    def _collect_financial(self, registry):
         f = self.frame()
         activate(f.get_by_role("button", name="查询", exact=True))
         self.page.wait_for_timeout(1500)
@@ -205,7 +253,7 @@ class FinancialCollector(Collector):
         rows = self.wait_page(f, 1)
         total = self.total(f)
         require(0 < total <= 10000, "finance_card_total_invalid")
-        result = {"schema": "source-member-finance-observation@1", "scope": SCOPE, "started_at": utc(),
+        result = {"schema": "source-member-finance-observation@2", "scope": SCOPE, "started_at": utc(),
                   "status": "collecting", "business_writes": 0, "cards": [], "histories": {}, "card_pages": []}
         seen = set()
         for number in range(1, (total + 14) // 15 + 1):
@@ -217,7 +265,7 @@ class FinancialCollector(Collector):
                 require(row["card_name"] in CARD_NAMES, "finance_card_type_unsupported")
                 key = source_key(row["card_number"])
                 require(key not in seen, "finance_duplicate_card")
-                balance, history = self.member(f, position, row, lambda phone: phone not in result["histories"])
+                balance, history = self.member(f, position, row, lambda phone: phone not in result["histories"], registry)
                 seen.add(key)
                 result["cards"].append(balance)
                 if history is not None:

@@ -67,3 +67,60 @@ def test_shared_bill_never_assigned_to_first_owner(evidence):
     for name in ('collection-pass1.json','collection-pass2.json'):
         values[name]['histories']['13900000001']['pages'][0]['rows'][0]['detail']['scope_and_time'][1]='客流：2'
     p,_,report=write();assert p.bills==() and report['shared_or_unresolved_bills']==1
+
+
+def scope_example(evidence):
+    values, write = evidence
+    for filename in ("collection-pass1.json", "collection-pass2.json"):
+        c = values[filename]
+        c["schema"] = "source-member-finance-observation@2"
+        history = next(iter(c["histories"].values()))
+        history["total"] = 3
+        pg = history["pages"][0]
+        pg["excluded_other_store_rows"] = 1
+        second = deepcopy(pg["rows"][0])
+        second["bill_no"] = second["detail"]["bill_no"] = "SYN-02"
+        second["detail"]["observed_title"] = "单据详情-SYN-02"
+        pg["rows"].append(second)
+    ledger = values["ledger-pass1.json"]
+    ledger["source_total"] = ledger["pages"][0]["source_rows"] = 2
+    ledger["pages"][0]["rows"].append(dict(ledger["pages"][0]["rows"][0], 单号="SYN-02"))
+    return values, write
+
+
+def test_scoped_history_preserves_source_count_and_only_projects_target_bills(evidence):
+    _, write = scope_example(evidence)
+    packet, _, report = write()
+    assert [b.bill.source_bill_no for b in packet.bills] == ["SYN-01", "SYN-02"]
+    assert report["excluded_other_store_rows"] == 1
+    assert packet.coverage_gaps["excluded_other_store_rows"] == 1
+
+
+@pytest.mark.parametrize("incorrect", [None, False, -1, 0, 2, "1"])
+def test_scoped_history_requires_exact_per_page_accounting(evidence, incorrect):
+    values, write = scope_example(evidence)
+    page = next(iter(values["collection-pass2.json"]["histories"].values()))["pages"][0]
+    if incorrect is None:
+        del page["excluded_other_store_rows"]
+    else:
+        page["excluded_other_store_rows"] = incorrect
+    with pytest.raises(Stop):
+        write()
+
+
+def test_scoped_history_requires_matching_exclusions_in_both_reads(evidence):
+    values, write = scope_example(evidence)
+    h = next(iter(values["collection-pass2.json"]["histories"].values()))
+    h["total"] = 4
+    h["pages"][0]["excluded_other_store_rows"] = 2
+    with pytest.raises(Stop, match="source_history_scope_changed_between_passes"):
+        write()
+
+
+def test_target_detail_cannot_carry_two_different_stores(evidence):
+    values, write = scope_example(evidence)
+    for filename in ("collection-pass1.json", "collection-pass2.json"):
+        h = next(iter(values[filename]["histories"].values()))
+        h["pages"][0]["rows"][0]["detail"]["scope_and_time"].append("消费门店：华富世家店")
+    with pytest.raises(Stop, match="bill_shop_unproven"):
+        write()

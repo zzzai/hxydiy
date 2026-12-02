@@ -156,3 +156,40 @@ def test_date_range_waits_for_visible_calendar_and_each_month(login_page,monkeyp
     financial_ui.set_dates(page,dates)
     assert calls==[page]
     assert page.locator('.range-input').evaluate_all('inputs=>inputs.map(i=>i.value)')==dates
+
+
+def test_mixed_history_only_opens_target_rows(login_page, monkeypatch):
+    from financial_collector import FinancialCollector, HISTORY_HEADERS
+    from contracts import SHOP
+    page = login_page
+    page.evaluate("""a => {
+      const rows = [...a.stores].map((shop, i) => `<tr><td><span class="bill-no">SYN-${i}</span></td>
+        <td>2026-11-20 10:00</td><td><button class="consume-expanded" onclick="window.expanded.push(${i})"></button></td>
+        <td>￥79</td><td>${shop}</td><td></td></tr>`).join('');
+      window.expanded = [];
+      document.body.innerHTML = `<div class="ant-drawer"><a>消费记录</a><input placeholder="开始时间">
+        <input placeholder="结束时间"><button>开始查询</button><span class="ant-pagination-total-text">共计 3 条</span>
+        <div class="ant-pagination-item-active">1</div><table class="vxe-table--header"><tr>
+        ${a.headers.map(x=>'<th>'+x+'</th>').join('')}</tr></table>
+        <table class="vxe-table--body"><tbody>${rows}</tbody></table>
+        <div class="ant-pagination-next ant-pagination-disabled"></div></div>`;
+    }""", {"stores": [SHOP, "华富世家店", SHOP], "headers": HISTORY_HEADERS})
+    inspector = FinancialCollector(page, lambda _: None)
+    opened = []
+    def detail(_, key):
+        opened.append(key)
+        return {}
+    monkeypatch.setattr(inspector, "bill_detail", detail)
+    drawer = page.locator(".ant-drawer")
+    registry = page.evaluate_handle("() => new Map()")
+    try:
+        record = inspector.history(drawer, registry)
+        assert opened == ["SYN-0", "SYN-2"] and page.evaluate("window.expanded") == [0, 2]
+        assert record["total"] == 3 and record["pages"][0]["excluded_other_store_rows"] == 1
+        assert "SYN-1" not in str(record) and "华富" not in str(record)
+        for label in ("", "其他未识别门店", SHOP + " / 华富世家店", SHOP):
+            page.locator("tbody tr").nth(-2).locator("td").nth(4).evaluate("(td, name)=>td.innerText=name", label)
+            with pytest.raises(Stop, match="finance_bill_store_conflict"):
+                inspector.history(drawer, registry)
+    finally:
+        registry.dispose()
