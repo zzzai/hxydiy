@@ -1,0 +1,77 @@
+{
+  "application_deployed": false,
+  "as_of": "2026-12-02T10:47:13+08:00",
+  "financial_history": {
+    "code": "finance_bill_store_conflict",
+    "completed_members_before_stop": 28,
+    "history_rows_for_checked_member": 3,
+    "inserted_balance_snapshots": 0,
+    "inserted_bills": 0,
+    "inserted_lines": 0,
+    "other_store_rows": 1,
+    "production_upload_started": false,
+    "run_id": "20261202T023621Z-2f914666",
+    "source_form_comboboxes": 2,
+    "source_form_store_filter_observed": false,
+    "source_store_column": "消费门店",
+    "stage": "member_history_pass_1",
+    "status": "blocked_source_read_only",
+    "target_store_rows": 2,
+    "verified_members_at_issue": 1
+  },
+  "last_verified_financial_commit": "2026-11-22",
+  "membership": {
+    "cards_after": 145,
+    "completed_at_utc": "2026-12-02T02:36:04.962986+00:00",
+    "deployment_unchanged": true,
+    "existing_member_cards_added": 0,
+    "formal_apply_count": 1,
+    "input_sha256": "282dff7cb0a493fd12218119037f1ca924cf4ffac8121271a190bda293be57d4",
+    "local_receipt_files_verified": 178,
+    "manifest_sha256": "e0a85153510d06edd535ddd14a23a42fc19858b17c734f6e077825f9d8bc9b15",
+    "model_calls": 0,
+    "new_cards": 8,
+    "new_users": 8,
+    "old_users_cards_wallets_unchanged": true,
+    "protected_cards": 137,
+    "protected_users": 610,
+    "repeat_preview_new_cards": 0,
+    "repeat_preview_new_users": 0,
+    "run_id": "20261202T023443Z-21246b64",
+    "six_financial_tables_unchanged": true,
+    "status": "completed_and_verified",
+    "users_after": 618
+  },
+  "package_manifest_sha256": "75869a68a328cf85f4f3d36c461fadfe934699860fc42abd6cbd41f0e278cf55",
+  "schedule": {
+    "execution_limit": "PT2H",
+    "latched_gate_exit_code": 2,
+    "lifecycle": "one background browser per scheduled request",
+    "model_calls": 0,
+    "task": "HXY-MemberSync-Controlled",
+    "triggers": [
+      "10:00 Asia/Shanghai",
+      "Windows user logon"
+    ]
+  },
+  "scope": {
+    "diy_store": 1,
+    "source": "meiguanjia_export",
+    "source_store": 1581453,
+    "store_code": "hxy-anyang-ziwei-001",
+    "tenant": 1581452
+  },
+  "source_readonly": {
+    "authentication": "authenticated",
+    "business_writes": 0,
+    "card_pages": 10,
+    "fresh_login_form": true,
+    "ledger_pages": 10,
+    "ledger_query_end_local": "2026-12-02 00:00",
+    "ledger_query_start_local": "2026-11-23 00:00",
+    "ledger_rows": 96,
+    "tenant_and_store_verified": true,
+    "unique_cards": 144
+  },
+  "workstation_release": "c5f4237ac6c77400c404294c367e7b54a2eaeaaf"
+}
