@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-04 荷塘悦色尊享卡转店收银独立上线
+
+主域名 [尊享卡收银](https://hexiaoyue.com/card/) 运行独立服务版本 `639d2987171a21a9d9d81e587d7c0029eddfb57d`。原店关闭后，新店按已确认的原卡本金开账，限 871 张尊享储值主卡。生产已核验 HTTPS 登录、两种员工角色、12 种服务规格、静态资源与期初备份读回。开账后及技术核验结束时扣款流水均为 0，首笔真实消费由门店办理。参见 [业务契约](contracts/hetang-transferred-card-cashier.md)。
+
 ## 2026-11-13 顾客会员卡只读概览已上线
 
 - [PR #497](https://github.com/zzzai/hxydiy/pull/497) 合并 `d50941d67579944a201464b4931e40aad3808efd`；[CI 43456867992](https://github.com/zzzai/hxydiy/actions/runs/43456867992) success；[Deploy 43457778128](https://github.com/zzzai/hxydiy/actions/runs/43457778128) success；current=`github-d50941d67579-43457778128`；health ok/production。

@@ -1,5 +1,9 @@
 # hxy-diy 工作状态
 
+## 2026-12-04 尊享卡转店收银
+
+独立收银服务 `639d298` 已在 hxy 的 `/card/` 启用。源表 988 行按卡名与卡类型筛出 871 张尊享主卡，排除其余 117 张。期初总额已按分对平，每日在线备份已启用，首份备份、检索密钥和数据库完整性已核对。本地与服务器各 8 组临时合成账本测试通过；生产两种角色登录、退出和匿名访问控制通过。现场收银待门店使用。
+
 ## 2026-11-13 顾客会员卡只读概览已上线
 
 - [PR #497](https://github.com/zzzai/hxydiy/pull/497) 合并 `d50941d67579944a201464b4931e40aad3808efd`；[CI 43456867992](https://github.com/zzzai/hxydiy/actions/runs/43456867992) success；[Deploy 43457778128](https://github.com/zzzai/hxydiy/actions/runs/43457778128) success；current=`github-d50941d67579-43457778128`；health ok/production。
