@@ -126,7 +126,24 @@
           </section>
           <section class="panel active-card" id="selected-card" hidden>
             <div id="member"></div>
-            <button type="button" class="soft" id="switch-card">换一张卡</button>
+            <div class="member-actions">
+              <button type="button" class="soft" id="view-profile" hidden>查看会员详情</button>
+              <button type="button" class="quiet" id="switch-card">换一张卡</button>
+            </div>
+          </section>
+          <section class="panel" id="member-profile" aria-labelledby="profile-title" hidden>
+            <div class="profile-heading">
+              <h2 id="profile-title" tabindex="-1">会员详情</h2>
+              <button type="button" class="primary" id="start-sale" hidden>为该会员收银</button>
+            </div>
+            <p id="profile-status" role="status" hidden></p>
+            <button type="button" class="soft" id="profile-recover" hidden>核对上一笔收银结果</button>
+            <div id="profile-fields"></div>
+            <section class="profile-group" aria-labelledby="member-history-title">
+              <h3 id="member-history-title">本卡消费明细</h3>
+              <div id="member-receipts"></div>
+              <button class="soft" id="more-member-receipts" type="button" hidden>查看更多明细</button>
+            </section>
           </section>
           <div class="layout" id="sale-layout" data-view="menu" hidden>
             <section class="panel" id="menu-panel">

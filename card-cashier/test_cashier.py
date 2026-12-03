@@ -235,6 +235,32 @@ class CashierTests(unittest.TestCase):
         missing = "/card/api/my-receipt/" + str(uuid.uuid4())
         self.assertIsNone(self.client.get(missing, base_url="https://store.test").json["receipt"])
 
+    def test_selected_card_history_paginates_and_preserves_receipt_permissions(self):
+        selection = self.post(self.client, "search", {"query": self.raw}, self.ct).json["matches"][0]["selection"]
+        for _ in range(6):
+            with cashier.write(self.state) as db:
+                db.execute("UPDATE sms_challenges SET created=created-3601")
+                current = cashier.balance(db, 1)
+            sale = {**self.charge_body(), "before": current, "items": [{"sku":"feet","qty":1,"extra":0}]}
+            self.assertEqual(self.post(self.client, "debits", self.authorized(sale), self.ct).status_code, 200)
+        data = {"card": selection}
+        first = self.post(self.client, "member", data, self.ct).json
+        self.assertEqual(first["balance"], 60000 - 6*7990)
+        self.assertEqual(first["spent"], 6*7990)
+        self.assertEqual([r["id"] for r in first["history"]["items"]], [6,5,4,3,2])
+        self.assertTrue(first["history"]["more"])
+        page = {**data, "before": 2}
+        for client, token in ((self.client, self.ct), (self.manager, self.mt)):
+            last = self.post(client, "member/history", page, token).json
+            self.assertEqual([r["id"] for r in last["items"]], [1])
+            self.assertFalse(last["more"])
+        cashier.add_staff(self.state, "other-till", "another-test-password", "cashier")
+        other = create_app(self.state, "https://store.test").test_client()
+        token = self.login(other, "other-till", "another-test-password")
+        view = self.post(other, "member", data, token).json
+        self.assertEqual((view["debit_count"], view["history"]["items"]), (6, []))
+        self.assertEqual(self.post(other, "member/history", page, token).json["items"], [])
+
     def test_import_fails_closed_for_secondaries_and_changed_openings(self):
         for name in ("赠卡", "CBD 店股东卡副卡", "尊享卡副卡", "富桥卡", ""):
             batch = {**self.batch, "sha256": "b" * 64, "cards": [{**self.batch["cards"][0], "name": name}]}

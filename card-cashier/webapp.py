@@ -14,6 +14,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import cashier
+import member_profile
 import phonebook
 import sms
 from catalog import CATALOG, RuleError, calculate
@@ -178,6 +179,29 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         body = payload("card")
         return cashier.card_view(db, cashier.find_card(db, phonebook.selector(key, body["card"], cashier.card_hash)))
 
+    def selected_card(db, selection):
+        if not isinstance(selection, str) or not selection.startswith("ref:"):
+            raise RuleError("请先查询并选择会员卡")
+        lookup = phonebook.selector(key, selection, cashier.card_hash)
+        return cashier.find_card(db, lookup)
+
+    @api("member", post=True)
+    def member(db, staff):
+        db.execute("BEGIN")
+        card = selected_card(db, payload("card")["card"])
+        view = member_profile.detail(db, key, card)
+        view["history"] = receipt_page(db, staff, ["d.card_id=?"], [card["id"]], 5)
+        return view
+
+    @api("member/history", post=True)
+    def member_history(db, staff):
+        data = payload("card", "before")
+        before = data["before"]
+        if type(before) is not int or not 0 < before < 2**63:
+            raise RuleError("分页位置无效")
+        card = selected_card(db, data["card"])
+        return receipt_page(db, staff, ["d.card_id=?", "d.id<?"], [card["id"], before], 5)
+
     @api("search", post=True, mutation=True)
     def search(db, staff):
         value = payload("query")["query"]
@@ -227,15 +251,20 @@ def create_app(state=None, origin=None, *, sms_sender=None):
     def debit(db, staff):
         return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code")))
 
+    def receipt_page(db, staff, conditions, args, limit):
+        if staff["role"] != "admin":
+            conditions.append("d.staff_id=?")
+            args.append(staff["id"])
+        entries = db.execute("SELECT d.id FROM debits d JOIN cards c ON c.id=d.card_id WHERE " +
+                             " AND ".join(conditions) + " ORDER BY d.id DESC LIMIT ?", [*args, limit + 1]).fetchall()
+        return {"items": [cashier.receipt(db, x[0]) for x in entries[:limit]], "more": len(entries) > limit}
+
     @api("history")
     def history(db, staff):
         before = request.args.get("before", 2**63 - 1, type=int)
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
         conditions, args = ["d.id<?"], [before]
-        if staff["role"] != "admin":
-            conditions.append("d.staff_id=?")
-            args.append(staff["id"])
         query = request.args.get("q", "").strip()
         if query:
             if not query.isascii() or not query.isdigit() or len(query) > 18:
@@ -246,9 +275,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             else:
                 conditions.append("d.id=?")
                 args.append(int(query))
-        entries = db.execute("SELECT d.id FROM debits d JOIN cards c ON c.id=d.card_id WHERE " +
-                             " AND ".join(conditions) + " ORDER BY d.id DESC LIMIT 31", args).fetchall()
-        return {"items": [cashier.receipt(db, x[0]) for x in entries[:30]], "more": len(entries) > 30}
+        return receipt_page(db, staff, conditions, args, 30)
 
     @api("my-receipt/<uuid:order_key>")
     def my_receipt(db, staff, order_key):

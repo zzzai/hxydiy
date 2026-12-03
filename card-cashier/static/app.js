@@ -167,6 +167,14 @@ function resetSale(focus = false) {
   resetProof();
   $("matches").replaceChildren();
   $("member").replaceChildren();
+  $("profile-fields").replaceChildren();
+  $("member-receipts").replaceChildren();
+  $("more-member-receipts").hidden = true;
+  $("profile-status").textContent = "";
+  $("member-profile").hidden = true;
+  $("view-profile").hidden = true;
+  $("start-sale").hidden = true;
+  $("profile-recover").hidden = true;
   $("sale-menu").replaceChildren();
   $("basket").replaceChildren();
   $("sms-instruction").textContent = "";
@@ -188,13 +196,123 @@ function showMember() {
     el("small", "卡尾号 " + c.tail),
     el("small", "手机尾号 " + (c.phone_tail || "未登记")),
   );
-  heading.append(el("strong", c.holder), identifiers);
+  heading.append(el("strong", c.name || c.holder), identifiers);
   const amount = el("div", undefined, "member-balance");
-  amount.append(el("span", "当前余额"), el("strong", money(c.balance)));
+  amount.append(el("span", "本店可扣余额"), el("strong", money(c.balance)));
   box.replaceChildren(heading, amount);
   if (c.expiry) box.append(el("small", "有效至 " + c.expiry));
-  if (!c.sms_ready)
-    box.append(el("p", "仅可查余额。请管理员补齐原店登记的完整手机号后办理消费。", "attention"));
+}
+function profileGroup(title, rows) {
+  const section = el("section", undefined, "profile-group");
+  const list = el("dl");
+  for (const [label, value] of rows) {
+    const pair = el("div");
+    pair.append(el("dt", label), el("dd", value === "" ? "原表未填" : value));
+    list.append(pair);
+  }
+  section.append(el("h3", title), list);
+  return section;
+}
+function showProfile() {
+  const c = ui.member;
+  $("sale-layout").hidden = true;
+  $("view-profile").hidden = true;
+  $("member-profile").hidden = false;
+  $("start-sale").hidden = ui.user.role !== "cashier" || Boolean(c.checkout_blocked);
+  $("start-sale").textContent = ui.cart.size ? "继续本单收银" : "为该会员收银";
+  const unresolved = Boolean(pending());
+  $("profile-recover").hidden = !unresolved;
+  inlineStatus(
+    "profile-status",
+    [c.checkout_blocked, unresolved ? "上一笔收银结果待确认，请先核对。" : ""]
+      .filter(Boolean)
+      .join(" "),
+  );
+  const groups = $("profile-fields");
+  groups.replaceChildren(
+    profileGroup("本店账本", [
+      ["主卡类型", "尊享主卡"],
+      ["转入本金", money(c.opening)],
+      ["本店已扣", money(c.spent)],
+      ["扣款笔数", String(c.debit_count)],
+      ["短信验证", c.sms_ready ? "可发送至尾号 " + c.phone_tail : "待核实完整手机号"],
+    ]),
+  );
+  if (c.groups.length) {
+    groups.append(
+      el(
+        "p",
+        "以下为原店转出时的资料。赠送金不计入本店可扣余额，消费按项目原价结算。",
+        "profile-note",
+      ),
+    );
+    for (const group of c.groups) groups.append(profileGroup(group.title, group.fields));
+  } else {
+    groups.append(el("p", "原店会员资料尚未导入。", "attention"));
+  }
+  drawMemberReceipts(c.history);
+  $("profile-title").focus({ preventScroll: true });
+  $("selected-card").scrollIntoView({ block: "nearest" });
+}
+function drawMemberReceipts(history) {
+  const box = $("member-receipts");
+  box.replaceChildren();
+  const own = ui.user.role === "cashier";
+  $("member-history-title").textContent = own ? "本店消费明细 · 我经手的" : "本店消费明细";
+  if (!history.items.length)
+    box.append(el("p", own ? "暂无本人经手的本卡消费。" : "这张卡在本店暂无消费。", "muted"));
+  for (const r of history.items) {
+    const row = el("div", undefined, "member-receipt");
+    const original = r.items.map(lineText).join("、");
+    const effective = r.effective_items.map(lineText).join("、");
+    row.append(
+      el("strong", (r.parent ? "补扣 " : "扣款 ") + money(r.amount)),
+      el("small", "单号 " + r.id + " · " + r.at.replace("T", " ").slice(0, 16) + " · " + r.staff),
+      el("span", original),
+    );
+    if (effective !== original) row.append(el("span", "更正后项目：" + effective));
+    row.append(el("small", "扣后余额 " + money(r.after)));
+    box.append(row);
+  }
+  $("more-member-receipts").hidden = !history.more;
+  $("more-member-receipts").disabled = Boolean(history.loading);
+}
+async function moreMemberReceipts() {
+  const card = ui.member;
+  if (!card?.history.more || card.history.loading) return;
+  const button = $("more-member-receipts");
+  card.history.loading = true;
+  button.disabled = true;
+  try {
+    const page = await api("member/history", {
+      card: ui.number,
+      before: card.history.items.at(-1).id,
+    });
+    if (ui.member !== card) return;
+    card.history.items.push(...page.items);
+    card.history.more = page.more;
+    drawMemberReceipts(card.history);
+  } finally {
+    card.history.loading = false;
+    if (ui.member === card) button.disabled = false;
+  }
+}
+function startSale() {
+  if (
+    !ui.member ||
+    ui.user?.role !== "cashier" ||
+    ui.member.checkout_blocked ||
+    ui.sending ||
+    ui.busy
+  )
+    return;
+  $("member-profile").hidden = true;
+  $("view-profile").hidden = false;
+  $("sale-layout").hidden = false;
+  menuView("menu");
+  drawMenu();
+  drawBasket();
+  $("menu-panel").querySelector("button").focus({ preventScroll: true });
 }
 function updateMenu() {
   for (const choice of $("sale-menu").querySelectorAll("button[data-sku]")) {
@@ -338,6 +456,7 @@ function updatePayment() {
   $("charge").disabled =
     ui.busy || ui.sending || !ui.challenge || !/^[0-9]{6}$/.test($("sms-code").value);
   $("switch-card").disabled = ui.busy || ui.sending;
+  $("view-profile").disabled = ui.busy || ui.sending;
 }
 async function searchCards(automatic = false) {
   clearTimeout(ui.lookupTimer);
@@ -382,7 +501,7 @@ async function searchCards(automatic = false) {
       el("strong", m.holder),
       el("span", "卡尾号 " + m.tail),
       el("small", "手机尾号 " + (m.phone_tail || "未登记")),
-      el("span", identical ? "请输完整卡号" : "选择 ›", "match-action"),
+      el("span", identical ? "请输完整卡号" : "查看会员 ›", "match-action"),
     );
     choice.disabled = identical;
     choice.addEventListener("click", () =>
@@ -392,7 +511,13 @@ async function searchCards(automatic = false) {
   }
 }
 async function selectMember(selection, seq) {
-  const c = await api("lookup", { card: selection });
+  let c;
+  try {
+    c = await api("member", { card: selection });
+  } catch (err) {
+    if (seq === ui.lookupSeq && ui.user) notify(err.message);
+    return;
+  }
   if (seq !== ui.lookupSeq || !ui.user) return;
   const order = pending();
   if (order && order.ref !== c.ref) {
@@ -405,15 +530,8 @@ async function selectMember(selection, seq) {
   $("matches").replaceChildren();
   $("lookup-panel").hidden = true;
   $("selected-card").hidden = false;
-  $("switch-card").textContent =
-    c.sms_ready && ui.user.role === "cashier" ? "换一张卡" : "查下一位";
+  $("switch-card").textContent = "查其他会员";
   showMember();
-  const sell = ui.user.role === "cashier" && c.sms_ready;
-  $("sale-layout").hidden = !sell;
-  if (!sell) {
-    $("switch-card").focus({ preventScroll: true });
-    return;
-  }
   ui.cart = new Map((order?.items || []).map((l) => [l.sku, { qty: l.qty, extra: l.extra }]));
   resetProof();
   if (order) {
@@ -421,8 +539,7 @@ async function selectMember(selection, seq) {
     $("recover").hidden = false;
   }
   $("sms-instruction").textContent = "验证码将发至原留手机尾号 " + c.phone_tail;
-  drawMenu();
-  drawBasket();
+  showProfile();
   if (order) await recoverReceipt();
 }
 function receiptView(r) {
@@ -447,7 +564,7 @@ async function recoverReceipt() {
     return;
   }
   if (ui.member && ui.member.ref === order.ref) {
-    const card = await api("lookup", { card: ui.number });
+    const card = await api("member", { card: ui.number });
     if (!ui.user || owner !== pendingKey() || ui.member?.ref !== card.ref) return;
     if (card.balance !== order.quote.before) {
       // The balance only decreases. Once it has changed the old order can no longer be charged.
@@ -461,16 +578,29 @@ async function recoverReceipt() {
       ui.member = card;
       resetProof();
       showMember();
+      if (!$("member-profile").hidden || card.checkout_blocked) showProfile();
       drawBasket();
       saleStatus("原单未扣款，余额已更新。请核对金额后重新结账。");
       return;
     }
   }
   ui.order = order.key;
+  if (!$("member-profile").hidden)
+    inlineStatus(
+      "profile-status",
+      [ui.member?.checkout_blocked, "上一笔尚未扣款，请在原单继续核对。"].filter(Boolean).join(" "),
+    );
   saleStatus("暂未查到成功流水，请在原单继续短信验证。");
 }
 async function sendSaleCode() {
-  if (ui.busy || ui.sending || !ui.member?.sms_ready || $("send-code").disabled) return;
+  if (
+    ui.busy ||
+    ui.sending ||
+    $("sale-layout").hidden ||
+    !ui.member?.sms_ready ||
+    $("send-code").disabled
+  )
+    return;
   const lines = cartLines(),
     selection = ui.number,
     rev = ui.revision;
@@ -487,8 +617,11 @@ async function sendSaleCode() {
       return;
     }
     if (q.total !== totalOf(lines) || q.before !== ui.member.balance) {
-      ui.member.balance = q.before;
+      const current = await api("member", { card: selection });
+      if (rev !== ui.revision || !ui.user) return;
+      ui.member = current;
       showMember();
+      if (current.checkout_blocked) showProfile();
       drawBasket();
       saleStatus("金额或余额已更新，请核对后再次发送验证码。");
       return;
@@ -524,7 +657,7 @@ async function sendSaleCode() {
   }
 }
 async function debit() {
-  if (!ui.quote || ui.busy || $("charge").disabled) return;
+  if (!ui.quote || ui.busy || $("sale-layout").hidden || $("charge").disabled) return;
   const owner = pendingKey(),
     lines = cartLines(),
     current = ui.member;
@@ -922,8 +1055,11 @@ async function signIn(user) {
       if (r.receipt) {
         sessionStorage.removeItem(pendingKey());
         receiptView(r.receipt);
-      } else if (p.selection) await selectMember(p.selection, ++ui.lookupSeq);
-      else notify("上一笔扣款结果待确认，请先查询卡尾号 " + p.tail + "。");
+      } else if (p.selection?.startsWith("ref:")) await selectMember(p.selection, ++ui.lookupSeq);
+      else if (p.selection) {
+        $("card-no").value = p.selection;
+        await searchCards();
+      } else notify("上一笔扣款结果待确认，请先查询卡尾号 " + p.tail + "。");
     }
   }
 }
@@ -1002,6 +1138,10 @@ for (const b of document.querySelectorAll(".password-toggle")) {
   });
 }
 on("lookup", "submit", () => searchCards());
+on("start-sale", "click", startSale);
+on("view-profile", "click", showProfile);
+on("more-member-receipts", "click", moreMemberReceipts);
+on("profile-recover", "click", recoverReceipt);
 $("card-no").addEventListener("input", () => {
   clearTimeout(ui.lookupTimer);
   ui.lookupSeq++;

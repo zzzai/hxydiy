@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import cashier
+import member_profile
 import phonebook
 
 
@@ -20,6 +21,7 @@ def main():
     parser.add_argument("--state", type=Path, default=Path(os.environ.get("CARD_STATE", "/var/lib/hxy-card-cashier")))
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init")
+    sub.add_parser("import-profiles")
     imp = sub.add_parser("import")
     imp.add_argument("--sha256", required=True)
     imp.add_argument("--count", required=True, type=int)
@@ -62,6 +64,11 @@ def main():
                 or sum(r["opening"] for r in batch["cards"]) != args.opening_sum):
             raise ValueError("The opening batch does not match the approved preview")
         result = cashier.import_batch(state, batch, args.confirmed_primary)
+        print(json.dumps(result))
+    elif args.command == "import-profiles":
+        batch = json.load(sys.stdin)
+        with cashier.write(state) as db:
+            result = member_profile.attach(db, (state / "lookup.key").read_bytes(), batch)
         print(json.dumps(result))
     elif args.command == "bind-phones":
         batch = json.load(sys.stdin)

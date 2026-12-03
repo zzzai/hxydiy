@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS debits (
     lines TEXT NOT NULL, created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS debit_card ON debits(card_id,id);
+CREATE TABLE IF NOT EXISTS card_profiles (
+    card_id INTEGER PRIMARY KEY REFERENCES cards(id), encrypted BLOB NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS profile_no_update BEFORE UPDATE ON card_profiles BEGIN SELECT RAISE(ABORT,'immutable profile'); END;
+CREATE TRIGGER IF NOT EXISTS profile_no_delete BEFORE DELETE ON card_profiles BEGIN SELECT RAISE(ABORT,'immutable profile'); END;
 CREATE TABLE IF NOT EXISTS card_phones (
     card_id INTEGER PRIMARY KEY REFERENCES cards(id), phone_hash TEXT NOT NULL,
     tail TEXT NOT NULL, encrypted BLOB NOT NULL

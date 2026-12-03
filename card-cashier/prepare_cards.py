@@ -25,7 +25,8 @@ def sheets(path):
                 raise ValueError("Expected one worksheet")
             sheet = book.sheet_by_index(0)
             for i in range(sheet.nrows):
-                yield sheet.row_values(i)
+                yield [xlrd.xldate_as_datetime(cell.value, book.datemode)
+                       if cell.ctype == xlrd.XL_CELL_DATE else cell.value for cell in sheet.row(i)]
         finally:
             book.release_resources()
     elif signature.startswith(b"PK"):
@@ -55,11 +56,23 @@ def cents(value):
     return int(amount)
 
 
-def prepare(path):
+def profile_cell(value):
+    if isinstance(value, datetime):
+        return value.date().isoformat() if value.time() == datetime.min.time() else value.isoformat(sep=" ")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return text(value)
+
+
+def prepare(path, *, profiles=False):
     digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     data = iter(sheets(path))
     headers = [text(x) for x in next(data)]
-    if not REQUIRED <= set(headers) or any(headers.count(k) != 1 for k in REQUIRED):
+    required = REQUIRED
+    if profiles:
+        from member_profile import FIELDS
+        required = FIELDS
+    if not required <= set(headers) or any(headers.count(k) != 1 for k in required):
         raise ValueError("Unexpected workbook headers")
     cards, seen, stores = [], set(), set()
     total_rows = 0
@@ -81,6 +94,9 @@ def prepare(path):
         opening = cents(row["卡内余额"])
         if cents(row["总额"]) != opening + cents(row["赠送金余额"]):
             raise ValueError(f"Row {index}: balance components do not reconcile")
+        if profiles:
+            cards.append({label: profile_cell(row[label]) for label in headers if label in required})
+            continue
         expiry = row["到期日期"]
         if isinstance(expiry, datetime):
             expiry = expiry.date()
@@ -92,6 +108,8 @@ def prepare(path):
                           phone=tail[0] if tail else "", expiry=expiry, opening=opening))
     if len(stores) != 1 or "" in stores or not cards:
         raise ValueError("Expected eligible cards from one identified source store")
+    if profiles:
+        return {"sha256": digest, "profiles": cards}
     return dict(sha256=digest, source_rows=total_rows, excluded=total_rows-len(cards), cards=cards)
 
 
@@ -128,11 +146,13 @@ if __name__ == "__main__":
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--manifest", action="store_true", help="Private opening import pipe")
     output.add_argument("--contacts", action="store_true", help="Verified phone bindings for a private import pipe")
+    output.add_argument("--profiles", action="store_true", help="Original member records for a private import pipe")
     args = parser.parse_args()
-    if args.contacts:
+    if args.contacts or args.profiles:
         if sys.stdout.isatty():
-            parser.error("Pipe the private contact manifest directly to the server")
-        print(json.dumps(contacts(args.path), ensure_ascii=True))
+            parser.error("Pipe the private manifest directly to the server")
+        data = contacts(args.path) if args.contacts else prepare(args.path, profiles=True)
+        print(json.dumps(data, ensure_ascii=True, separators=(",", ":")))
         sys.exit(0)
     batch = prepare(args.path)
     if args.manifest:
