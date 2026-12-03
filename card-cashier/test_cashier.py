@@ -215,6 +215,26 @@ class CashierTests(unittest.TestCase):
                 card = db.execute("SELECT * FROM cards").fetchone()
                 cashier.record(db, card, 1, str(uuid.uuid4()), "legacy", 7990, [])
 
+    def test_history_matches_order_or_card_tail_with_cashier_isolation(self):
+        order = self.authorized()
+        receipt = self.post(self.client, "debits", order, self.ct).json
+        recovery_url = "/card/api/my-receipt/" + order["key"]
+        self.assertEqual(self.client.get(recovery_url, base_url="https://store.test").json["receipt"]["id"], receipt["id"])
+        url = "/card/api/history"
+        def history(client, query):
+            return client.get(url, query_string={"q": query}, base_url="https://store.test")
+        for query in (str(receipt["id"]), self.raw[-4:]):
+            self.assertEqual([r["id"] for r in history(self.client, query).json["items"]], [receipt["id"]])
+            self.assertEqual(len(history(self.manager, query).json["items"]), 1)
+        self.assertEqual(history(self.client, "no-such-receipt").status_code, 400)
+        cashier.add_staff(self.state, "other-cashier", "another-test-password", "cashier")
+        other = create_app(self.state, "https://store.test").test_client()
+        self.login(other, "other-cashier", "another-test-password")
+        self.assertEqual(history(other, self.raw[-4:]).json["items"], [])
+        self.assertIsNone(other.get(recovery_url, base_url="https://store.test").json["receipt"])
+        missing = "/card/api/my-receipt/" + str(uuid.uuid4())
+        self.assertIsNone(self.client.get(missing, base_url="https://store.test").json["receipt"])
+
     def test_import_fails_closed_for_secondaries_and_changed_openings(self):
         for name in ("赠卡", "CBD 店股东卡副卡", "尊享卡副卡", "富桥卡", ""):
             batch = {**self.batch, "sha256": "b" * 64, "cards": [{**self.batch["cards"][0], "name": name}]}

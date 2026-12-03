@@ -72,7 +72,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
     def api(path, *, post=False, roles=(), mutation=False):
         def register(fn):
             @wraps(fn)
-            def handler():
+            def handler(**route_values):
                 with (cashier.write(state) if mutation else cashier.read(state)) as db:
                     token = digest(request.cookies.get(COOKIE, ""))
                     staff = db.execute(
@@ -86,7 +86,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
                     if post and not hmac.compare_digest(staff["csrf"], request.headers.get("X-Card-CSRF", "")):
                         raise RuleError("登录状态已更新，请刷新页面", 403)
                     try:
-                        return fn(db, staff)
+                        return fn(db, staff, **route_values)
                     except sms.WrongCode as exc:
                         # Commit the failed attempt counter without a debit.
                         return rule_error(exc)
@@ -232,9 +232,22 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         before = request.args.get("before", 2**63 - 1, type=int)
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
-        condition = "" if staff["role"] == "admin" else " AND staff_id=?"
-        args = (before,) if staff["role"] == "admin" else (before, staff["id"])
-        entries = db.execute("SELECT id FROM debits WHERE id<?" + condition + " ORDER BY id DESC LIMIT 31", args).fetchall()
+        conditions, args = ["d.id<?"], [before]
+        if staff["role"] != "admin":
+            conditions.append("d.staff_id=?")
+            args.append(staff["id"])
+        query = request.args.get("q", "").strip()
+        if query:
+            if not query.isascii() or not query.isdigit() or len(query) > 18:
+                raise RuleError("请输入收银单号或卡号后四位")
+            if len(query) == 4:
+                conditions.append("(d.id=? OR c.tail=?)")
+                args.extend((int(query), query))
+            else:
+                conditions.append("d.id=?")
+                args.append(int(query))
+        entries = db.execute("SELECT d.id FROM debits d JOIN cards c ON c.id=d.card_id WHERE " +
+                             " AND ".join(conditions) + " ORDER BY d.id DESC LIMIT 31", args).fetchall()
         return {"items": [cashier.receipt(db, x[0]) for x in entries[:30]], "more": len(entries) > 30}
 
     @api("my-receipt/<uuid:order_key>")
