@@ -133,3 +133,85 @@ def test_freeze_verifies_members_and_balance_snapshot_together(tmp_path):
     save(finance / "collection-pass2.json", dict(observation, cards=[{"card_number": NEW}]))
     with pytest.raises(Stop, match="card_and_finance_scope_differ"):
         batch.freeze(source, other, index)
+
+
+def test_native_source_starts_the_accepted_chrome_before_login(tmp_path, monkeypatch):
+    import types
+    from unittest.mock import MagicMock
+    import source_worker
+    from session import open_source_browser
+
+    fake_pw = MagicMock()
+    api = types.ModuleType("playwright.sync_api")
+    api.sync_playwright = MagicMock()
+    api.sync_playwright.return_value.__enter__.return_value = fake_pw
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", api)
+    run_id = "20261203T025134Z-4d9bdeb9"
+    (tmp_path / run_id).mkdir()
+    monkeypatch.setattr(source_worker, "ROOT", tmp_path)
+    monkeypatch.setattr(source_worker, "ensure_login", MagicMock(side_effect=Stop("source_login_latched")))
+
+    reference = MagicMock()
+    open_source_browser(reference)
+    assert source_worker.collect(run_id) == 2
+    assert fake_pw.chromium.launch.call_args == reference.chromium.launch.call_args
+    assert reference.chromium.launch.call_args.kwargs["headless"] is False
+    assert reference.chromium.launch.call_args.kwargs["chromium_sandbox"] is True
+    source_worker.ensure_login.assert_called_once()
+    fake_pw.chromium.launch.return_value.close.assert_called_once()
+    assert json.loads((tmp_path / run_id / "source-failure.json").read_bytes())["code"] == "source_login_latched"
+    assert not (tmp_path / run_id / "source-result.json").exists()
+
+
+def test_server_reenrollment_is_bound_to_failed_readonly_login(tmp_path, monkeypatch):
+    import credential_enroll as enrollment
+    from types import SimpleNamespace
+
+    gate = tmp_path / "native"
+    rid = "20261203T025134Z-4d9bdeb9"
+    run = gate / "runs" / rid
+    run.mkdir(parents=True)
+    (gate / "coordinator.lock").touch()
+    target = tmp_path / "test.cred"
+    target.write_bytes(b"sealed-first")
+    state = tmp_path / "login-state.json"
+    failed = dict(status="blocked", blocked=True, code="source_login_tenant_unproven",
+                  stage="verify_tenant", updated_at="2026-12-03T02:52:24+00:00")
+    receipt = dict(status="blocked", mode="readonly", code="source_collection_failed",
+                   run_id=rid, business_writes=0, observed_at="2026-12-03T02:52:25+00:00")
+    save(state, failed)
+    save(run / "request.json", dict(mode="readonly", run_id=rid, started_at="2026-12-03T02:51:34+00:00"))
+    save(run / "failure.json", receipt)
+    save(run / "source-failure.json", dict(phase="login", code=failed["code"]))
+    save(gate / "last-failure.json", receipt)
+    monkeypatch.setattr(enrollment.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=b"sealed-second"))
+    payload = json.dumps(dict(schema=1, origin="https://gray.aizhb.net", tenant_id=1581452,
+                              shop_id=1581453, account="fixture", password="fixture")).encode()
+
+    def replace(value=payload):
+        enrollment.reenroll(value, rid, native=gate, state=state, target=target)
+
+    with pytest.raises(ValueError):
+        replace(b"{}")
+    assert target.read_bytes() == b"sealed-first"
+    assert json.loads(state.read_bytes()) == failed
+    for name in ("owner.json", "pending.json"):
+        (gate / name).touch()
+        with pytest.raises(ValueError):
+            replace()
+        (gate / name).unlink()
+    save(gate / "last-failure.json", dict(receipt, run_id="other"))
+    with pytest.raises(ValueError):
+        replace()
+    save(gate / "last-failure.json", receipt)
+    save(state, dict(failed, code="source_login_challenge_required"))
+    with pytest.raises(ValueError):
+        replace()
+    assert target.read_bytes() == b"sealed-first"
+    save(state, failed)
+    replace()
+    assert target.read_bytes() == b"sealed-second"
+    assert json.loads(state.read_bytes())["blocked"] is False
+    assert json.loads((run / "login-before-reenrollment.json").read_bytes()) == failed
+    with pytest.raises(ValueError):
+        replace()

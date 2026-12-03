@@ -8,10 +8,10 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from collector import Collector
 from contracts import Stop, require
-from finance_schedule import verify_evidence
+from finance_schedule import collection_failure_state, verify_evidence
 from financial_ui import collect_finance, member_query
 from runner import run, save
-from session import START_URL
+from session import START_URL, open_source_browser
 from source_credentials import decode_credentials
 from source_login import ensure_login
 
@@ -35,13 +35,17 @@ def collect(run_id):
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel="chrome", headless=True, chromium_sandbox=True)
+            browser = open_source_browser(pw)
             try:
                 context = browser.new_context(accept_downloads=False, locale="zh-CN", timezone_id="Asia/Shanghai")
                 page = context.new_page()
                 page.goto(START_URL, wait_until="domcontentloaded", timeout=45000)
                 phase = "login"
-                login = ensure_login(page, ROOT / "login", load=load_login)
+                try:
+                    login = ensure_login(page, ROOT / "login", load=load_login)
+                except Stop:
+                    save(root / "login-screen.json", collection_failure_state(page))
+                    raise
                 phase = "scope"
                 member_query(page)
                 phase = "membership"

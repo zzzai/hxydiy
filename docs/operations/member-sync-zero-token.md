@@ -114,3 +114,5 @@ Windows 任务 `HXY-MemberSync-Controlled` 沿用每天北京时间 10:00 和当
 5. 每批回执位于服务器受限目录。Windows 切换后的任务只在登录或 08:30 接收并校验备份/回执，遇到新的异常运行编号时请求本机通知。Windows 关机期间服务器仍独立采集；桌面通知在电脑恢复后送出。手机消息接收人和通道需要另行配置。
 
 一次性入口为 tools/member_sync/linux/migrate-once.ps1。服务端采用独立的系统用户及临时沙箱浏览器；浏览器进程没有生产数据库、Docker 和受控导入权限。主控验收回执在 /root/hxy-diy-private-operations/member-sync-agent/native/runs/，业务导入的审计与备份继续在原受控目录保存。交接中断时先结合 Windows 任务及服务端 owner、pending、当天 slots 和原始回执定位阶段；若两边归属仍有疑问，先停写。
+
+服务器的来源服务运行系统 Chrome，Xvfb 使用临时显示和本地套接字。首次只读登录未确认租户时，先核对确切失败回执和当前客户端。对本次已核准的恢复，可在专用登记窗口使用 <code>--replace-after &lt;run-id&gt;</code> 重新填写凭据。服务器仅在原只读请求、失败原因、登录状态时间和交接状态一致时密封新凭据。验证码、归属冲突和未决业务请求继续停写。保存成功后再执行原只读验收与交接脚本。

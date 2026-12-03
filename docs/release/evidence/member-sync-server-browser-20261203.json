@@ -1,0 +1,24 @@
+{
+  "checked_at": "2026-12-03T04:51:42.501900+00:00",
+  "server_host": "hxy",
+  "stage": "before_owner_handoff",
+  "readonly_attempt": {
+    "run_id": "20261203T025134Z-4d9bdeb9",
+    "phase": "login",
+    "code": "source_login_tenant_unproven",
+    "business_writes": 0,
+    "member_pages_read": 0
+  },
+  "browser_probe": {
+    "browser": "stable Chrome on private Xvfb",
+    "role": "hxy-zhb-source",
+    "authorized_form_visible": true,
+    "credentials_mounted": false,
+    "password_submitted": false,
+    "challenge_visible_before_submission": false
+  },
+  "regression_tests": "116 passed, 1 skipped, 30 subtests passed in 46.48s",
+  "legacy_windows_owner": true,
+  "server_timer_enabled": false,
+  "server_owner_recorded": false
+}

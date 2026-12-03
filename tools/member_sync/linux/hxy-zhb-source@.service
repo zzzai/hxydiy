@@ -13,7 +13,7 @@ Environment=LANG=C.UTF-8
 Environment=TZ=Asia/Shanghai
 UMask=0077
 LoadCredentialEncrypted=hxy-zhb-login:/etc/credstore.encrypted/hxy-zhb-login.cred
-ExecStart=/opt/hxy-zhb-collector/venv/bin/python -I -B /opt/hxy-zhb-collector/current/linux/source_worker.py %i
+ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" /opt/hxy-zhb-collector/venv/bin/python -I -B /opt/hxy-zhb-collector/current/linux/source_worker.py %i
 TimeoutStartSec=100min
 TimeoutStopSec=30s
 KillMode=control-group
