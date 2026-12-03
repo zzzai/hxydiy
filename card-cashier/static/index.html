@@ -74,15 +74,16 @@
                 <h2>查询主卡</h2>
                 <form id="lookup" class="search">
                   <label
-                    >原卡号<input
+                    >卡号、手机号或手机尾号<input
                       id="card-no"
                       inputmode="numeric"
                       autocomplete="off"
-                      placeholder="输入完整原卡号"
+                      placeholder="输入原卡号、完整手机号或后四位"
                       required
                       maxlength="32" /></label
                   ><button class="soft">查询</button>
                 </form>
+                <div id="matches" aria-live="polite"></div>
                 <div id="member"></div>
               </section>
               <section class="panel" id="menu-panel" hidden>
@@ -90,13 +91,17 @@
                 <div id="sale-menu"></div>
               </section>
             </div>
-            <aside class="panel">
+            <aside class="panel" id="checkout">
               <h2>本次消费</h2>
               <div id="basket"></div>
               <div class="total"><span>合计</span><strong id="sum">¥0.00</strong></div>
               <button class="primary wide" id="preview" disabled>预览扣款</button>
               <div id="confirmation" hidden>
                 <div id="quote-detail"></div>
+                <p id="sms-instruction"></p>
+                <button type="button" class="soft" id="send-code">发送短信验证码</button>
+                <label>顾客短信验证码<input id="sms-code" type="text" inputmode="numeric"
+                  autocomplete="off" maxlength="6" placeholder="请顾客本人输入六位验证码" /></label>
                 <label class="check"
                   ><input id="verify" type="checkbox" />已核对顾客主卡与本次消费项目</label
                 >

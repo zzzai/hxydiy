@@ -9,6 +9,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from phonebook import mobile
+
 REQUIRED = {"会员姓名", "手机号", "卡号", "卡名称", "卡类型", "总额", "卡内余额", "赠送金余额", "到期日期", "门店"}
 
 
@@ -93,11 +95,45 @@ def prepare(path):
     return dict(sha256=digest, source_rows=total_rows, excluded=total_rows-len(cards), cards=cards)
 
 
+def contacts(path):
+    rows = iter(sheets(path))
+    headers = [text(v) for v in next(rows)]
+    if any(headers.count(field) != 1 for field in ("卡号", "手机号")):
+        raise ValueError("A verified original card number and mobile column are required")
+    opening = REQUIRED <= set(headers)
+    if not opening and set(headers) != {"卡号", "手机号"}:
+        raise ValueError("Use the original opening workbook or an explicit two-column verified contact list")
+    found = []
+    for line, values in enumerate(rows, 2):
+        row = dict(zip(headers, values))
+        if not any(text(v) for v in values):
+            continue
+        if opening and (text(row["卡名称"]), text(row["卡类型"])) != ("尊享卡", "储值消费卡"):
+            continue
+        raw = row["手机号"]
+        if isinstance(raw, float) and raw.is_integer():
+            raw = int(raw)
+        number, phone = row["卡号"], mobile(text(raw))
+        if not phone and opening:
+            continue
+        if not phone or not isinstance(number, str) or not re.fullmatch(r"[0-9]{4,32}", number.strip()):
+            raise ValueError(f"Row {line}: a full mobile and an exact text card number are required")
+        found.append({"number": number.strip(), "phone": phone})
+    return {"sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "contacts": found}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("path", type=Path)
-    parser.add_argument("--manifest", action="store_true", help="Private import pipe; do not log its contents")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--manifest", action="store_true", help="Private opening import pipe")
+    output.add_argument("--contacts", action="store_true", help="Verified phone bindings for a private import pipe")
     args = parser.parse_args()
+    if args.contacts:
+        if sys.stdout.isatty():
+            parser.error("Pipe the private contact manifest directly to the server")
+        print(json.dumps(contacts(args.path), ensure_ascii=True))
+        sys.exit(0)
     batch = prepare(args.path)
     if args.manifest:
         # ASCII JSON preserves Unicode through SSH on Windows.

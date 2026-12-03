@@ -27,6 +27,25 @@ CREATE TABLE IF NOT EXISTS debits (
     lines TEXT NOT NULL, created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS debit_card ON debits(card_id,id);
+CREATE TABLE IF NOT EXISTS card_phones (
+    card_id INTEGER PRIMARY KEY REFERENCES cards(id), phone_hash TEXT NOT NULL,
+    tail TEXT NOT NULL, encrypted BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS phone_lookup ON card_phones(phone_hash);
+CREATE TABLE IF NOT EXISTS sms_challenges (
+    id TEXT PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id), card_id INTEGER NOT NULL REFERENCES cards(id),
+    phone_hash TEXT NOT NULL, debit_key TEXT NOT NULL, fingerprint TEXT NOT NULL, amount INTEGER NOT NULL,
+    proof TEXT NOT NULL, created INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL CHECK(status IN ('sending','sent','failed','used','replaced'))
+);
+CREATE INDEX IF NOT EXISTS sms_phone_time ON sms_challenges(phone_hash,created);
+CREATE INDEX IF NOT EXISTS sms_staff_time ON sms_challenges(staff_id,created);
+CREATE INDEX IF NOT EXISTS sms_order ON sms_challenges(debit_key);
+CREATE TRIGGER IF NOT EXISTS debit_requires_sms BEFORE INSERT ON debits BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM sms_challenges WHERE debit_key=NEW.request_key
+        AND staff_id=NEW.staff_id AND card_id=NEW.card_id AND amount=NEW.amount AND status='used')
+        THEN RAISE(ABORT,'verified SMS required for debit') END;
+END;
 CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY, debit_id INTEGER NOT NULL REFERENCES debits(id), requester INTEGER NOT NULL REFERENCES staff(id),
     reason TEXT NOT NULL, proposed TEXT NOT NULL, proposed_total INTEGER NOT NULL, previous_total INTEGER NOT NULL,

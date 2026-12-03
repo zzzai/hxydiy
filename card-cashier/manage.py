@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import cashier
+import phonebook
 
 
 def main():
@@ -24,6 +25,9 @@ def main():
     imp.add_argument("--count", required=True, type=int)
     imp.add_argument("--opening-sum", required=True, type=int)
     imp.add_argument("--confirmed-primary", required=True, action="store_true")
+    phones = sub.add_parser("bind-phones")
+    phones.add_argument("--sha256", required=True)
+    phones.add_argument("--count", required=True, type=int)
     mode = sub.add_parser("mode")
     mode.add_argument("mode", choices=["pending", "exclusive"])
     staff = sub.add_parser("account")
@@ -59,6 +63,16 @@ def main():
             raise ValueError("The opening batch does not match the approved preview")
         result = cashier.import_batch(state, batch, args.confirmed_primary)
         print(json.dumps(result))
+    elif args.command == "bind-phones":
+        batch = json.load(sys.stdin)
+        if batch["sha256"] != args.sha256 or not 0 < len(batch["contacts"]) == args.count:
+            raise ValueError("Verified contact source digest or count differs from the preview")
+        key = (state / "lookup.key").read_bytes()
+        with cashier.write(state) as db:
+            added = phonebook.bind(db, key, batch["contacts"], cashier.card_hash)
+            if added:
+                cashier.audit(db, "operator", "verified_phone_import", f"{args.sha256}:{added}")
+            print(json.dumps({"added": added, "bound": db.execute("SELECT COUNT(*) FROM card_phones").fetchone()[0]}))
     elif args.command == "mode":
         cashier.set_mode(state, args.mode)
     elif args.command == "verify":

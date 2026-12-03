@@ -8,6 +8,9 @@ const ui = {
   member: null,
   number: "",
   quote: null,
+  order: "",
+  challenge: "",
+  sending: false,
   busy: false,
   historyBefore: null,
   requestBefore: null,
@@ -78,10 +81,13 @@ function signedOut() {
     (id) => ($(id).hidden = true),
   );
   $("password-form").reset();
-  ["history-rows", "request-rows", "change-menu", "member", "receipt", "sale-menu", "basket"].forEach(
+  ["history-rows", "request-rows", "change-menu", "matches", "member", "receipt", "sale-menu", "basket"].forEach(
     (id) => $(id).replaceChildren(),
   );
   $("card-no").value = "";
+  $("sms-code").value = "";
+  ui.challenge = "";
+  ui.order = "";
   $("password").value = "";
   $("login-screen").hidden = false;
 }
@@ -166,6 +172,10 @@ function basket() {
 function invalidate() {
   ui.revision++;
   ui.quote = null;
+  ui.order = "";
+  ui.challenge = "";
+  ui.sending = false;
+  $("sms-code").value = "";
   $("confirmation").hidden = true;
   $("verify").checked = false;
   $("charge").disabled = true;
@@ -179,10 +189,20 @@ function showMember(c) {
     el("div", "可扣余额 " + money(c.balance), "amount"),
   );
   if (c.expiry) box.append(el("small", "到期日 " + c.expiry));
+  if (!c.sms_ready) box.append(el("p", "原店资料缺少已核实的完整手机号。可查询余额，补齐留号后才能扣款。", "muted"));
   $("member").replaceChildren(box);
 }
-function renderQuote(q) {
+function renderQuote(q, order) {
   ui.quote = q;
+  ui.sending = false;
+  ui.order = order || crypto.randomUUID();
+  ui.challenge = "";
+  $("sms-code").value = "";
+  $("sms-instruction").textContent = ui.member.sms_ready
+    ? "核对本次金额后，向持卡人原留手机尾号 " + ui.member.phone_tail + " 发送验证码。"
+    : "此卡尚未核实完整手机号，暂时无法扣款。";
+  $("send-code").disabled = !q.sufficient || !ui.member.sms_ready;
+  $("sms-code").disabled = !ui.member.sms_ready || !q.sufficient;
   $("quote-detail").replaceChildren(
     el("strong", "待扣 " + money(q.total)),
     el("div", "当前余额 " + money(q.before)),
@@ -201,6 +221,7 @@ function receiptView(r) {
     el("small", r.at + "　" + r.staff),
   );
   $("receipt").replaceChildren(box);
+  $("matches").replaceChildren();
   $("card-no").value = "";
   ui.member = null;
   ui.number = "";
@@ -211,8 +232,35 @@ function receiptView(r) {
   invalidate();
 }
 async function loadMember() {
-  const number = $("card-no").value.trim(),
-    seq = ++ui.lookupSeq;
+  if (ui.busy) return;
+  const query = $("card-no").value.trim();
+  const seq = ++ui.lookupSeq;
+  ui.number = "";
+  ui.member = null;
+  $("matches").replaceChildren();
+  $("member").replaceChildren();
+  $("menu-panel").hidden = true;
+  $("sale-menu").replaceChildren();
+  invalidate();
+  const { matches, suffix_only } = await api("search", { query });
+  if (seq !== ui.lookupSeq) return;
+  if (!matches.length) {
+    notify("未找到匹配的主卡。原店只留尾号的卡，可输入手机后四位或完整原卡号查询。");
+    return;
+  }
+  if (matches.length === 1 && !suffix_only) return selectMember(matches[0].selection, seq);
+  const box = $("matches");
+  const prefix = suffix_only ? "完整手机号未登记，按后四位查到 " : "查到 ";
+  box.append(el("p", prefix + matches.length + " 张卡，请与顾客核对持卡人和卡尾号。"));
+  for (const m of matches) {
+    const label = m.holder + " · 卡尾号 " + m.tail + " · 手机尾号 " + (m.phone_tail || "未登记");
+    const identical = matches.filter((x) => x.holder === m.holder && x.tail === m.tail && x.phone_tail === m.phone_tail).length > 1;
+    const choice = button(identical ? label + "（请改用完整卡号）" : label, () => selectMember(m.selection, ++ui.lookupSeq));
+    choice.disabled = identical;
+    box.append(choice);
+  }
+}
+async function selectMember(number, seq) {
   const c = await api("lookup", { card: number });
   if (seq !== ui.lookupSeq) return;
   const p = pending();
@@ -220,7 +268,9 @@ async function loadMember() {
     throw new Error("上一笔扣款结果待确认，请先输入尾号 " + p.tail + " 的原卡号。");
   ui.number = number;
   ui.member = c;
+  $("matches").replaceChildren();
   showMember(c);
+  if (ui.user.role === "admin") return;
   $("receipt").replaceChildren();
   $("menu-panel").hidden = false;
   renderMenu("sale-menu", p?.items || [], invalidate);
@@ -232,15 +282,46 @@ async function loadMember() {
       receiptView(recovered.receipt);
       return;
     }
-    renderQuote(p.quote);
-    notify("待确认的收银单已恢复，请核对后使用原单号重试。");
+    if (p.quote.before !== c.balance) {
+      sessionStorage.removeItem(pendingKey());
+      notify("余额已变动，请重新预览本次项目。");
+      return;
+    }
+    renderQuote(p.quote, p.key);
+    notify("已恢复原单号，请重新获取本次消费的验证码。");
+  }
+}
+function updateCharge() {
+  $("charge").disabled = ui.busy || !ui.quote?.sufficient || !ui.challenge ||
+    !/^[0-9]{6}$/.test($("sms-code").value) || !$("verify").checked;
+}
+async function sendSaleCode() {
+  if (!ui.quote?.sufficient || !ui.member?.sms_ready || ui.sending || ui.busy) return;
+  const rev = ui.revision;
+  ui.sending = true;
+  $("send-code").disabled = true;
+  try {
+    const result = await api("debit-code", {
+      card: ui.number, items: itemsOf("sale-menu"), before: ui.quote.before, key: ui.order,
+    });
+    if (rev !== ui.revision) return;
+    ui.challenge = result.challenge;
+    $("sms-code").value = "";
+    $("sms-instruction").textContent = "已发送至尾号 " + result.phone_tail + "，5 分钟内有效。60 秒后可重发。";
+    $("sms-code").focus();
+    updateCharge();
+  } finally {
+    if (rev === ui.revision) {
+      ui.sending = false;
+      $("send-code").disabled = false;
+    }
   }
 }
 async function debit() {
-  if (ui.busy || !ui.quote || !$("verify").checked) return;
+  if (!ui.quote || $("charge").disabled) return;
   const q = ui.quote;
   const p = pending() || {
-    key: crypto.randomUUID(),
+    key: ui.order,
     ref: ui.member.ref,
     tail: ui.member.tail,
     items: itemsOf("sale-menu"),
@@ -266,10 +347,16 @@ async function debit() {
       before: p.quote.before,
       key: p.key,
       verified: true,
+      challenge: ui.challenge,
+      code: $("sms-code").value,
     });
     sessionStorage.removeItem(ownerKey);
     receiptView(r);
   } catch (err) {
+    if (err.status === 422) {
+      sessionStorage.removeItem(ownerKey);
+      $("sms-code").value = "";
+    }
     if ([400, 404, 409].includes(err.status)) {
       sessionStorage.removeItem(ownerKey);
       invalidate();
@@ -277,7 +364,7 @@ async function debit() {
     throw err;
   } finally {
     ui.busy = false;
-    $("charge").disabled = !(ui.quote?.sufficient && $("verify").checked);
+    updateCharge();
     basket();
   }
 }
@@ -380,15 +467,36 @@ async function requestsPage(append) {
       label.append(note);
       row.append(label);
       const act = el("div", undefined, "actions");
+      let challenge = "";
+      const code = el("input");
+      if (delta > 0) {
+        const codeLabel = el("label", "补扣短信验证码");
+        code.type = "text";
+        code.inputMode = "numeric";
+        code.autocomplete = "off";
+        code.maxLength = 6;
+        codeLabel.append(code);
+        row.append(button("发送补扣验证码", async () => {
+          const result = await api("review-code", {id: x.id});
+          challenge = result.challenge;
+          code.value = "";
+          notify("补扣验证码已发至原留手机尾号 " + result.phone_tail + "，5 分钟内有效。");
+          code.focus();
+        }), codeLabel);
+      }
       const decide = (decision) => async () => {
         if (note.value.trim().length < 2) throw new Error("请填写审核意见");
+        if (decision === "approve" && delta > 0 && (!challenge || !/^[0-9]{6}$/.test(code.value)))
+          throw new Error("请先获取并填写本次补扣的六位验证码");
         if (
           decision === "approve" &&
           delta > 0 &&
           !window.confirm("确认按原单补扣 " + money(delta) + "？")
         )
           return;
-        await api("review", { id: x.id, decision, note: note.value.trim() });
+        const payload = { id: x.id, decision, note: note.value.trim() };
+        if (decision === "approve" && delta > 0) Object.assign(payload, {challenge, code: code.value});
+        await api("review", payload);
         await requestsPage(false);
         notify("审核结果已记录");
       };
@@ -413,7 +521,8 @@ async function signIn(user) {
   $("workspace").hidden = false;
   $("account").hidden = false;
   $("account-name").textContent = user.username + " · " + (user.role === "admin" ? "管理员" : "收银员");
-  $("tab-sale").hidden = user.role !== "cashier";
+  $("tab-sale").textContent = user.role === "admin" ? "查余额" : "收银";
+  $("checkout").hidden = user.role !== "cashier";
   $("request-filters").hidden = user.role !== "admin";
   ui.pendingOnly = true;
   await openTab(user.role === "admin" ? "requests" : "sale");
@@ -461,6 +570,7 @@ $("card-no").addEventListener("input", () => {
   ui.member = null;
   ui.number = "";
   $("member").replaceChildren();
+  $("matches").replaceChildren();
   $("sale-menu").replaceChildren();
   $("menu-panel").hidden = true;
   invalidate();
@@ -471,9 +581,9 @@ on("preview", "click", async () => {
   const q = await api("quote", { card: ui.number, items: itemsOf("sale-menu") });
   if (rev === ui.revision) renderQuote(q);
 });
-$("verify").addEventListener("change", () => {
-  $("charge").disabled = ui.busy || !ui.quote?.sufficient || !$("verify").checked;
-});
+$("verify").addEventListener("change", updateCharge);
+$("sms-code").addEventListener("input", updateCharge);
+on("send-code", "click", sendSaleCode);
 on("charge", "click", debit);
 ["sale", "history", "requests"].forEach((id) => on("tab-" + id, "click", () => openTab(id)));
 on("history-more", "click", () => historyPage(true));

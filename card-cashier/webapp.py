@@ -14,6 +14,8 @@ from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import cashier
+import phonebook
+import sms
 from catalog import CATALOG, RuleError, calculate
 
 COOKIE = "__Secure-hetang-card"
@@ -24,9 +26,9 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def payload(*fields):
+def payload(*fields, optional=()):
     data = request.get_json(silent=True)
-    if not isinstance(data, dict) or set(data) != set(fields):
+    if not isinstance(data, dict) or not set(fields) <= data.keys() or data.keys() - set(fields) - set(optional):
         raise RuleError("请求字段有误，请刷新页面")
     for key in ("id", "debit_id"):
         if key in fields and (type(data[key]) is not int or not 0 < data[key] < 2**63):
@@ -34,7 +36,7 @@ def payload(*fields):
     return data
 
 
-def create_app(state=None, origin=None):
+def create_app(state=None, origin=None, *, sms_sender=None):
     app = Flask(__name__, static_folder=None)
     state = Path(state or os.environ.get("CARD_STATE", "/var/lib/hxy-card-cashier"))
     origin = origin or os.environ.get("CARD_ORIGIN", "https://hexiaoyue.com")
@@ -83,7 +85,11 @@ def create_app(state=None, origin=None):
                         raise RuleError("当前账号没有此权限", 403)
                     if post and not hmac.compare_digest(staff["csrf"], request.headers.get("X-Card-CSRF", "")):
                         raise RuleError("登录状态已更新，请刷新页面", 403)
-                    return fn(db, staff)
+                    try:
+                        return fn(db, staff)
+                    except sms.WrongCode as exc:
+                        # Commit the failed attempt counter without a debit.
+                        return rule_error(exc)
             return app.route("/card/api/" + path, methods=["POST" if post else "GET"])(handler)
         return register
 
@@ -170,20 +176,56 @@ def create_app(state=None, origin=None):
     @api("lookup", post=True)
     def lookup(db, staff):
         body = payload("card")
-        return cashier.card_view(db, cashier.find_card(db, cashier.card_hash(key, body["card"])))
+        return cashier.card_view(db, cashier.find_card(db, phonebook.selector(key, body["card"], cashier.card_hash)))
+
+    @api("search", post=True, mutation=True)
+    def search(db, staff):
+        value = payload("query")["query"]
+        now = int(time.time())
+        bucket = "card-search:" + str(staff["id"])
+        count = db.execute("INSERT INTO login_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET "
+                           "failures=CASE WHEN until_time<=? THEN 1 ELSE failures+1 END, "
+                           "until_time=CASE WHEN until_time<=? THEN excluded.until_time ELSE until_time END "
+                           "RETURNING failures", (bucket, now+60, now, now)).fetchone()[0]
+        if count > 40:
+            raise RuleError("查询过于频繁，请稍后再试", 429)
+        return phonebook.search(db, key, value, cashier.card_hash)
 
     @api("quote", post=True, roles=("cashier",))
     def quote(db, staff):
         body = payload("card", "items")
-        card = cashier.find_card(db, cashier.card_hash(key, body["card"]))
+        card = cashier.find_card(db, phonebook.selector(key, body["card"], cashier.card_hash))
         cashier.can_spend(db, card)
         rows, total = calculate(body["items"])
         before = cashier.balance(db, card["id"])
         return dict(items=rows, total=total, before=before, after=before-total, sufficient=before >= total)
 
+    def send_challenge(staff, reserve, body):
+        with cashier.write(state) as tx:
+            challenge, phone, code = reserve(tx, key, staff["id"], body)
+        try:
+            (sms_sender or sms.send_code)(phone, code)
+        except Exception:
+            with cashier.write(state) as tx:
+                tx.execute("UPDATE sms_challenges SET status='failed',proof='' WHERE id=? AND status='sending'", (challenge,))
+            raise RuleError("短信暂未发出，请稍后重试；本笔未扣款", 503) from None
+        with cashier.write(state) as tx:
+            sent = tx.execute("UPDATE sms_challenges SET status='sent' WHERE id=? AND status='sending'", (challenge,))
+            if not sent.rowcount:
+                raise RuleError("短信请求已过期，请重新获取", 409)
+        return {"challenge": challenge, "phone_tail": phone[-4:], "ttl": sms.TTL, "resend_after": sms.RESEND}
+
+    @api("debit-code", post=True, roles=("cashier",))
+    def debit_code(db, staff):
+        return send_challenge(staff, cashier.sale_code, payload("card", "items", "before", "key"))
+
+    @api("review-code", post=True, roles=("admin",))
+    def review_code(db, staff):
+        return send_challenge(staff, cashier.review_code, payload("id"))
+
     @api("debits", post=True, roles=("cashier",), mutation=True)
     def debit(db, staff):
-        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified"))
+        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code")))
 
     @api("history")
     def history(db, staff):
@@ -225,6 +267,6 @@ def create_app(state=None, origin=None):
 
     @api("review", post=True, roles=("admin",), mutation=True)
     def review(db, staff):
-        return cashier.review(db, staff["id"], payload("id", "decision", "note"))
+        return cashier.review(db, key, staff["id"], payload("id", "decision", "note", optional=("challenge","code")))
 
     return app

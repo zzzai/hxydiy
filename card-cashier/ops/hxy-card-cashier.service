@@ -13,6 +13,7 @@ Environment=CARD_STATE=/var/lib/hxy-card-cashier
 Environment=PYTHONPATH=/opt/hxy-card-cashier/current/deps
 Environment=PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=/etc/hxy-card-cashier.conf
+EnvironmentFile=-/etc/hxy-card-cashier-sms.conf
 ExecStart=/usr/bin/python3 -m waitress --listen=${CARD_LISTEN} --threads=6 --channel-timeout=35 --max-request-body-size=16384 --call webapp:create_app
 Restart=on-failure
 RestartSec=3

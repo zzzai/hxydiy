@@ -276,6 +276,16 @@ aside {
 #member:empty {
   display: none;
 }
+#matches button {
+  margin: 0 6px 6px 0;
+}
+.layout:has(#checkout[hidden]) {
+  grid-template-columns: 1fr;
+}
+#confirmation > label,
+#confirmation > button {
+  margin-top: 10px;
+}
 button[hidden],
 [hidden] {
   display: none !important;

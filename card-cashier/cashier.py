@@ -14,6 +14,8 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
+import phonebook
+import sms
 from catalog import RuleError, calculate
 
 LOCAL = timezone(timedelta(hours=8))
@@ -141,7 +143,9 @@ def find_card(db, lookup):
 
 
 def card_view(db, card):
-    return {"ref": card["id"], "tail": card["tail"], "holder": card["holder"], "phone_tail": card["phone_tail"],
+    contact = db.execute("SELECT tail FROM card_phones WHERE card_id=?", (card["id"],)).fetchone()
+    return {"ref": card["id"], "tail": card["tail"], "holder": card["holder"], "sms_ready": bool(contact),
+            "phone_tail": contact[0] if contact else card["phone_tail"],
             "expiry": card["expiry"], "balance": balance(db, card["id"])}
 
 
@@ -177,9 +181,9 @@ def receipt(db, debit_id):
             "effective_items": json.loads(approved[0]) if approved else items}
 
 
-def debit(db, key_bytes, actor, body):
-    lookup = card_hash(key_bytes, body.get("card"))
-    if body.get("verified") is not True or type(body.get("before")) is not int:
+def sale_details(db, key_bytes, actor, body):
+    lookup = phonebook.selector(key_bytes, body.get("card"), card_hash)
+    if type(body.get("before")) is not int:
         raise RuleError("请先核对本人主卡和扣款预览")
     try:
         key = str(uuid.UUID(body["key"]))
@@ -187,15 +191,37 @@ def debit(db, key_bytes, actor, body):
         raise RuleError("缺少有效的收银单标识") from None
     lines, total = calculate(body.get("items"))
     fp = hashlib.sha256(json.dumps([lookup, actor, body["before"], lines], sort_keys=True).encode()).hexdigest()
+    card = find_card(db, lookup)
+    return card, key, fp, total, lines
+
+
+def check_sale(db, card, before, total):
+    can_spend(db, card)
+    if balance(db, card["id"]) != before:
+        raise RuleError("余额已变动，请重新预览", 409)
+    if total > before:
+        raise RuleError("可用余额不足，整单未扣款", 409)
+
+
+def sale_code(db, key_bytes, actor, body):
+    card, key, fp, total, _ = sale_details(db, key_bytes, actor, body)
+    if db.execute("SELECT 1 FROM debits WHERE request_key=?", (key,)).fetchone():
+        raise RuleError("此单已扣款，请查看扣款流水", 409)
+    check_sale(db, card, body["before"], total)
+    return sms.reserve(db, key_bytes, actor, card, key, fp, total)
+
+
+def debit(db, key_bytes, actor, body):
+    if body.get("verified") is not True:
+        raise RuleError("请先核对本人主卡和扣款预览")
+    card, key, fp, total, lines = sale_details(db, key_bytes, actor, body)
     existing = db.execute("SELECT id,fingerprint FROM debits WHERE request_key=?", (key,)).fetchone()
     if existing:
         if not hmac.compare_digest(existing["fingerprint"], fp):
             raise RuleError("此收银单已用于其他扣款", 409)
         return receipt(db, existing["id"])
-    card = find_card(db, lookup)
-    can_spend(db, card)
-    if balance(db, card["id"]) != body["before"]:
-        raise RuleError("余额已变动，请重新预览", 409)
+    check_sale(db, card, body["before"], total)
+    sms.consume(db, key_bytes, actor, card, key, fp, body)
     return receipt(db, record(db, card, actor, key, fp, total, lines))
 
 
@@ -224,11 +250,33 @@ def request_change(db, actor, body):
     return {"id": row["id"], "status": "pending"}
 
 
-def review(db, actor, body):
-    note = reason_text(body.get("note"))
-    request = db.execute("SELECT * FROM requests WHERE id=?", (body.get("id"),)).fetchone()
+def pending_change(db, request_id):
+    request = db.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone()
     if not request or request["status"] != "pending":
         raise RuleError("申请不存在或已处理", 409)
+    return request
+
+
+def supplement_details(db, change):
+    delta = change["proposed_total"] - change["previous_total"]
+    card = db.execute("SELECT c.* FROM cards c JOIN debits d ON d.card_id=c.id WHERE d.id=?",
+                      (change["debit_id"],)).fetchone()
+    can_spend(db, card)
+    before = balance(db, card["id"])
+    if not 0 < delta <= before:
+        raise RuleError("本次无需补扣或可扣余额不足", 409)
+    order = f'review-{change["id"]}'
+    fp = hashlib.sha256(json.dumps([order, card["id"], before, delta, change["proposed"]]).encode()).hexdigest()
+    return card, order, fp, delta
+
+
+def review_code(db, key_bytes, actor, body):
+    return sms.reserve(db, key_bytes, actor, *supplement_details(db, pending_change(db, body["id"])))
+
+
+def review(db, key_bytes, actor, body):
+    note = reason_text(body.get("note"))
+    request = pending_change(db, body.get("id"))
     action = body.get("decision")
     if action not in ("approve", "reject", "record"):
         raise RuleError("处理方式无效")
@@ -238,10 +286,9 @@ def review(db, actor, body):
         if delta < 0:
             raise RuleError("此更正需调增余额，只可登记核查结果", 409)
         if delta:
-            orig = db.execute("SELECT card_id FROM debits WHERE id=?", (request["debit_id"],)).fetchone()
-            card = db.execute("SELECT * FROM cards WHERE id=?", (orig["card_id"],)).fetchone()
-            can_spend(db, card)
-            extra_id = record(db, card, actor, f'review-{request["id"]}', "", delta,
+            card, order, fp, _ = supplement_details(db, request)
+            sms.consume(db, key_bytes, actor, card, order, fp, body)
+            extra_id = record(db, card, actor, order, fp, delta,
                               json.loads(request["proposed"]), request["debit_id"])
     status = {"approve": "approved", "reject": "rejected", "record": "recorded"}[action]
     db.execute("UPDATE requests SET reviewer=?,decided=?,note=?,status=?,extra_debit=? WHERE id=?",
