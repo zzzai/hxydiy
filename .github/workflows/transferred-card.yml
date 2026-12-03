@@ -1,0 +1,23 @@
+name: Transferred card cashier
+on:
+  pull_request:
+    paths: ['card-cashier/**', '.github/workflows/transferred-card.yml']
+  push:
+    branches: [main]
+    paths: ['card-cashier/**', '.github/workflows/transferred-card.yml']
+permissions:
+  contents: read
+jobs:
+  cashier:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: card-cashier
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -v
+      - run: node --check static/app.js

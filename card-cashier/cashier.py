@@ -1,0 +1,250 @@
+"""A single-store debit-only ledger for transferred primary cards."""
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from werkzeug.security import generate_password_hash
+
+from catalog import RuleError, calculate
+
+LOCAL = timezone(timedelta(hours=8))
+BASE = Path(__file__).resolve().parent
+
+
+def now():
+    return datetime.now(LOCAL).isoformat(timespec="seconds")
+
+
+@contextmanager
+def read(state):
+    db = sqlite3.connect(Path(state) / "ledger.sqlite3", timeout=8, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
+        yield db
+    finally:
+        db.close()
+
+
+@contextmanager
+def write(state):
+    with read(state) as db:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+
+
+def initialize(state):
+    state = Path(state)
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    key_path = state / "lookup.key"
+    if not key_path.exists():
+        if (state / "ledger.sqlite3").exists():
+            raise RuntimeError("Restore lookup.key alongside the ledger")
+        with os.fdopen(os.open(key_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as key:
+            key.write(secrets.token_bytes(32))
+    with read(state) as db:
+        db.executescript((BASE / "schema.sql").read_text(encoding="utf-8"))
+
+
+def audit(db, actor, action, ref):
+    db.execute("INSERT INTO audit(at,actor,action,ref) VALUES(?,?,?,?)",
+               (now(), str(actor), action, str(ref)))
+
+
+def add_staff(state, username, password, role):
+    if not re.fullmatch(r"[a-zA-Z0-9._-]{2,32}", username) or role not in ("cashier", "admin") or len(password) < 12:
+        raise ValueError("Invalid account parameters")
+    with write(state) as db:
+        db.execute("INSERT INTO staff(username,password,role) VALUES(?,?,?)",
+                   (username, generate_password_hash(password), role))
+        audit(db, "operator", "account_created", username)
+
+
+def set_mode(state, mode):
+    if mode not in {"pending", "exclusive"}:
+        raise ValueError("Unknown ledger mode")
+    with write(state) as db:
+        if mode == "exclusive" and not db.execute("SELECT 1 FROM imports").fetchone():
+            raise ValueError("Import a reconciled opening first")
+        db.execute("UPDATE settings SET value=? WHERE name='mode'", (mode,))
+        audit(db, "operator", "ledger_mode", mode)
+
+
+def card_hash(key, number):
+    if not isinstance(number, str) or not re.fullmatch(r"[0-9]{4,32}", number):
+        raise RuleError("请输入完整原卡号，保留开头的零")
+    return hmac.new(key, number.encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def import_batch(state, batch, primary):
+    if primary is not True or not re.fullmatch("[0-9a-f]{64}", batch["sha256"]):
+        raise ValueError("Confirmed primary-card source required")
+    rows = batch["cards"]
+    if not rows or len(rows) + batch["excluded"] != batch["source_rows"]:
+        raise ValueError("Unreconciled source counts")
+    key = (Path(state) / "lookup.key").read_bytes()
+    values = []
+    for row in rows:
+        if row["name"] != "尊享卡" or row["type"] != "储值消费卡":
+            raise ValueError("Only approved primary stored-value cards are eligible")
+        amount = row["opening"]
+        if type(amount) is not int or not 0 <= amount <= 10**12:
+            raise ValueError("Invalid opening amount")
+        expiry = row["expiry"]
+        if expiry:
+            date.fromisoformat(expiry)
+        number = row["number"]
+        values.append((card_hash(key, number), number[-4:], row["holder"], row["phone"][-4:],
+                       expiry, amount, row["name"], row["type"], 1))
+    if len({r[0] for r in values}) != len(rows):
+        raise ValueError("Duplicate source card")
+    with write(state) as db:
+        previous = db.execute("SELECT * FROM imports").fetchone()
+        if previous:
+            if previous["digest"] != batch["sha256"]:
+                raise ValueError("A different opening batch already exists")
+            return {"inserted": 0, "accepted": previous["accepted"]}
+        db.executemany("INSERT INTO cards(lookup,tail,holder,phone_tail,expiry,opening,tier,card_type,is_primary) "
+                       "VALUES(?,?,?,?,?,?,?,?,?)", values)
+        total = sum(row[5] for row in values)
+        db.execute("INSERT INTO imports VALUES(1,?,?,?,?,?,?)",
+                   (batch["sha256"], now(), batch["source_rows"], len(rows), batch["excluded"], total))
+        audit(db, "operator", "opening_import", batch["sha256"])
+        return {"inserted": len(rows), "accepted": len(rows), "opening_sum": total}
+
+
+def balance(db, card_id):
+    return db.execute("SELECT opening-COALESCE((SELECT SUM(amount) FROM debits WHERE card_id=c.id),0) "
+                      "FROM cards c WHERE id=?", (card_id,)).fetchone()[0]
+
+
+def find_card(db, lookup):
+    card = db.execute("SELECT * FROM cards WHERE lookup=?", (lookup,)).fetchone()
+    if not card:
+        raise RuleError("未找到可在本店使用的尊享主卡，请核对原卡号", 404)
+    return card
+
+
+def card_view(db, card):
+    return {"ref": card["id"], "tail": card["tail"], "holder": card["holder"], "phone_tail": card["phone_tail"],
+            "expiry": card["expiry"], "balance": balance(db, card["id"])}
+
+
+def can_spend(db, card):
+    if db.execute("SELECT value FROM settings WHERE name='mode'").fetchone()[0] != "exclusive":
+        raise RuleError("本店尚未启用扣款", 409)
+    if card["expiry"] and card["expiry"] < datetime.now(LOCAL).date().isoformat():
+        raise RuleError("这张卡已到期，请联系管理员", 409)
+
+
+def record(db, card, actor, key, fingerprint, amount, lines, parent=None):
+    before = balance(db, card["id"])
+    if amount <= 0 or amount > before:
+        raise RuleError("可用余额不足，整单未扣款", 409)
+    row = db.execute("INSERT INTO debits(card_id,staff_id,root_id,request_key,fingerprint,amount,before_amount,"
+                     "after_amount,lines,created) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id",
+                     (card["id"], actor, parent, key, fingerprint, amount, before, before-amount,
+                      json.dumps(lines, ensure_ascii=False), now())).fetchone()
+    audit(db, actor, "debit" if parent is None else "approved_additional_debit", row["id"])
+    return row["id"]
+
+
+def receipt(db, debit_id):
+    r = db.execute("SELECT d.*,s.username,c.tail FROM debits d JOIN staff s ON d.staff_id=s.id "
+                   "JOIN cards c ON d.card_id=c.id WHERE d.id=?", (debit_id,)).fetchone()
+    items = json.loads(r["lines"])
+    approved = None if r["root_id"] else db.execute(
+        "SELECT proposed FROM requests WHERE debit_id=? AND status='approved' ORDER BY id DESC LIMIT 1", (r["id"],)
+    ).fetchone()
+    return {"id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
+            "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
+            "after": r["after_amount"], "items": items,
+            "effective_items": json.loads(approved[0]) if approved else items}
+
+
+def debit(db, key_bytes, actor, body):
+    lookup = card_hash(key_bytes, body.get("card"))
+    if body.get("verified") is not True or type(body.get("before")) is not int:
+        raise RuleError("请先核对本人主卡和扣款预览")
+    try:
+        key = str(uuid.UUID(body["key"]))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        raise RuleError("缺少有效的收银单标识") from None
+    lines, total = calculate(body.get("items"))
+    fp = hashlib.sha256(json.dumps([lookup, actor, body["before"], lines], sort_keys=True).encode()).hexdigest()
+    existing = db.execute("SELECT id,fingerprint FROM debits WHERE request_key=?", (key,)).fetchone()
+    if existing:
+        if not hmac.compare_digest(existing["fingerprint"], fp):
+            raise RuleError("此收银单已用于其他扣款", 409)
+        return receipt(db, existing["id"])
+    card = find_card(db, lookup)
+    can_spend(db, card)
+    if balance(db, card["id"]) != body["before"]:
+        raise RuleError("余额已变动，请重新预览", 409)
+    return receipt(db, record(db, card, actor, key, fp, total, lines))
+
+
+def reason_text(value):
+    if not isinstance(value, str) or not 2 <= len(value.strip()) <= 240:
+        raise RuleError("请填写 2 至 240 字说明")
+    return value.strip()
+
+
+def request_change(db, actor, body):
+    lines, total = calculate(body.get("items"))
+    reason = reason_text(body.get("reason"))
+    original = db.execute("SELECT * FROM debits WHERE id=? AND root_id IS NULL AND staff_id=?",
+                          (body.get("debit_id"), actor)).fetchone()
+    if not original:
+        raise RuleError("只能申请更正本人经手的原始收银单", 404)
+    previous = original["amount"] + db.execute(
+        "SELECT COALESCE(SUM(amount),0) FROM debits WHERE root_id=?", (original["id"],)
+    ).fetchone()[0]
+    if db.execute("SELECT 1 FROM requests WHERE debit_id=? AND status='pending'", (original["id"],)).fetchone():
+        raise RuleError("此单已有待处理申请", 409)
+    row = db.execute("INSERT INTO requests(debit_id,requester,reason,proposed,proposed_total,previous_total,created) "
+                     "VALUES(?,?,?,?,?,?,?) RETURNING id",
+                     (original["id"], actor, reason, json.dumps(lines, ensure_ascii=False), total, previous, now())).fetchone()
+    audit(db, actor, "change_requested", row["id"])
+    return {"id": row["id"], "status": "pending"}
+
+
+def review(db, actor, body):
+    note = reason_text(body.get("note"))
+    request = db.execute("SELECT * FROM requests WHERE id=?", (body.get("id"),)).fetchone()
+    if not request or request["status"] != "pending":
+        raise RuleError("申请不存在或已处理", 409)
+    action = body.get("decision")
+    if action not in ("approve", "reject", "record"):
+        raise RuleError("处理方式无效")
+    delta = request["proposed_total"] - request["previous_total"]
+    extra_id = None
+    if action == "approve":
+        if delta < 0:
+            raise RuleError("此更正需调增余额，只可登记核查结果", 409)
+        if delta:
+            orig = db.execute("SELECT card_id FROM debits WHERE id=?", (request["debit_id"],)).fetchone()
+            card = db.execute("SELECT * FROM cards WHERE id=?", (orig["card_id"],)).fetchone()
+            can_spend(db, card)
+            extra_id = record(db, card, actor, f'review-{request["id"]}', "", delta,
+                              json.loads(request["proposed"]), request["debit_id"])
+    status = {"approve": "approved", "reject": "rejected", "record": "recorded"}[action]
+    db.execute("UPDATE requests SET reviewer=?,decided=?,note=?,status=?,extra_debit=? WHERE id=?",
+               (actor, now(), note, status, extra_id, request["id"]))
+    audit(db, actor, "change_" + status, request["id"])
+    return {"status": status, "delta": delta if extra_id else 0}

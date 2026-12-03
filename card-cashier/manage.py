@@ -1,0 +1,87 @@
+"""Server-only provisioning, opening reconciliation and online SQLite backups."""
+
+import argparse
+import json
+import os
+import secrets
+import shutil
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import cashier
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--state", type=Path, default=Path(os.environ.get("CARD_STATE", "/var/lib/hxy-card-cashier")))
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("init")
+    imp = sub.add_parser("import")
+    imp.add_argument("--sha256", required=True)
+    imp.add_argument("--count", required=True, type=int)
+    imp.add_argument("--opening-sum", required=True, type=int)
+    imp.add_argument("--confirmed-primary", required=True, action="store_true")
+    mode = sub.add_parser("mode")
+    mode.add_argument("mode", choices=["pending", "exclusive"])
+    staff = sub.add_parser("account")
+    staff.add_argument("username")
+    staff.add_argument("role", choices=["cashier", "admin"])
+    staff.add_argument("--handoff", type=Path, required=True)
+    revoke = sub.add_parser("disable")
+    revoke.add_argument("username")
+    sub.add_parser("verify")
+    backup = sub.add_parser("backup")
+    backup.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    state = args.state
+    if args.command == "init":
+        cashier.initialize(state)
+    elif args.command == "account":
+        password = secrets.token_urlsafe(20)
+        # Exclusive creation keeps previous credentials intact on retries.
+        with args.handoff.open("x", encoding="utf-8") as out:
+            cashier.add_staff(state, args.username, password, args.role)
+            out.write(f"荷塘悦色 · 尊享卡收银\nhttps://hexiaoyue.com/card/\n账号 {args.username}\n密码 {password}\n")
+    elif args.command == "disable":
+        with cashier.write(state) as db:
+            staff_id = db.execute("UPDATE staff SET active=0 WHERE username=? RETURNING id", (args.username,)).fetchone()
+            if not staff_id:
+                raise ValueError("Unknown account")
+            db.execute("DELETE FROM sessions WHERE staff_id=?", (staff_id[0],))
+            cashier.audit(db, "operator", "account_disabled", args.username)
+    elif args.command == "import":
+        batch = json.load(sys.stdin)
+        if (batch["sha256"] != args.sha256 or len(batch["cards"]) != args.count
+                or sum(r["opening"] for r in batch["cards"]) != args.opening_sum):
+            raise ValueError("The opening batch does not match the approved preview")
+        result = cashier.import_batch(state, batch, args.confirmed_primary)
+        print(json.dumps(result))
+    elif args.command == "mode":
+        cashier.set_mode(state, args.mode)
+    elif args.command == "verify":
+        with cashier.read(state) as db:
+            check = db.execute("PRAGMA quick_check").fetchone()[0]
+            batch = db.execute("SELECT * FROM imports").fetchone()
+            count, opening = db.execute("SELECT COUNT(*),COALESCE(SUM(opening),0) FROM cards").fetchone()
+            spent, debits = db.execute("SELECT COALESCE(SUM(amount),0),COUNT(*) FROM debits").fetchone()
+            if check != "ok" or (batch and (batch["accepted"] != count or batch["opening_sum"] != opening)):
+                raise RuntimeError("Opening ledger reconciliation failed")
+            print(json.dumps(dict(integrity=check, imported=count, opening_sum=opening, debit_count=debits,
+                                  remaining_sum=opening-spent, source=batch["digest"] if batch else None,
+                                  mode=db.execute("SELECT value FROM settings WHERE name='mode'").fetchone()[0])))
+    elif args.command == "backup":
+        dest = args.directory / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        dest.mkdir(parents=True, mode=0o700)
+        with cashier.read(state) as db, sqlite3.connect(dest / "ledger.sqlite3") as target:
+            db.backup(target)
+            if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise RuntimeError("Backup verification failed")
+        shutil.copy2(state / "lookup.key", dest / "lookup.key")
+        print(dest.name)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,27 @@
+[Unit]
+Description=Hetang transferred card cashier
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hxy-card
+Group=hxy-card
+WorkingDirectory=/opt/hxy-card-cashier/current
+Environment=CARD_ORIGIN=https://hexiaoyue.com
+Environment=CARD_STATE=/var/lib/hxy-card-cashier
+Environment=PYTHONPATH=/opt/hxy-card-cashier/current/deps
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/hxy-card-cashier.conf
+ExecStart=/usr/bin/python3 -m waitress --listen=${CARD_LISTEN} --threads=6 --channel-timeout=35 --max-request-body-size=16384 --call webapp:create_app
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/hxy-card-cashier
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,230 @@
+"""Authenticated cashier and review routes at /card/."""
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import time
+from functools import wraps
+from pathlib import Path
+
+from flask import Flask, jsonify, request, send_from_directory
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import cashier
+from catalog import CATALOG, RuleError, calculate
+
+COOKIE = "__Secure-hetang-card"
+LIFETIME = 8 * 3600
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def payload(*fields):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != set(fields):
+        raise RuleError("请求字段有误，请刷新页面")
+    for key in ("id", "debit_id"):
+        if key in fields and (type(data[key]) is not int or not 0 < data[key] < 2**63):
+            raise RuleError("单号无效")
+    return data
+
+
+def create_app(state=None, origin=None):
+    app = Flask(__name__, static_folder=None)
+    state = Path(state or os.environ.get("CARD_STATE", "/var/lib/hxy-card-cashier"))
+    origin = origin or os.environ.get("CARD_ORIGIN", "https://hexiaoyue.com")
+    key = (state / "lookup.key").read_bytes()
+    dummy = generate_password_hash(secrets.token_urlsafe(24))
+    app.config["MAX_CONTENT_LENGTH"] = 16384
+
+    @app.before_request
+    def verify_origin():
+        if request.method == "POST" and request.headers.get("Origin") != origin:
+            raise RuleError("请从本店收银页面操作", 403)
+
+    @app.after_request
+    def protect(response):
+        response.headers.update({
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
+                                       "connect-src 'self'; object-src 'none'; base-uri 'none'; "
+                                       "form-action 'self'; frame-ancestors 'none'",
+        })
+        return response
+
+    @app.errorhandler(RuleError)
+    def rule_error(exc):
+        return jsonify(error=str(exc)), exc.status
+
+    @app.errorhandler(sqlite3.OperationalError)
+    def database_error(exc):
+        app.logger.error("Ledger database error (%s)", getattr(exc, "sqlite_errorname", "unknown"))
+        return jsonify(error="暂时无法确认结果，请用同一笔收银单重试"), 503
+
+    def api(path, *, post=False, roles=(), mutation=False):
+        def register(fn):
+            @wraps(fn)
+            def handler():
+                with (cashier.write(state) if mutation else cashier.read(state)) as db:
+                    token = digest(request.cookies.get(COOKIE, ""))
+                    staff = db.execute(
+                        "SELECT s.id,s.username,s.role,t.csrf FROM sessions t JOIN staff s ON s.id=t.staff_id "
+                        "WHERE t.token=? AND s.active=1 AND t.expires>?", (token, int(time.time())),
+                    ).fetchone()
+                    if not staff:
+                        raise RuleError("请登录收银系统", 401)
+                    if roles and staff["role"] not in roles:
+                        raise RuleError("当前账号没有此权限", 403)
+                    if post and not hmac.compare_digest(staff["csrf"], request.headers.get("X-Card-CSRF", "")):
+                        raise RuleError("登录状态已更新，请刷新页面", 403)
+                    return fn(db, staff)
+            return app.route("/card/api/" + path, methods=["POST" if post else "GET"])(handler)
+        return register
+
+    @app.get("/card/")
+    def index():
+        return send_from_directory(cashier.BASE / "static", "index.html")
+
+    @app.get("/card/assets/<name>")
+    def asset(name):
+        if name not in ("app.js", "style.css"):
+            return "", 404
+        return send_from_directory(cashier.BASE / "static", name)
+
+    @app.get("/card/health")
+    def health():
+        with cashier.read(state) as db:
+            db.execute("SELECT value FROM settings WHERE name='mode'").fetchone()
+        return {"service": "hetang-card-cashier", "status": "ok"}
+
+    @app.post("/card/api/login")
+    def login():
+        data = payload("username", "password")
+        name, password = data["username"], data["password"]
+        if not isinstance(name, str) or not isinstance(password, str) or len(name) > 32 or len(password) > 160:
+            raise RuleError("账号或密码有误", 401)
+        now = int(time.time())
+        # Nginx overwrites X-Real-IP at the perimeter.
+        peer = digest(request.headers.get("X-Real-IP") or request.remote_addr or "local")
+        buckets = [(peer, 40), (digest(peer + ":" + name), 8)]
+        with cashier.write(state) as db:
+            db.execute("DELETE FROM login_limits WHERE until_time<=?", (now,))
+            for bucket, maximum in buckets:
+                limit = db.execute("SELECT failures FROM login_limits WHERE bucket=?", (bucket,)).fetchone()
+                if limit and limit[0] >= maximum:
+                    raise RuleError("尝试次数过多，请在 10 分钟后再登录", 429)
+                db.execute("INSERT INTO login_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET "
+                           "failures=failures+1", (bucket, now + 600))
+            account = db.execute("SELECT * FROM staff WHERE username=? AND active=1", (name,)).fetchone()
+        if not check_password_hash(account["password"] if account else dummy, password) or not account:
+            raise RuleError("账号或密码有误", 401)
+        raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
+        with cashier.write(state) as db:
+            if not db.execute("SELECT 1 FROM staff WHERE id=? AND active=1 AND password=?",
+                              (account["id"], account["password"])).fetchone():
+                raise RuleError("账号状态已更新，请重新登录", 401)
+            db.execute("DELETE FROM login_limits WHERE bucket=?", (buckets[1][0],))
+            db.execute("DELETE FROM sessions WHERE expires<=? OR token=?", (now, digest(request.cookies.get(COOKIE, ""))))
+            db.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(raw), account["id"], csrf, now + LIFETIME))
+        response = jsonify(role=account["role"], username=account["username"], csrf=csrf)
+        response.set_cookie(COOKIE, raw, max_age=LIFETIME, secure=True, httponly=True, samesite="Strict", path="/card/")
+        return response
+
+    @api("session")
+    def session(db, staff):
+        return dict(role=staff["role"], username=staff["username"], csrf=staff["csrf"])
+
+    @api("logout", post=True, mutation=True)
+    def logout(db, staff):
+        db.execute("DELETE FROM sessions WHERE token=?", (digest(request.cookies[COOKIE]),))
+        response = jsonify(ok=True)
+        response.delete_cookie(COOKIE, path="/card/", secure=True, httponly=True, samesite="Strict")
+        return response
+
+    @api("catalog")
+    def catalog(db, staff):
+        return {"items": list(CATALOG.values())}
+
+    @api("password", post=True, mutation=True)
+    def change_password(db, staff):
+        body = payload("current", "new")
+        old, new = body["current"], body["new"]
+        if not isinstance(old, str) or not isinstance(new, str) or not 12 <= len(new) <= 128 or old == new:
+            raise RuleError("请设置 12 至 128 位的新密码")
+        stored = db.execute("SELECT password FROM staff WHERE id=?", (staff["id"],)).fetchone()[0]
+        if not check_password_hash(stored, old):
+            raise RuleError("当前密码有误", 403)
+        db.execute("UPDATE staff SET password=? WHERE id=?", (generate_password_hash(new), staff["id"]))
+        db.execute("DELETE FROM sessions WHERE staff_id=?", (staff["id"],))
+        cashier.audit(db, staff["id"], "password_changed", staff["id"])
+        response = jsonify(ok=True)
+        response.delete_cookie(COOKIE, path="/card/", secure=True, httponly=True, samesite="Strict")
+        return response
+
+    @api("lookup", post=True)
+    def lookup(db, staff):
+        body = payload("card")
+        return cashier.card_view(db, cashier.find_card(db, cashier.card_hash(key, body["card"])))
+
+    @api("quote", post=True, roles=("cashier",))
+    def quote(db, staff):
+        body = payload("card", "items")
+        card = cashier.find_card(db, cashier.card_hash(key, body["card"]))
+        cashier.can_spend(db, card)
+        rows, total = calculate(body["items"])
+        before = cashier.balance(db, card["id"])
+        return dict(items=rows, total=total, before=before, after=before-total, sufficient=before >= total)
+
+    @api("debits", post=True, roles=("cashier",), mutation=True)
+    def debit(db, staff):
+        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified"))
+
+    @api("history")
+    def history(db, staff):
+        before = request.args.get("before", 2**63 - 1, type=int)
+        if not 0 < before < 2**63:
+            raise RuleError("分页位置无效")
+        condition = "" if staff["role"] == "admin" else " AND staff_id=?"
+        args = (before,) if staff["role"] == "admin" else (before, staff["id"])
+        entries = db.execute("SELECT id FROM debits WHERE id<?" + condition + " ORDER BY id DESC LIMIT 31", args).fetchall()
+        return {"items": [cashier.receipt(db, x[0]) for x in entries[:30]], "more": len(entries) > 30}
+
+    @api("my-receipt/<uuid:order_key>")
+    def my_receipt(db, staff, order_key):
+        row = db.execute("SELECT id FROM debits WHERE request_key=? AND staff_id=?",
+                         (str(order_key), staff["id"])).fetchone()
+        return {"receipt": cashier.receipt(db, row[0]) if row else None}
+
+    @api("requests", post=True, roles=("cashier",), mutation=True)
+    def request_change(db, staff):
+        return cashier.request_change(db, staff["id"], payload("debit_id", "reason", "items"))
+
+    @api("requests")
+    def requests_list(db, staff):
+        before = request.args.get("before", 2**63 - 1, type=int)
+        if not 0 < before < 2**63:
+            raise RuleError("分页位置无效")
+        pending = request.args.get("pending") == "1"
+        sql = ("SELECT r.*,s.username,c.tail,d.lines AS original FROM requests r JOIN staff s ON s.id=r.requester "
+               "JOIN debits d ON d.id=r.debit_id JOIN cards c ON c.id=d.card_id WHERE r.id<?")
+        args = [before]
+        if pending:
+            sql += " AND r.status='pending'"
+        if staff["role"] != "admin":
+            sql += " AND r.requester=?"
+            args.append(staff["id"])
+        rows = db.execute(sql + " ORDER BY r.id DESC LIMIT 31", args).fetchall()
+        return {"items": [{**dict(r), "proposed": json.loads(r["proposed"]), "original": json.loads(r["original"])}
+                          for r in rows[:30]], "more": len(rows) > 30}
+
+    @api("review", post=True, roles=("admin",), mutation=True)
+    def review(db, staff):
+        return cashier.review(db, staff["id"], payload("id", "decision", "note"))
+
+    return app
