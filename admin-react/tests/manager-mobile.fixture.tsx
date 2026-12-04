@@ -135,6 +135,11 @@ client.defaults.adapter = async config => {
     throw new AxiosError(message, 'SYNTHETIC_' + status, config, undefined, { status, statusText: 'Synthetic', headers: {}, config, data: { detail: { message } } });
   };
   const ok = (data: unknown) => ({ data: JSON.parse(JSON.stringify(data)), status: 200, statusText: 'OK', headers: {}, config });
+  if (method === 'get' && path === '/staff-workbench/capabilities') {
+    const staff = getStaff();
+    if (scenario === 'expired' || !staff) return fail(401, '合成会话已失效');
+    return ok({ staff_id: staff.id, store_id: staff.store_id, training: false, feedback: false, followups: false });
+  }
   if (path.startsWith('/technician/')) {
     ++stats.technicianCalls;
     if (getStaff()?.role !== 'technician') { ++stats.unexpected; return fail(403, '合成守卫：禁止店长调用技师接口'); }
