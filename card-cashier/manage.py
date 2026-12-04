@@ -99,11 +99,13 @@ def main():
             check = db.execute("PRAGMA quick_check").fetchone()[0]
             batch = db.execute("SELECT * FROM imports").fetchone()
             count, opening = db.execute("SELECT COUNT(*),COALESCE(SUM(opening),0) FROM cards").fetchone()
-            spent, debits = db.execute("SELECT COALESCE(SUM(amount),0),COUNT(*) FROM debits").fetchone()
+            debits = db.execute("SELECT COUNT(*) FROM debits").fetchone()[0]
             if check != "ok" or (batch and (batch["accepted"] != count or batch["opening_sum"] != opening)):
                 raise RuntimeError("Opening ledger reconciliation failed")
             print(json.dumps(dict(integrity=check, imported=count, opening_sum=opening, debit_count=debits,
-                                  remaining_sum=opening-spent, source=batch["digest"] if batch else None,
+                                  remaining_sum=db.execute("SELECT COALESCE(SUM(available),0) FROM principal_balances").fetchone()[0],
+                                  gift_remaining_sum=db.execute("SELECT COALESCE(SUM(available),0) FROM gift_balances").fetchone()[0],
+                                  source=batch["digest"] if batch else None,
                                   mode=db.execute("SELECT value FROM settings WHERE name='mode'").fetchone()[0])))
     elif args.command == "backup":
         dest = args.directory / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")

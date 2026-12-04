@@ -231,6 +231,7 @@ function resetSale(focus = false) {
   ui.number = "";
   ui.resendAt = 0;
   ui.cart.clear();
+  clearGiftChecks();
   $("sms-help").open = false;
   inlineStatus("delivery-result");
   $("assigned-receipts").replaceChildren();
@@ -281,7 +282,8 @@ function showMember(full = false) {
   );
   heading.append(el("strong", c.name || c.holder), identifiers);
   const amount = el("div", undefined, "member-balance");
-  amount.append(el("span", "本店可扣余额"), el("strong", money(c.balance)));
+  amount.append(el("span", "本店可扣本金"), el("strong", money(c.balance)));
+  if (c.gift_balance > 0) amount.append(el("small", "赠卡余额 " + money(c.gift_balance)));
   box.replaceChildren(heading, amount);
   if (c.expiry) box.append(el("small", "有效至 " + c.expiry));
 }
@@ -304,7 +306,7 @@ function showProfile(focus = true) {
   $("member-profile").hidden = false;
   configureClaimPanel();
   $("start-sale").hidden = !c.can_select_items;
-  $("start-sale").textContent = ui.cart.size ? "继续本单收银" : "选项目收银";
+  $("start-sale").textContent = ui.cart.size ? "继续本单收银" : c.gift_checkout ? "用本卡赠送金收银" : "选项目收银";
   const unresolved = Boolean(pending());
   if (unresolved) $("start-sale").textContent = "继续原单验证";
   $("profile-recover").hidden = !unresolved;
@@ -324,7 +326,9 @@ function showProfile(focus = true) {
     profileGroup("本店账本", [
       ["主卡类型", "尊享主卡"],
       ["主卡余额", money(c.opening)],
-      ["本店已扣", money(c.spent)],
+      ["赠卡余额（赠送金）", c.gift_balance == null ? "原档待核实" : money(c.gift_balance)],
+      [c.gift_spent ? "主卡已扣" : "本店已扣", money(c.spent)],
+      ...(c.gift_spent ? [["赠送金已扣", money(c.gift_spent)]] : []),
       ["扣款笔数", String(c.debit_count)],
       ["消费确认", c.sms_ready ? "短信发送至尾号 " + c.phone_tail : c.pin_ready ? "顾客本人输入消费密码" : "待首次认领"],
     ]),
@@ -333,7 +337,7 @@ function showProfile(focus = true) {
     groups.append(
       el(
         "p",
-        "以下为原店转出时的资料。赠送金不计入本店可扣余额。",
+        "以下为原店转出时的资料。当前本金和赠送金余额见上方本店账本。",
         "profile-note",
       ),
     );
@@ -366,7 +370,7 @@ async function refreshProfile(keepCheckout = false) {
     if (ui.member !== member) return;
     ui.member = current;
     if (
-      (current.balance !== member.balance || current.sms_ready !== member.sms_ready || current.credential_revision !== member.credential_revision || current.phone_tail !== member.phone_tail) &&
+      (current.balance !== member.balance || current.gift_balance !== member.gift_balance || current.sms_ready !== member.sms_ready || current.credential_revision !== member.credential_revision || current.phone_tail !== member.phone_tail) &&
       !pending()
     )
       resetProof();
@@ -403,6 +407,7 @@ function drawMemberReceipts(history) {
       el("small", "单号 " + r.id + " · " + r.at.replace("T", " ").slice(0, 16) + " · " + r.staff),
       el("span", original),
     );
+    if (r.gift) row.append(el("small", fundingText(r)));
     if (effective !== original) row.append(el("span", "更正后项目：" + effective));
     row.append(el("small", "扣后余额 " + money(r.after)), receiptPrintLink(r.id));
     box.append(row);
@@ -507,6 +512,7 @@ function setCartLine(key, data) {
   if (data.qty) ui.cart.set(key, data);
   else ui.cart.delete(key);
   const hadCode = Boolean(ui.challenge);
+  if (ui.member?.gift_checkout) clearGiftChecks();
   resetProof();
   updateMenu();
   drawBasket();
@@ -614,6 +620,32 @@ function editableLine(s, l, adjust, correction = false) {
   }
   return row;
 }
+function clearGiftChecks() {
+  $("gift-informed").checked = false;
+  $("gift-other").checked = false;
+}
+function giftFunding(total) {
+  if (!ui.member?.gift_checkout) return {};
+  const other = Math.max(0, total - ui.member.gift_balance);
+  return { funding: "gift", manager_informed: $("gift-informed").checked,
+    external_paid: other && !$("gift-other").checked ? null : other };
+}
+function giftReady() {
+  return !ui.member?.gift_checkout || ($("gift-informed").checked &&
+    (ui.member.gift_balance >= totalOf(cartLines()) || $("gift-other").checked));
+}
+function renderGift(total) {
+  $("gift-checkout").hidden = !ui.member.gift_checkout;
+  if (!ui.member.gift_checkout) return;
+  const balance = ui.member.gift_balance, other = Math.max(0, total - balance);
+  $("gift-split").textContent = "可用赠送金 " + money(balance) + " · 本单抵扣 " + money(total - other);
+  $("gift-other-row").hidden = !other;
+  $("gift-other-label").textContent = "已另收差额 " + money(other);
+}
+function fundingText(r) {
+  return r.gift ? "本卡赠送金 · " + r.gift.note +
+    (r.gift.external_paid ? " · 其他实付 " + money(r.gift.external_paid) : "") : "";
+}
 function drawBasket() {
   if (!ui.member) return;
   const focus = document.activeElement?.dataset.control;
@@ -632,10 +664,15 @@ function drawBasket() {
   if (!lines.length) box.append(el("p", "点选项目即可加入本单。", "muted"));
   $("totals").hidden = !lines.length;
   $("sum").textContent = money(total);
-  const remaining = ui.member.balance - total;
+  renderGift(total);
+  const gift = ui.member.gift_checkout;
+  const available = gift ? ui.member.gift_balance : ui.member.balance;
+  const charge = gift ? Math.min(total, available) : total;
+  const remaining = available - charge;
+  $("after-label").textContent = gift ? "赠送金预计扣后余额" : "预计扣后余额";
   $("after").textContent = remaining >= 0 ? money(remaining) : "—";
   $("shortfall").textContent = remaining < 0 ? "余额不足，还差 " + money(-remaining) : "";
-  $("shortfall").hidden = remaining >= 0;
+  $("shortfall").hidden = remaining >= 0 || ui.member.gift_checkout;
   $("phone-required").hidden = ui.member.sms_ready || ui.member.pin_ready;
   $("payment").hidden = remaining < 0 || (!ui.member.sms_ready && !ui.member.pin_ready);
   const pin = ui.member.pin_ready;
@@ -648,7 +685,7 @@ function drawBasket() {
   const qty = lines.reduce((n, l) => n + l.qty, 0);
   $("mobile-cart").hidden = !qty;
   $("mobile-total").textContent = qty + " 份　" + money(total);
-  $("charge").textContent = "确认扣款 " + money(total);
+  $("charge").textContent = (gift ? "确认赠送金抵扣 " : "确认扣款 ") + money(charge);
   if (focus) {
     const next = Array.from(box.querySelectorAll("[data-control]")).find(
       (b) => b.dataset.control === focus,
@@ -660,6 +697,9 @@ function drawBasket() {
 function updatePayment() {
   if (ui.challenge && ui.expiresAt && Date.now() >= ui.expiresAt && !ui.busy && !ui.sending)
     expireProof("验证码已过期，请重新发送。");
+  if (ui.member?.gift_checkout) {
+    for (const id of ["gift-informed", "gift-other"]) $(id).disabled = locked() || Boolean(pending());
+  }
   const wait = Math.max(0, Math.ceil((ui.resendAt - Date.now()) / 1000));
   const send = $("send-code");
   if (!wait && !ui.challenge) clearInterval(ui.tick);
@@ -674,13 +714,13 @@ function updatePayment() {
   if (pin) send.textContent = "核对本单并输入消费密码";
   send.hidden = Boolean(pin && ui.quote);
   send.disabled = (!ui.member?.sms_ready && !pin) || ui.sending || ui.busy || (!pin && wait > 0) ||
-    !ui.cart.size || missingCustomDescription(pending());
+    !ui.cart.size || !giftReady() || missingCustomDescription(pending());
   send.className = ui.challenge ? "quiet resend" : "primary wide";
   $("charge").disabled =
     (!ui.member?.sms_ready && !pin) ||
     ui.busy ||
     ui.sending ||
-    !(pin ? ui.quote : ui.challenge) ||
+    !giftReady() || !(pin ? ui.quote : ui.challenge) ||
     !/^[0-9]{6}$/.test($("sms-code").value);
   $("switch-card").disabled = ui.busy || ui.sending;
   $("view-profile").disabled = ui.busy || ui.sending;
@@ -771,6 +811,9 @@ async function showSelectedMember(selection, c) {
     $("sms-help").open = false;
     inlineStatus("delivery-result");
   }
+  clearGiftChecks();
+  $("gift-informed").checked = Boolean(order?.funding?.manager_informed);
+  $("gift-other").checked = Boolean(order?.funding?.external_paid);
   ui.member = c;
   ui.number = selection;
   $("receipt").replaceChildren();
@@ -793,7 +836,7 @@ function receiptView(r) {
   const box = el("div", undefined, "receipt-banner");
   box.append(
     el("strong", "已扣款 " + money(r.amount)),
-    el("span", "卡尾号 " + r.tail + "　·　余额 " + money(r.after)),
+    el("span", (fundingText(r) || "卡尾号 " + r.tail) + "　·　扣后余额 " + money(r.after)),
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ") + "　" + r.verification),
     details("本单项目与金额", r.items),
     receiptPrintLink(r.id),
@@ -839,12 +882,14 @@ async function recoverReceipt() {
       ui.member?.ref !== card.ref
     )
       return;
-    if (card.balance !== order.quote.before) {
+    const available = order.funding?.funding === "gift" ? card.gift_balance : card.balance;
+    if (available !== order.quote.before) {
       // The balance only decreases. Once it has changed the old order can no longer be charged.
       const latest = await api("my-receipt/" + order.key);
       if (finishPending(owner, order, latest)) return;
       sessionStorage.removeItem(owner);
       ui.member = card;
+      clearGiftChecks();
       resetProof();
       showMember();
       if (!$("member-profile").hidden || !card.can_select_items) showProfile();
@@ -884,7 +929,8 @@ async function sendSaleCode() {
   saleStatus();
   updatePayment();
   try {
-    const q = await api("quote", { card: selection, items: lines });
+    const gift = ui.member.gift_checkout;
+    const q = await api("quote", { card: selection, items: lines, ...(gift ? { funding: "gift" } : {}) });
     if (rev !== ui.revision || !ui.user) return;
     const order = pending();
     if (order && (order.quote.before !== q.before || order.ref !== ui.member.ref)) {
@@ -892,10 +938,11 @@ async function sendSaleCode() {
       if (ui.member && pending()) saleStatus("余额已变动，请先在扣款记录核对原单。");
       return;
     }
-    if (q.total !== totalOf(lines) || q.before !== ui.member.balance) {
+    if (q.total !== totalOf(lines) || q.before !== (gift ? ui.member.gift_balance : ui.member.balance)) {
       const current = await api("member", { card: selection });
       if (rev !== ui.revision || !ui.user) return;
       ui.member = current;
+      clearGiftChecks();
       expireProof("");
       showMember();
       if (!current.can_select_items) showProfile();
@@ -919,6 +966,7 @@ async function sendSaleCode() {
       card: selection,
       items: lines,
       before: q.before,
+      ...giftFunding(q.total),
       key: ui.order,
     });
     if (rev !== ui.revision || !ui.user) return;
@@ -959,11 +1007,13 @@ async function debit() {
     selection: ui.number,
     items: lines,
     quote: ui.quote,
+    funding: giftFunding(ui.quote.total),
   };
   if (
     p.key !== ui.order ||
     p.quote.before !== ui.quote.before ||
     p.ref !== current.ref ||
+    JSON.stringify(p.funding || {}) !== JSON.stringify(giftFunding(ui.quote.total)) ||
     JSON.stringify(p.items) !== JSON.stringify(lines)
   ) {
     await recoverReceipt();
@@ -978,6 +1028,7 @@ async function debit() {
       card: ui.number,
       items: lines,
       before: p.quote.before,
+      ...p.funding,
       key: p.key,
       verified: true,
       ...(current.pin_ready ? { pin: $("sms-code").value } : { challenge: ui.challenge, code: $("sms-code").value }),
@@ -1149,6 +1200,7 @@ async function recentRecords() {
         ),
         button("查看记录", () => openTab("history", r.id), "quiet"),
       );
+      if (r.gift) row.append(el("small", fundingText(r)));
       box.append(row);
     }
     if (!data.items.length) box.append(el("p", "暂无扣款记录", "muted"));
@@ -1255,6 +1307,7 @@ async function historyPage(append) {
       lines,
       receiptPrintLink(x.id),
     );
+    if (x.gift) row.append(el("p", fundingText(x)));
     if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items)) {
       const effective = details("更正后项目", x.effective_items);
       effective.open = true;
@@ -1445,7 +1498,7 @@ async function requestsPage(append, target = null) {
           x.tail,
       ),
       el("div", "申请原因　" + x.reason),
-      el("div", "已扣 " + money(x.previous_total) + "　申请更正为 " + money(x.proposed_total)),
+      el("div", (x.gift_note ? "原单已付 " : "已扣 ") + money(x.previous_total) + "　申请更正为 " + money(x.proposed_total)),
       el(
         "strong",
         delta > 0
@@ -1505,6 +1558,13 @@ async function requestsPage(append, target = null) {
       feedback.setAttribute("role", "status");
       let challenge = "";
       const code = el("input");
+      const informed = el("input");
+      if (delta > 0 && x.gift_note) {
+        informed.type = "checkbox";
+        const label = el("label", undefined, "manual-check");
+        label.append(informed, "本卡赠送金 · 店长知悉本次补扣");
+        row.append(label);
+      }
       if (delta > 0 && !x.sms_ready && !x.pin_ready)
         row.append(
           el(
@@ -1528,7 +1588,7 @@ async function requestsPage(append, target = null) {
           ui.submitting = true;
           send.disabled = true;
           try {
-            const result = await api("review-code", { id: x.id });
+            const result = await api("review-code", { id: x.id, ...(x.gift_note ? { manager_informed: informed.checked } : {}) });
             challenge = result.challenge;
             code.dataset.expires = String(Date.now() + result.ttl * 1000);
             code.value = "";
@@ -1588,6 +1648,7 @@ async function requestsPage(append, target = null) {
           return;
         }
         const payload = { id: x.id, decision, note: note.value.trim() };
+        if (x.gift_note && decision === "approve" && delta > 0) payload.manager_informed = informed.checked;
         if (decision === "approve" && delta > 0)
           Object.assign(payload, x.pin_ready ? { pin: code.value } : { challenge, code: code.value });
         if (x.pin_ready) code.value = "";
@@ -1832,6 +1893,12 @@ for (const tab of document.querySelectorAll("button[data-group]")) {
 }
 on("mobile-cart", "click", () => menuView("checkout"));
 on("back-menu", "click", () => menuView("menu"));
+for (const id of ["gift-informed", "gift-other"])
+  on(id, "change", () => {
+    if (!canEditCart()) return;
+    resetProof();
+    updatePayment();
+  });
 on("send-code", "click", sendSaleCode);
 $("sms-code").addEventListener("input", updatePayment);
 on("confirmation", "submit", debit);

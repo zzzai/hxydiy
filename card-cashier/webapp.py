@@ -14,6 +14,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import cashier
+import gifts
 import ledger_reports
 import manual_sales
 import member_claims
@@ -236,18 +237,27 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
 
     @api("quote", post=True, roles=("cashier",))
     def quote(db, staff):
-        body = payload("card", "items")
+        body = payload("card", "items", optional=("funding",))
         card = cashier.find_card(db, phonebook.selector(key, body["card"], cashier.card_hash))
         cashier.can_spend(db, card)
         rows, total = calculate(body["items"])
+        if "funding" in body:
+            if body["funding"] != "gift":
+                raise RuleError("扣款来源无效")
+            cashier.check_dispute(db, card)
+            gift = gifts.source(db, card)
+            gifts.check(db, card, gift)
+            charge, other = gifts.allocation(total, gift["available"])
+            return dict(items=rows, total=total, before=gift["available"], after=gift["available"]-charge,
+                        sufficient=True, funding="gift", charge=charge, external_paid=other)
         before = cashier.balance(db, card["id"])
         return dict(items=rows, total=total, before=before, after=before-total, sufficient=before >= total)
 
     def send_challenge(staff, reserve, body):
         with cashier.write(state) as tx:
-            challenge, phone, code = reserve(tx, key, staff["id"], body)
+            challenge, phone, code, *funding = reserve(tx, key, staff["id"], body)
             reserved = tx.execute("SELECT amount,card_id FROM sms_challenges WHERE id=?", (challenge,)).fetchone()
-            before = cashier.balance(tx, reserved["card_id"])
+            before = funding[0] if funding else cashier.balance(tx, reserved["card_id"])
         try:
             business_id = (sms_sender or sms.send_code)(phone, code)
         except Exception:
@@ -271,15 +281,15 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
 
     @api("debit-code", post=True, roles=("cashier",))
     def debit_code(db, staff):
-        return send_challenge(staff, cashier.sale_code, payload("card", "items", "before", "key"))
+        return send_challenge(staff, cashier.sale_code, payload("card", "items", "before", "key", optional=("funding","manager_informed","external_paid")))
 
     @api("review-code", post=True, roles=("admin",))
     def review_code(db, staff):
-        return send_challenge(staff, cashier.review_code, payload("id"))
+        return send_challenge(staff, cashier.review_code, payload("id", optional=("manager_informed",)))
 
     @api("debits", post=True, roles=("cashier",), mutation=True)
     def debit(db, staff):
-        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code","pin")))
+        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code","pin","funding","manager_informed","external_paid")))
 
     def claim_data(*extra):
         return payload("card", "key", "basis", "evidence", "present", "method",
@@ -415,14 +425,15 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
         pending = request.args.get("pending") == "1"
-        sql = ("SELECT r.*,s.username,c.tail,d.lines AS original,v.username AS reviewer_name,x.withdrawn_at,"
+        sql = ("SELECT r.*,s.username,c.tail,d.lines AS original,v.username AS reviewer_name,x.withdrawn_at,gt.note AS gift_note,"
                "EXISTS(SELECT 1 FROM payment_phones p WHERE p.card_id=c.id) AS sms_ready,"
                "EXISTS(SELECT 1 FROM member_claims m WHERE m.card_id=c.id AND m.method='pin' AND m.status='active') AS pin_ready,"
                "COALESCE((SELECT p.proposed FROM requests p WHERE p.debit_id=r.debit_id AND p.id<r.id "
                "AND p.status='approved' ORDER BY p.id DESC LIMIT 1),d.lines) AS previous_items "
                "FROM requests r JOIN staff s ON s.id=r.requester LEFT JOIN staff v ON v.id=r.reviewer "
                "LEFT JOIN change_submissions x ON x.request_id=r.id "
-               "JOIN debits d ON d.id=r.debit_id JOIN cards c ON c.id=d.card_id WHERE r.id<?")
+               "JOIN debits d ON d.id=r.debit_id JOIN cards c ON c.id=d.card_id "
+               "LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key WHERE r.id<?")
         args = [before]
         request_id = selected_request()
         if request_id is not None:
@@ -445,6 +456,6 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
 
     @api("review", post=True, roles=("admin",), mutation=True)
     def review(db, staff):
-        return cashier.review(db, key, staff["id"], payload("id", "decision", "note", optional=("challenge","code","pin")))
+        return cashier.review(db, key, staff["id"], payload("id", "decision", "note", optional=("challenge","code","pin","manager_informed")))
 
     return app

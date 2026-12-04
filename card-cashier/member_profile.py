@@ -6,6 +6,7 @@ import json
 from cryptography.fernet import Fernet
 
 import cashier
+import gifts
 import phonebook
 from catalog import RuleError
 
@@ -56,6 +57,7 @@ def attach(db, key, batch):
             data = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode()
             db.execute("INSERT INTO card_profiles VALUES(?,?)", (card["id"], cipher.encrypt(data)))
             added += 1
+        gifts.capture_opening(db, card["id"], fields)
     if added:
         cashier.audit(db, "operator", "original_profile_import", f"{opening['digest']}:{added}")
     return {"added": added, "total": len(seen)}
@@ -69,8 +71,10 @@ def detail(db, key, card, *, role):
     if review and review["encrypted"]:
         registered = phonebook.cipher(key).decrypt(review["encrypted"]).decode("ascii")
     view = cashier.card_view(db, card)
-    count = db.execute("SELECT COUNT(*) FROM debits WHERE card_id=?", (card["id"],)).fetchone()[0]
-    view.update(opening=card["opening"], spent=card["opening"] - view["balance"], debit_count=count,
+    count, gift_spent = db.execute("SELECT COUNT(*),COALESCE(SUM(CASE WHEN t.order_key IS NOT NULL THEN d.amount END),0) "
+                                  "FROM debits d LEFT JOIN gift_tenders t ON t.order_key=d.request_key WHERE d.card_id=?",
+                                  (card["id"],)).fetchone()
+    view.update(opening=card["opening"], spent=card["opening"] - view["balance"], debit_count=count, gift_spent=gift_spent,
                 name=fields["会员姓名"] if fields else "",
                 registered_phone=registered, phone_review=review["status"] if review else None,
                 groups=[{"title": title, "fields": [[label, fields[label]] for label in labels]}
@@ -81,7 +85,12 @@ def detail(db, key, card, *, role):
     except RuleError as exc:
         reason = str(exc)
     else:
-        reason = "本店可扣余额为零。" if view["balance"] == 0 else ""
+        reason = ""
+    promo = gifts.source(db, card) if profile else None
+    view["gift_balance"] = promo["available"] if promo else None
+    view["gift_checkout"] = role == "cashier" and not reason and view["balance"] == 0 and bool(promo and promo["available"] > 0)
+    if not reason and view["balance"] == 0 and not (promo and promo["available"] > 0):
+        reason = "本店可扣余额为零。"
     view["can_select_items"] = role == "cashier" and not reason
     if not reason and not (view["sms_ready"] or view["pin_ready"]):
         reason = "首次消费前请认领本卡，可验证本人手机号或设置消费密码。"

@@ -11,10 +11,11 @@
   {% if r.parent and r.original_staff %}<dt>原经手人</dt><dd>{{ r.original_staff }}</dd>
   <dt>更正申请人</dt><dd>{{ r.change_requester }}</dd><dt>审批人</dt><dd>{{ r.approver }}</dd>
   {% else %}<dt>经手人</dt><dd>{{ r.staff }}</dd>{% endif %}
+  {% if r.gift %}<dt>扣款来源</dt><dd>本卡赠送金</dd><dt>收银备注</dt><dd>{{ r.gift.note }}</dd>{% endif %}
   <dt>核验方式</dt><dd>{{ r.verification }}</dd>
   {% if r.manual_id %}<dt>批准人</dt><dd>{{ r.approver }} · 申请 {{ r.manual_id }}</dd>{% endif %}
 </dl>
 <h2>{{ "更正后的完整项目" if r.parent else "本单原始项目" }}</h2>
 {% for line in r["items"] %}<div class="item"><span>{{ line_label(line) }}</span><b>¥{{ yuan(line.subtotal) }}</b></div>{% endfor %}
-<dl class="totals"><dt>扣前余额</dt><dd>¥{{ yuan(r.before) }}</dd><dt><strong>{{ "实际补扣" if r.parent else "实际扣款" }}</strong></dt><dd><strong>¥{{ yuan(r.amount) }}</strong></dd><dt>扣后余额</dt><dd>¥{{ yuan(r.after) }}</dd></dl>
+<dl class="totals">{% if r.gift and not r.parent %}<dt>项目合计</dt><dd>¥{{ yuan(r.amount+r.gift.external_paid) }}</dd><dt>其他实付</dt><dd>¥{{ yuan(r.gift.external_paid) }}</dd>{% endif %}<dt>{{ "赠送金扣前余额" if r.gift else "扣前余额" }}</dt><dd>¥{{ yuan(r.before) }}</dd><dt><strong>{{ "实际补扣" if r.parent else "实际扣款" }}</strong></dt><dd><strong>¥{{ yuan(r.amount) }}</strong></dd><dt>{{ "赠送金扣后余额" if r.gift else "扣后余额" }}</dt><dd>¥{{ yuan(r.after) }}</dd></dl>
 {% endblock %}

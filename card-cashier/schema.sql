@@ -28,6 +28,30 @@ CREATE TABLE IF NOT EXISTS debits (
     lines TEXT NOT NULL, created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS debit_card ON debits(card_id,id);
+CREATE TABLE IF NOT EXISTS gift_openings (
+    card_id INTEGER PRIMARY KEY REFERENCES card_profiles(card_id),
+    opening INTEGER NOT NULL CHECK(typeof(opening)='integer' AND opening>=0)
+);
+CREATE TABLE IF NOT EXISTS gift_tenders (
+    order_key TEXT PRIMARY KEY REFERENCES debits(request_key) DEFERRABLE INITIALLY DEFERRED,
+    card_id INTEGER NOT NULL REFERENCES gift_openings(card_id),
+    external_paid INTEGER NOT NULL CHECK(typeof(external_paid)='integer' AND external_paid>=0),
+    note TEXT NOT NULL CHECK(note='店长知悉')
+);
+CREATE INDEX IF NOT EXISTS gift_usage ON gift_tenders(card_id);
+CREATE VIEW IF NOT EXISTS gift_balances AS
+    SELECT g.card_id,g.opening,g.opening-COALESCE((SELECT SUM(d.amount) FROM gift_tenders t
+        JOIN debits d ON d.request_key=t.order_key WHERE t.card_id=g.card_id),0) AS available FROM gift_openings g;
+CREATE VIEW IF NOT EXISTS principal_balances AS
+    SELECT c.id,c.opening-COALESCE((SELECT SUM(d.amount) FROM debits d WHERE d.card_id=c.id
+        AND NOT EXISTS(SELECT 1 FROM gift_tenders t WHERE t.order_key=d.request_key)),0) AS available FROM cards c;
+CREATE TRIGGER IF NOT EXISTS gift_opening_no_update BEFORE UPDATE ON gift_openings BEGIN SELECT RAISE(ABORT,'immutable promotional opening'); END;
+CREATE TRIGGER IF NOT EXISTS gift_opening_no_delete BEFORE DELETE ON gift_openings BEGIN SELECT RAISE(ABORT,'immutable promotional opening'); END;
+CREATE TRIGGER IF NOT EXISTS gift_tender_check BEFORE INSERT ON gift_tenders
+WHEN EXISTS(SELECT 1 FROM debits WHERE request_key=NEW.order_key)
+BEGIN SELECT RAISE(ABORT,'cannot change a posted funding source'); END;
+CREATE TRIGGER IF NOT EXISTS gift_tender_no_update BEFORE UPDATE ON gift_tenders BEGIN SELECT RAISE(ABORT,'immutable gift tender'); END;
+CREATE TRIGGER IF NOT EXISTS gift_tender_no_delete BEFORE DELETE ON gift_tenders BEGIN SELECT RAISE(ABORT,'immutable gift tender'); END;
 CREATE TABLE IF NOT EXISTS closed_orders (
     staff_id INTEGER NOT NULL REFERENCES staff(id), request_key TEXT NOT NULL, closed_at TEXT NOT NULL,
     PRIMARY KEY(staff_id,request_key)
@@ -207,10 +231,19 @@ CREATE TRIGGER IF NOT EXISTS debit_recovery_hold BEFORE INSERT ON debits
 WHEN EXISTS(SELECT 1 FROM member_claims WHERE card_id=NEW.card_id AND basis='phone_issue' AND status='pending')
   OR EXISTS(SELECT 1 FROM credential_recoveries WHERE card_id=NEW.card_id AND completed_claim IS NULL)
 BEGIN SELECT RAISE(ABORT,'card credential recovery in progress'); END;
-CREATE TRIGGER IF NOT EXISTS debit_consistency BEFORE INSERT ON debits BEGIN
+DROP TRIGGER IF EXISTS debit_consistency;
+CREATE TRIGGER debit_consistency BEFORE INSERT ON debits BEGIN
     SELECT CASE WHEN (SELECT value FROM settings WHERE name='mode')!='exclusive'
-        OR NEW.before_amount != (SELECT opening-COALESCE((SELECT SUM(amount) FROM debits WHERE card_id=c.id),0)
-                                 FROM cards c WHERE id=NEW.card_id)
+        OR EXISTS(SELECT 1 FROM gift_tenders t WHERE t.order_key=NEW.request_key AND
+            (t.card_id!=NEW.card_id OR (SELECT available FROM principal_balances WHERE id=NEW.card_id)!=0))
+        OR (NEW.root_id IS NOT NULL AND (
+            (SELECT card_id FROM debits WHERE id=NEW.root_id)!=NEW.card_id OR
+            EXISTS(SELECT 1 FROM gift_tenders t JOIN debits d ON d.request_key=t.order_key WHERE d.id=NEW.root_id)
+            != EXISTS(SELECT 1 FROM gift_tenders WHERE order_key=NEW.request_key)))
+        OR EXISTS(SELECT 1 FROM gift_tenders t WHERE t.order_key=NEW.request_key AND t.external_paid>0
+                   AND (NEW.root_id IS NOT NULL OR NEW.after_amount!=0))
+        OR NEW.before_amount != COALESCE((SELECT b.available FROM gift_balances b JOIN gift_tenders t
+            ON t.card_id=b.card_id WHERE t.order_key=NEW.request_key),(SELECT available FROM principal_balances WHERE id=NEW.card_id))
         THEN RAISE(ABORT,'invalid debit state') END;
 END;
 CREATE TRIGGER IF NOT EXISTS debit_no_update BEFORE UPDATE ON debits BEGIN SELECT RAISE(ABORT,'immutable debit'); END;
