@@ -757,8 +757,17 @@ summary {
 #recent-records { margin-top: 24px; border-top: 1px solid #d3e2da; padding-top: 16px; }
 #recent-records h2 { font-size: 1.05rem; }
 #recent-rows .member-receipt { margin-top: 8px; }
+#recent-rows .quiet { justify-self: start; }
 #manual-outcome:empty { display: none; }
 #manual-start, #request-start { margin-bottom: 12px; }
+@media (max-width: 420px) {
+  #workspace-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  #workspace-nav button { min-height: 44px; white-space: nowrap; }
+}
 @media (max-width: 760px) {
   .record .actions button,
   .list-search button {

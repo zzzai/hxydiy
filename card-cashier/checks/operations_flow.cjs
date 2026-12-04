@@ -257,7 +257,12 @@ async function verify(origin, width) {
     await waitText(cp("correction"), "整单误记");
     await submitChange("整单归属有误请核查");
     row = await nextReview();
-    await row.locator("summary").first().click();
+    assert(
+      await row
+        .locator("details")
+        .first()
+        .evaluate((node) => node.open),
+    );
     assert((await row.innerText()).includes("高级国医 70分钟"));
     assert.equal(await row.getByRole("button", { name: /批准/ }).count(), 0);
     await row.locator("textarea").fill("整单已登记人工核查");

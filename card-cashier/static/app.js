@@ -424,6 +424,7 @@ function startSale() {
   $("member-profile").hidden = true;
   $("view-profile").hidden = false;
   $("sale-layout").hidden = false;
+  $("manual-evidence").open = !ui.member.sms_ready;
   showMember();
   menuView("menu");
   drawMenu();
@@ -1017,7 +1018,7 @@ async function recentRecords() {
     for (const r of data.items) {
       const row = el("div", undefined, "member-receipt");
       row.append(
-        el("strong", (r.parent ? "补扣 " : "扣款 ") + money(r.amount)),
+        el("strong", (r.parent ? "补扣 " : "扣款 ") + money(r.amount) + "　扣后 " + money(r.after)),
         el("span", r.items.map(lineText).join("、")),
         el(
           "small",
@@ -1056,8 +1057,9 @@ function receiptPrintLink(id) {
   link.rel = "noopener";
   return link;
 }
-function details(title, lines) {
+function details(title, lines, expanded = false) {
   const d = el("details");
+  d.open = expanded;
   d.append(el("summary", title));
   if (!lines.length) d.append(el("div", "整单误记，申请核查全部已扣金额。"));
   for (const l of lines) d.append(el("div", lineText(l) + "　" + money(l.subtotal)));
@@ -1286,8 +1288,8 @@ async function requestsPage(append, target = null) {
             : "金额不变",
         "change-delta",
       ),
-      details("申请前生效项目", x.previous_items),
-      details("申请项目", x.proposed),
+      details("申请前生效项目", x.previous_items, x.status === "pending"),
+      details("申请项目", x.proposed, x.status === "pending"),
       button("查看原单 " + x.debit_id, () => openTab("history", x.debit_id), "quiet"),
     );
     if (x.note) row.append(el("div", "处理意见　" + x.note));
@@ -1458,7 +1460,7 @@ async function requestsPage(append, target = null) {
         act.append(
           button(delta ? "批准并补扣 " + money(delta) : "批准更正", decide("approve"), "primary"),
         );
-      else
+      else if (delta < 0)
         row.append(el("p", "申请金额低于已扣金额，可登记核查结果。系统余额只支持扣减。", "muted"));
       act.append(
         button("登记核查结果", decide("record")),

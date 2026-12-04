@@ -105,7 +105,7 @@ function manualRow(x) {
         x.tail,
     ),
     el("div", evidenceNames[x.evidence_type] + "　" + x.evidence_ref),
-    details("申请项目", x.items),
+    details("申请项目", x.items, x.status === "pending"),
     el("b", "本单 " + money(x.amount) + "　申请时余额 " + money(x.before_amount)),
     el("span", "按申请金额扣后 " + money(x.before_amount - x.amount)),
   );

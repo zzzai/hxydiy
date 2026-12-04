@@ -44,6 +44,17 @@ async function run(origin, width) {
       admin = await login("admin");
     async function checkLayout(page, name) {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      if (width <= 420) {
+        const nav = page.locator("#workspace-nav button");
+        const positions = await nav.evaluateAll((buttons) =>
+          buttons.map((b) => b.getBoundingClientRect().y),
+        );
+        assert(
+          positions[0] === positions[1] &&
+            positions[2] === positions[3] &&
+            positions[2] > positions[0],
+        );
+      }
       if (process.env.CARD_AUDIT_SHOTS)
         await page.screenshot({
           path: path.join(process.env.CARD_AUDIT_SHOTS, width + "-" + name + ".png"),
@@ -60,7 +71,7 @@ async function run(origin, width) {
     await till.getByRole("button", { name: "添加修脚30分钟", exact: true }).click();
     if (width <= 760) await till.locator("#mobile-cart").click();
     await till.getByRole("button", { name: "增加初级专业70分钟加钟次数" }).click();
-    await till.locator("#manual-evidence summary").click();
+    assert(await till.locator("#manual-evidence").evaluate((node) => node.open));
     async function provideEvidence() {
       await till.locator("#evidence-type").selectOption("topup");
       await till.locator("#evidence-ref").fill("Synthetic receipt 73");
@@ -179,6 +190,7 @@ async function run(origin, width) {
     await admin.locator("#tab-requests").click();
     const pending = admin.locator('[data-request-id="2"]');
     await pending.getByText(/暂不能短信补扣/).waitFor();
+    assert.equal(await pending.getByText(/申请金额低于已扣金额/).count(), 0);
     await checkLayout(admin, "manual-correction");
     assert.equal(
       await pending.getByRole("button", { name: /发送补扣验证码|批准并补扣/ }).count(),
