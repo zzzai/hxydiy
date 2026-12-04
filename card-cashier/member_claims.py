@@ -36,12 +36,7 @@ def check_phone(db, key, card_id, value):
     if not phone:
         raise RuleError("请填写顾客本人能接收验证码的完整手机号")
     index = phonebook.phone_index(key, phone)
-    if db.execute(
-        "SELECT 1 FROM payment_phones WHERE phone_hash=? AND card_id!=? UNION ALL "
-        "SELECT 1 FROM card_phones WHERE phone_hash=? AND card_id!=? UNION ALL "
-        "SELECT 1 FROM card_phone_reviews WHERE phone_hash=? AND (status='shared' OR card_id!=?)",
-        (index, card_id, index, card_id, index, card_id),
-    ).fetchone():
+    if not phonebook.independent(db, card_id, index):
         raise RuleError("这个号码不能单独核实这张卡，请使用本人独立号码或选择消费密码", 409)
     return phone, index
 
@@ -76,16 +71,28 @@ def source_matches(db, key, card, body):
         return False
 
 
+def open_recovery(db, card_id):
+    return db.execute(
+        "SELECT k.case_id,k.cashier_id AS requester,k.old_phone_hash FROM credential_recoveries k "
+        "WHERE k.card_id=? AND k.completed_claim IS NULL", (card_id,)
+    ).fetchone()
+
+
+def expire_codes(db, card_id):
+    db.execute("UPDATE sms_challenges SET status='replaced',proof='' WHERE card_id=? AND status IN ('sending','sent')",
+               (card_id,))
+
+
 def prepare(db, key, actor, body):
     if body["present"] is not True or body["method"] not in ("sms", "pin", "inquiry"):
         raise RuleError("请确认已与到店顾客核对资料并选择办理方式")
     basis, evidence = body["basis"], body["evidence"]
-    if basis not in ("named_card", "records", "exception", "dispute") or not isinstance(evidence, str):
+    if basis not in ("named_card", "records", "exception", "dispute", "phone_issue", "replacement") or not isinstance(evidence, str):
         raise RuleError("请选择核对依据")
     evidence = evidence.strip()
-    if len(evidence) > 160 or (basis in ("exception", "dispute") and len(evidence) < 2):
+    if len(evidence) > 160 or (basis in ("exception", "dispute", "phone_issue") and len(evidence) < 2):
         raise RuleError("请简要登记待核对的原因或可跟进的线索（最多 160 字）")
-    if body["method"] == "inquiry" and basis not in ("exception", "dispute"):
+    if body["method"] == "inquiry" and basis not in ("exception", "dispute", "phone_issue"):
         raise RuleError("请选择待核对或归属争议")
     card = cashier.find_card(db, phonebook.selector(key, body["card"], cashier.card_hash))
     uid = claim_key(body["key"])
@@ -107,7 +114,30 @@ def prepare(db, key, actor, body):
         ) != (card["id"], actor, body["method"], basis, index, evidence):
             raise RuleError("本次认领资料已变动，请查看原申请或重新办理", 409)
         return card, uid, saved, None, None
+    recovery = open_recovery(db, card["id"])
+    if basis == "replacement":
+        if (not recovery or type(body.get("case_id")) is not int or
+                (recovery["case_id"], recovery["requester"]) != (body["case_id"], actor)):
+            raise RuleError("请由本次受理人打开已获批的换绑单办理", 409)
+        if index and index == recovery["old_phone_hash"]:
+            raise RuleError("请使用独立的新手机号，或由顾客设置消费密码", 409)
+    elif recovery:
+        raise RuleError("本卡已有管理员核准的换绑单，请按原受理单完成办理", 409)
+    if basis == "phone_issue":
+        if not db.execute(
+            "SELECT 1 FROM member_claims WHERE card_id=? AND status='active' AND method='sms' UNION ALL "
+            "SELECT 1 FROM card_phones WHERE card_id=? AND NOT EXISTS(SELECT 1 FROM credential_recoveries WHERE card_id=?)",
+            (card["id"], card["id"], card["id"])
+        ).fetchone():
+            raise RuleError("本卡尚无可更换的付款号码，请按当前认领方式办理", 409)
+        if body["method"] != "inquiry" or db.execute(
+            "SELECT 1 FROM member_claims WHERE card_id=? AND basis='phone_issue' AND status='pending'", (card["id"],)
+        ).fetchone():
+            raise RuleError("请查看已有的号码核对单", 409)
     if body["method"] != "inquiry":
+        if db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND basis IN ('phone_issue','dispute') "
+                      "AND status='pending'", (card["id"],)).fetchone():
+            raise RuleError("本卡正在核对归属或号码，请先由管理员处理", 409)
         cashier.can_spend(db, card)
         if db.execute(
             "SELECT 1 FROM payment_phones WHERE card_id=? UNION ALL "
@@ -117,13 +147,15 @@ def prepare(db, key, actor, body):
             raise RuleError("这张卡已有消费凭据，归属存疑请登记跟进", 409)
         if phone:
             check_phone(db, key, card["id"], phone)
-        if basis not in ("exception", "dispute") and not source_matches(db, key, card, body):
+        if basis not in ("exception", "dispute", "replacement") and not source_matches(db, key, card, body):
             raise RuleError("与新店已导入的资料未能匹配，可改选「资料不足，交管理员核对」", 422)
     return card, uid, None, phone, index
 
 
 def enrollment_fingerprint(card, actor, uid, body, index):
     data = [card["id"], actor, uid, index, body["basis"], body["evidence"].strip()]
+    if body["basis"] == "replacement":
+        data.append(body["case_id"])
     return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -172,7 +204,9 @@ def submit(db, key, staff, body):
     competing = db.execute(
         "SELECT 1 FROM member_claims WHERE card_id=? AND status='pending'", (card["id"],)
     ).fetchone()
-    status = "pending" if basis in ("exception", "dispute") or competing else "active"
+    if basis == "replacement" and competing:
+        raise RuleError("本卡另有待审申请，须先处理归属后再换绑", 409)
+    status = "pending" if basis in ("exception", "dispute", "phone_issue") or competing else "active"
     now = cashier.now()
     cid = db.execute(
         "INSERT INTO member_claims(claim_key,card_id,requester,created,basis,evidence,method,phone_hash,"
@@ -193,6 +227,12 @@ def submit(db, key, staff, body):
             now if status == "active" else None,
         ),
     ).fetchone()[0]
+    if basis == "phone_issue":
+        expire_codes(db, card["id"])
+    if basis == "replacement":
+        db.execute("UPDATE credential_recoveries SET completed_claim=? WHERE case_id=? AND completed_claim IS NULL",
+                   (cid, body["case_id"]))
+        expire_codes(db, card["id"])
     cashier.audit(db, actor, "member_claim_" + status, cid)
     return {"id": cid, "status": status}
 
@@ -204,14 +244,18 @@ def decide(db, key, staff, body):
     action = body["decision"]
     if not item or (staff["role"] != "admin" and item["requester"] != staff["id"]):
         raise RuleError("未找到可查看的认领申请", 404)
+    if item["basis"] == "phone_issue" and action not in ("recover", "reject"):
+        raise RuleError("号码核对单须由管理员核准换绑，或确认原凭据仍属本人后驳回", 409)
+    if action == "recover" and item["basis"] != "phone_issue":
+        raise RuleError("请选择本卡的号码核对单", 409)
     if action == "withdraw" and staff["id"] == item["requester"]:
         status, note = "withdrawn", "经手人撤回"
     elif (
         staff["role"] == "admin"
-        and action in ("approve", "reject", "resolve", "revoke")
+        and action in ("approve", "reject", "resolve", "revoke", "recover")
         and item["requester"] != staff["id"]
     ):
-        status = {"approve": "active", "reject": "rejected", "resolve": "resolved", "revoke": "resolved"}[
+        status = {"approve": "active", "reject": "rejected", "resolve": "resolved", "revoke": "resolved", "recover": "resolved"}[
             action
         ]
         note = cashier.reason_text(body.get("note"))
@@ -227,13 +271,37 @@ def decide(db, key, staff, body):
         revoked = db.execute(
             "SELECT claim_id FROM claim_revocations WHERE dispute_id=?", (item["id"],)
         ).fetchone()
+        if action == "recover" and db.execute("SELECT 1 FROM credential_recoveries WHERE case_id=?", (item["id"],)).fetchone():
+            if item["reviewer"] == staff["id"] and item["note"] == note:
+                return {"id": item["id"], "status": item["status"]}
+            raise RuleError("该换绑单已经审核，请刷新查看结果", 409)
         same_action = revoked and action == "revoke" and revoked[0] == body.get("active_id")
         if not revoked:
             same_action = action != "revoke"
         if (item["status"], item["reviewer"], item["note"]) == (status, staff["id"], note) and same_action:
             return {"id": item["id"], "status": status}
         raise RuleError("该申请已经处理，请刷新查看结果", 409)
-    if action == "revoke":
+    if action == "recover":
+        if db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND id!=? AND status='pending'",
+                      (item["card_id"], item["id"])).fetchone():
+            raise RuleError("本卡另有待审申请，请先核对并处理", 409)
+        active = db.execute("SELECT id FROM member_claims WHERE card_id=? AND status='active'", (item["card_id"],)).fetchone()
+        if (active[0] if active else None) != body.get("active_id"):
+            raise RuleError("原消费凭据已变化，请刷新后核对", 409)
+        proof_kind = body.get("proof_kind")
+        if proof_kind not in ("named_card", "records"):
+            raise RuleError("请独立核对并选择顾客出示的归属凭据")
+        recipient = body.get("cashier_id", item["requester"])
+        if type(recipient) is not int or not 0 < recipient < 2**63 or not db.execute(
+            "SELECT 1 FROM staff WHERE id=? AND role='cashier' AND active=1", (recipient,)
+        ).fetchone():
+            raise RuleError("请选择当班受理收银员")
+        old_phone = db.execute("SELECT phone_hash FROM payment_phones WHERE card_id=?", (item["card_id"],)).fetchone()
+        db.execute("INSERT INTO credential_recoveries(case_id,card_id,cashier_id,proof_kind,old_phone_hash) VALUES(?,?,?,?,?)",
+                   (item["id"], item["card_id"], recipient, proof_kind, old_phone[0] if old_phone else None))
+        expire_codes(db, item["card_id"])
+        cashier.audit(db, staff["id"], "credential_recovery_approved", item["id"])
+    if action == "revoke" or (action == "recover" and active):
         target = body.get("active_id")
         if (
             type(target) is not int
@@ -257,6 +325,8 @@ def decide(db, key, staff, body):
     if status == "active":
         card = db.execute("SELECT * FROM cards WHERE id=?", (item["card_id"],)).fetchone()
         cashier.can_spend(db, card)
+        if open_recovery(db, card["id"]):
+            raise RuleError("请先完成已核准的换绑单", 409)
         if db.execute(
             "SELECT 1 FROM member_claims WHERE card_id=? AND id!=? AND status IN ('active','pending') "
             "UNION ALL SELECT 1 FROM payment_phones WHERE card_id=?",
@@ -275,17 +345,39 @@ def decide(db, key, staff, body):
     return {"id": item["id"], "status": status}
 
 
+def transfer_recovery(db, staff, body):
+    recipient, expected = body["cashier_id"], body["expected"]
+    if type(recipient) is not int or not 0 < recipient < 2**63 or type(expected) is not int:
+        raise RuleError("请选择当班收银员")
+    reason = cashier.reason_text(body["reason"])
+    case = db.execute("SELECT cashier_id FROM credential_recoveries WHERE case_id=? AND completed_claim IS NULL",
+                      (body["id"],)).fetchone()
+    if not case or not db.execute("SELECT 1 FROM staff WHERE active=1 AND role='cashier' AND id=?", (recipient,)).fetchone():
+        raise RuleError("本单已办结或接手人不在职", 409)
+    if case[0] == recipient:
+        return {"assigned": True}
+    if case[0] != expected:
+        raise RuleError("受理人已变化，请刷新后重新指派", 409)
+    db.execute("UPDATE credential_recoveries SET cashier_id=? WHERE case_id=?", (recipient, body["id"]))
+    card_id = db.execute("SELECT card_id FROM credential_recoveries WHERE case_id=?", (body["id"],)).fetchone()[0]
+    expire_codes(db, card_id)
+    cashier.audit(db, staff["id"], "recovery_reassigned", json.dumps([body["id"], recipient, reason], ensure_ascii=False))
+    return {"assigned": True}
+
+
 def list_page(db, staff, before, pending):
     conditions, args = ["c.id<?"], [before]
     if staff["role"] != "admin":
-        conditions.append("c.requester=?")
-        args.append(staff["id"])
+        conditions.append("(c.requester=? OR EXISTS(SELECT 1 FROM credential_recoveries rk WHERE rk.case_id=c.id AND rk.cashier_id=?))")
+        args.extend([staff["id"],staff["id"]])
     if pending:
         conditions.append("c.status='pending'")
     rows = db.execute(
         "SELECT c.id,c.method,c.status,c.basis,c.evidence,c.tail AS phone_tail,c.created,c.decided,c.note,"
         "(SELECT id FROM member_claims b WHERE b.card_id=c.card_id AND b.status='active') AS active_id,"
         "(SELECT claim_id FROM claim_revocations WHERE dispute_id=c.id) AS revoked_id,"
+        "(SELECT cashier_id FROM credential_recoveries WHERE case_id=c.id AND completed_claim IS NULL) AS recovery_cashier,"
+        "(SELECT case_id FROM credential_recoveries WHERE case_id=c.id AND completed_claim IS NULL) AS needs_replacement,"
         "s.username AS cashier,a.username AS reviewer,k.holder,k.tail,'ref:'||k.lookup AS selection "
         "FROM member_claims c JOIN cards k ON k.id=c.card_id JOIN staff s ON s.id=c.requester "
         "LEFT JOIN staff a ON a.id=c.reviewer WHERE "

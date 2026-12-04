@@ -68,10 +68,32 @@ CREATE TABLE IF NOT EXISTS claim_revocations (
     claim_id INTEGER PRIMARY KEY REFERENCES member_claims(id), dispute_id INTEGER NOT NULL UNIQUE REFERENCES member_claims(id),
     actor INTEGER NOT NULL REFERENCES staff(id), decided TEXT NOT NULL
 );
-CREATE VIEW IF NOT EXISTS payment_phones AS
-    SELECT card_id,phone_hash,tail,encrypted FROM member_claims WHERE status='active' AND method='sms'
+CREATE TABLE IF NOT EXISTS credential_recoveries (
+    case_id INTEGER PRIMARY KEY REFERENCES member_claims(id), card_id INTEGER NOT NULL REFERENCES cards(id),
+    cashier_id INTEGER NOT NULL REFERENCES staff(id), proof_kind TEXT NOT NULL CHECK(proof_kind IN ('named_card','records')),
+    old_phone_hash TEXT, completed_claim INTEGER UNIQUE REFERENCES member_claims(id)
+);
+CREATE TRIGGER IF NOT EXISTS recovery_no_delete BEFORE DELETE ON credential_recoveries
+BEGIN SELECT RAISE(ABORT,'immutable credential recovery'); END;
+CREATE TRIGGER IF NOT EXISTS recovery_changes BEFORE UPDATE ON credential_recoveries
+WHEN OLD.completed_claim IS NOT NULL OR NEW.case_id!=OLD.case_id OR NEW.card_id!=OLD.card_id
+  OR NEW.proof_kind!=OLD.proof_kind OR NEW.old_phone_hash IS NOT OLD.old_phone_hash
+  OR (NEW.completed_claim IS NOT NULL AND (NEW.cashier_id!=OLD.cashier_id OR NOT EXISTS(
+      SELECT 1 FROM member_claims c WHERE c.id=NEW.completed_claim AND c.card_id=NEW.card_id
+      AND c.requester=NEW.cashier_id AND c.basis='replacement' AND c.status='active')))
+BEGIN SELECT RAISE(ABORT,'invalid credential recovery transition'); END;
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_recovery ON credential_recoveries(card_id) WHERE completed_claim IS NULL;
+DROP VIEW IF EXISTS payment_phones;
+CREATE VIEW payment_phones AS
+    SELECT c.card_id,c.phone_hash,c.tail,c.encrypted FROM member_claims c WHERE c.status='active' AND c.method='sms'
+      AND NOT EXISTS(SELECT 1 FROM card_phones x WHERE x.phone_hash=c.phone_hash AND x.card_id!=c.card_id)
+      AND NOT EXISTS(SELECT 1 FROM card_phone_reviews r WHERE r.status='shared' AND r.phone_hash=c.phone_hash)
     UNION ALL SELECT p.card_id,p.phone_hash,p.tail,p.encrypted FROM card_phones p
-    WHERE NOT EXISTS(SELECT 1 FROM member_claims c WHERE c.card_id=p.card_id AND c.status='active');
+    WHERE NOT EXISTS(SELECT 1 FROM member_claims c WHERE c.card_id=p.card_id AND c.status='active')
+      AND NOT EXISTS(SELECT 1 FROM credential_recoveries k WHERE k.card_id=p.card_id)
+      AND NOT EXISTS(SELECT 1 FROM card_phones x WHERE x.phone_hash=p.phone_hash AND x.card_id!=p.card_id)
+      AND NOT EXISTS(SELECT 1 FROM card_phone_reviews r WHERE r.status='shared' AND r.phone_hash=p.phone_hash)
+      AND NOT EXISTS(SELECT 1 FROM member_claims x WHERE x.status='active' AND x.phone_hash=p.phone_hash AND x.card_id!=p.card_id);
 CREATE TABLE IF NOT EXISTS pin_authorizations (
     order_key TEXT PRIMARY KEY, claim_id INTEGER NOT NULL REFERENCES member_claims(id),
     staff_id INTEGER NOT NULL REFERENCES staff(id), fingerprint TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0)
@@ -80,13 +102,29 @@ CREATE TRIGGER IF NOT EXISTS pin_proof_no_update BEFORE UPDATE ON pin_authorizat
 CREATE TRIGGER IF NOT EXISTS pin_proof_no_delete BEFORE DELETE ON pin_authorizations BEGIN SELECT RAISE(ABORT,'immutable payment proof'); END;
 CREATE TRIGGER IF NOT EXISTS revocation_no_update BEFORE UPDATE ON claim_revocations BEGIN SELECT RAISE(ABORT,'immutable revocation'); END;
 CREATE TRIGGER IF NOT EXISTS revocation_no_delete BEFORE DELETE ON claim_revocations BEGIN SELECT RAISE(ABORT,'immutable revocation'); END;
-CREATE TRIGGER IF NOT EXISTS claim_identity_immutable BEFORE UPDATE ON member_claims
+CREATE TRIGGER IF NOT EXISTS imported_phone_independent BEFORE INSERT ON card_phones
+WHEN EXISTS(SELECT 1 FROM card_phones WHERE phone_hash=NEW.phone_hash AND card_id!=NEW.card_id)
+  OR EXISTS(SELECT 1 FROM member_claims WHERE status='active' AND phone_hash=NEW.phone_hash AND card_id!=NEW.card_id)
+  OR EXISTS(SELECT 1 FROM card_phone_reviews WHERE status='shared' AND phone_hash=NEW.phone_hash)
+BEGIN SELECT RAISE(ABORT,'payment phone must be independent'); END;
+CREATE TRIGGER IF NOT EXISTS claimed_phone_independent_insert BEFORE INSERT ON member_claims
+WHEN NEW.status='active' AND NEW.method='sms' AND (
+  EXISTS(SELECT 1 FROM card_phones WHERE phone_hash=NEW.phone_hash AND card_id!=NEW.card_id)
+  OR EXISTS(SELECT 1 FROM card_phone_reviews WHERE phone_hash=NEW.phone_hash AND (status='shared' OR card_id!=NEW.card_id)))
+BEGIN SELECT RAISE(ABORT,'payment phone must be independent'); END;
+CREATE TRIGGER IF NOT EXISTS claimed_phone_independent_update BEFORE UPDATE OF status ON member_claims
+WHEN NEW.status='active' AND NEW.method='sms' AND (
+  EXISTS(SELECT 1 FROM card_phones WHERE phone_hash=NEW.phone_hash AND card_id!=NEW.card_id)
+  OR EXISTS(SELECT 1 FROM card_phone_reviews WHERE phone_hash=NEW.phone_hash AND (status='shared' OR card_id!=NEW.card_id)))
+BEGIN SELECT RAISE(ABORT,'payment phone must be independent'); END;
+DROP TRIGGER IF EXISTS claim_identity_immutable;
+CREATE TRIGGER claim_identity_immutable BEFORE UPDATE ON member_claims
 WHEN NOT (OLD.status='pending' AND NEW.status IN ('active','rejected','withdrawn','resolved')
           AND NEW.reviewer IS NOT NULL AND NEW.decided IS NOT NULL AND NEW.note IS NOT NULL
        OR OLD.status='active' AND NEW.status='retired' AND NEW.reviewer IS OLD.reviewer
           AND NEW.decided IS OLD.decided AND NEW.note IS OLD.note AND EXISTS (
             SELECT 1 FROM claim_revocations v JOIN member_claims d ON d.id=v.dispute_id JOIN staff s ON s.id=v.actor
-            WHERE v.claim_id=OLD.id AND d.card_id=OLD.card_id AND d.status='pending' AND d.basis='dispute'
+            WHERE v.claim_id=OLD.id AND d.card_id=OLD.card_id AND d.status='pending' AND d.basis IN ('dispute','phone_issue')
             AND s.role='admin' AND s.active=1 AND d.requester!=s.id))
     OR NEW.id!=OLD.id OR NEW.claim_key!=OLD.claim_key
     OR NEW.requester!=OLD.requester OR NEW.card_id!=OLD.card_id OR NEW.created!=OLD.created
@@ -104,6 +142,11 @@ CREATE TABLE IF NOT EXISTS sms_challenges (
 CREATE INDEX IF NOT EXISTS sms_phone_time ON sms_challenges(phone_hash,created);
 CREATE INDEX IF NOT EXISTS sms_staff_time ON sms_challenges(staff_id,created);
 CREATE INDEX IF NOT EXISTS sms_order ON sms_challenges(debit_key);
+CREATE TABLE IF NOT EXISTS sms_dispatches (
+    challenge TEXT PRIMARY KEY REFERENCES sms_challenges(id) ON DELETE CASCADE, business_id TEXT NOT NULL,
+    phone BLOB NOT NULL, delivery TEXT NOT NULL DEFAULT 'waiting' CHECK(delivery IN ('waiting','delivered','failed')),
+    checked INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS manual_sales (
     id INTEGER PRIMARY KEY, order_key TEXT NOT NULL UNIQUE, card_id INTEGER NOT NULL REFERENCES cards(id),
     requester INTEGER NOT NULL REFERENCES staff(id), created TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -149,6 +192,10 @@ CREATE TABLE IF NOT EXISTS requests (
     reviewer INTEGER REFERENCES staff(id), decided TEXT, note TEXT, extra_debit INTEGER UNIQUE REFERENCES debits(id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON requests(debit_id) WHERE status='pending';
+CREATE TABLE IF NOT EXISTS receipt_assignments (
+    debit_id INTEGER PRIMARY KEY REFERENCES debits(id), cashier_id INTEGER NOT NULL REFERENCES staff(id),
+    assigned_by INTEGER NOT NULL REFERENCES staff(id), assigned_at TEXT NOT NULL, reason TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS change_submissions (
     request_id INTEGER PRIMARY KEY REFERENCES requests(id), client_key TEXT UNIQUE,
     base_revision INTEGER, withdrawn_at TEXT
@@ -156,6 +203,10 @@ CREATE TABLE IF NOT EXISTS change_submissions (
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, ref TEXT NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS debit_recovery_hold BEFORE INSERT ON debits
+WHEN EXISTS(SELECT 1 FROM member_claims WHERE card_id=NEW.card_id AND basis='phone_issue' AND status='pending')
+  OR EXISTS(SELECT 1 FROM credential_recoveries WHERE card_id=NEW.card_id AND completed_claim IS NULL)
+BEGIN SELECT RAISE(ABORT,'card credential recovery in progress'); END;
 CREATE TRIGGER IF NOT EXISTS debit_consistency BEFORE INSERT ON debits BEGIN
     SELECT CASE WHEN (SELECT value FROM settings WHERE name='mode')!='exclusive'
         OR NEW.before_amount != (SELECT opening-COALESCE((SELECT SUM(amount) FROM debits WHERE card_id=c.id),0)

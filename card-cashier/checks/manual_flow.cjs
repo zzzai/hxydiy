@@ -83,7 +83,7 @@ async function run(origin, width) {
       await till.locator("#claim-code-send").click();
       await till
         .locator("#claim-status")
-        .getByText(/已发至尾号 6666/)
+        .getByText(/接收号码尾号 6666/)
         .waitFor();
       await till.locator("#claim-code").fill("654321");
       await till.locator("#claim-submit").click();
@@ -97,7 +97,7 @@ async function run(origin, width) {
       await till.locator("#send-code").click();
       await till
         .locator("#sms-instruction")
-        .getByText(/已发至尾号 6666/)
+        .getByText(/接收号码尾号 6666/)
         .waitFor();
       await till.locator("#sms-code").fill("654321");
       await till.locator("#charge").click();
@@ -129,7 +129,8 @@ async function run(origin, width) {
     await first.getByText("乙方测试", { exact: true }).waitFor();
     await first.locator("textarea").fill("已和到店顾客核对，回来时可办理认领");
     await first.getByRole("button", { name: "完成跟进" }).click();
-    await first.getByText("认领单 1 · 已处理").waitFor();
+    await first.waitFor({ state: "detached" });
+    await admin.locator("#claims-rows").getByText("没有待处理的认领。").waitFor();
     await till.locator("#tab-manual").click();
     await till.locator("[data-claim-id='1']").getByRole("button", { name: "回到本卡办理" }).click();
     await till.locator("#claim-basis").selectOption("exception");
@@ -166,7 +167,7 @@ async function run(origin, width) {
     await checkLayout(admin, "claim-review");
     await row.locator("textarea").fill("已独立核对到店顾客与新店保存的原卡资料");
     await approve.click();
-    await row.getByText("认领单 2 · 已认领").waitFor();
+    await row.waitFor({ state: "detached" });
     await till.locator("#tab-manual").click();
     await till.locator("[data-claim-id='2']").getByRole("button", { name: "回到本卡收银" }).click();
     if (width <= 760) await till.locator("#mobile-cart").click();

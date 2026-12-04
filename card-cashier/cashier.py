@@ -144,9 +144,9 @@ def find_card(db, lookup):
 
 def card_view(db, card):
     contact = db.execute("SELECT tail FROM payment_phones WHERE card_id=?", (card["id"],)).fetchone()
-    pin = db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND method='pin' AND status='active'", (card["id"],)).fetchone()
+    credential = db.execute("SELECT id,method FROM member_claims WHERE card_id=? AND status='active'", (card["id"],)).fetchone()
     return {"ref": card["id"], "tail": card["tail"], "holder": card["holder"], "sms_ready": bool(contact),
-            "pin_ready": bool(pin),
+            "pin_ready": bool(credential and credential["method"] == "pin"), "credential_revision": credential["id"] if credential else 0,
             "phone_tail": contact[0] if contact else card["phone_tail"],
             "expiry": card["expiry"], "balance": balance(db, card["id"])}
 
@@ -173,11 +173,14 @@ def record(db, card, actor, key, fingerprint, amount, lines, parent=None):
 
 
 def receipt(db, debit_id):
-    r = db.execute("SELECT d.*,s.username,c.tail,m.id AS manual_id,a.username AS approver,p.claim_id AS pin_claim "
+    r = db.execute("SELECT d.*,s.username,c.tail,m.id AS manual_id,COALESCE(v.username,a.username) AS approver,p.claim_id AS pin_claim,"
+                   "os.username AS original_staff,u.username AS change_requester "
                    "FROM debits d JOIN staff s ON d.staff_id=s.id JOIN cards c ON d.card_id=c.id "
                    "LEFT JOIN pin_authorizations p ON p.order_key=d.request_key "
                    "LEFT JOIN manual_sales m ON m.order_key=d.request_key LEFT JOIN staff a ON a.id=m.reviewer "
-                   "WHERE d.id=?", (debit_id,)).fetchone()
+                   "LEFT JOIN requests q ON q.extra_debit=d.id LEFT JOIN staff v ON v.id=q.reviewer "
+                   "LEFT JOIN staff u ON u.id=q.requester LEFT JOIN debits root ON root.id=d.root_id "
+                   "LEFT JOIN staff os ON os.id=root.staff_id WHERE d.id=?", (debit_id,)).fetchone()
     items = json.loads(r["lines"])
     approved = None if r["root_id"] else db.execute(
         "SELECT id,proposed FROM requests WHERE debit_id=? AND status='approved' ORDER BY id DESC LIMIT 1", (r["id"],)
@@ -185,6 +188,7 @@ def receipt(db, debit_id):
     latest = None if r["root_id"] else db.execute(
         "SELECT id,status FROM requests WHERE debit_id=? ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
     return {"id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
+            "original_staff": r["original_staff"], "change_requester": r["change_requester"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
             "verification": "人工核验" if r["manual_id"] else "消费密码" if r["pin_claim"] else "短信验证",
@@ -236,8 +240,9 @@ def check_sale(db, card, before, total):
 
 
 def check_dispute(db, card):
-    if db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND basis='dispute' AND status='pending'",
-                  (card["id"],)).fetchone():
+    if db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND basis IN ('dispute','phone_issue') AND status='pending' "
+                  "UNION ALL SELECT 1 FROM credential_recoveries WHERE card_id=? AND completed_claim IS NULL",
+                  (card["id"],card["id"])).fetchone():
         raise RuleError("本卡归属有争议，已暂停扣款，待管理员处理。", 409)
 
 
@@ -270,11 +275,38 @@ def reason_text(value):
     return value.strip()
 
 
+def assign_receipt(db, actor, body):
+    did, assignee, expected = body["debit_id"], body["cashier_id"], body["expected"]
+    if type(assignee) is not int or type(expected) is not int or not 0 < assignee < 2**63:
+        raise RuleError("请选择在职收银员")
+    reason = reason_text(body["reason"])
+    root = db.execute("SELECT staff_id FROM debits WHERE id=? AND root_id IS NULL", (did,)).fetchone()
+    if not root or root[0] == assignee or not db.execute(
+        "SELECT 1 FROM staff WHERE id=? AND active=1 AND role='cashier'", (assignee,)
+    ).fetchone():
+        raise RuleError("请选择原单和另一位在职收银员")
+    if db.execute("SELECT 1 FROM requests WHERE debit_id=? AND status='pending'", (did,)).fetchone():
+        raise RuleError("原单有待审更正，请先完成审核", 409)
+    prev = db.execute("SELECT cashier_id,assigned_by,reason FROM receipt_assignments WHERE debit_id=?", (did,)).fetchone()
+    if prev and tuple(prev) == (assignee, actor, reason):
+        return {"assigned": True}
+    if (prev[0] if prev else 0) != expected:
+        raise RuleError("本单接手人已变更，请刷新原单", 409)
+    db.execute("INSERT INTO receipt_assignments VALUES(?,?,?,?,?) ON CONFLICT(debit_id) DO UPDATE SET "
+               "cashier_id=excluded.cashier_id,assigned_by=excluded.assigned_by,assigned_at=excluded.assigned_at,reason=excluded.reason",
+               (did,assignee,actor,now(),reason))
+    audit(db, actor, "receipt_assigned", json.dumps([did, assignee, reason], ensure_ascii=False))
+    return {"assigned": True}
+
+
 def request_change(db, actor, body):
     lines, total = ([], 0) if body.get("items") == [] else calculate(body.get("items"))
     reason = reason_text(body.get("reason"))
-    original = db.execute("SELECT * FROM debits WHERE id=? AND root_id IS NULL AND staff_id=?",
-                          (body.get("debit_id"), actor)).fetchone()
+    original = db.execute("SELECT d.* FROM debits d WHERE d.id=? AND d.root_id IS NULL AND "
+                          "(d.staff_id=? OR EXISTS(SELECT 1 FROM receipt_assignments a WHERE a.debit_id=d.id AND a.cashier_id=?) "
+                          "OR EXISTS(SELECT 1 FROM change_submissions x JOIN requests r ON r.id=x.request_id "
+                          "WHERE x.client_key=? AND r.debit_id=d.id AND r.requester=?))",
+                          (body.get("debit_id"), actor, actor, body.get("key") if isinstance(body.get("key"), str) else None, actor)).fetchone()
     if not original:
         raise RuleError("只能申请更正本人经手的原始收银单", 404)
     revision = body.get("base_revision", 0)
@@ -291,6 +323,10 @@ def request_change(db, actor, body):
                     or saved["base_revision"] != revision or json.loads(saved["proposed"]) != lines):
                 raise RuleError("本次申请内容已变化，请核对原单的申请记录", 409)
             return {"id": saved["id"], "status": "withdrawn" if saved["withdrawn_at"] else saved["status"]}
+    if original["staff_id"] != actor and not db.execute(
+        "SELECT 1 FROM receipt_assignments WHERE debit_id=? AND cashier_id=?", (original["id"], actor)
+    ).fetchone():
+        raise RuleError("本单未指派给当前收银员", 404)
     previous = original["amount"] + db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM debits WHERE root_id=?", (original["id"],)
     ).fetchone()[0]
@@ -304,6 +340,7 @@ def request_change(db, actor, body):
     row = db.execute("INSERT INTO requests(debit_id,requester,reason,proposed,proposed_total,previous_total,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
                      (original["id"], actor, reason, json.dumps(lines, ensure_ascii=False), total, previous, now())).fetchone()
+    db.execute("DELETE FROM receipt_assignments WHERE debit_id=?", (original["id"],))
     audit(db, actor, "change_requested", row["id"])
     if client_key:
         db.execute("INSERT INTO change_submissions(request_id,client_key,base_revision) VALUES(?,?,?)",
@@ -358,6 +395,8 @@ def review(db, key_bytes, actor, body):
     note = reason_text(body.get("note"))
     request = pending_change(db, body.get("id"))
     action = body.get("decision")
+    if actor == request["requester"]:
+        raise RuleError("请由另一位管理员审核本次更正", 403)
     if action not in ("approve", "reject", "record"):
         raise RuleError("处理方式无效")
     delta = request["proposed_total"] - request["previous_total"]

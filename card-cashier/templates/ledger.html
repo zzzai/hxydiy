@@ -4,11 +4,11 @@
 {% block sheet %}
 <header><p>荷塘悦色 · 尊享卡</p><h1>扣款记录</h1></header>
 <p>{{ scope }}{% if query %} · 查询条件 {{ query }}{% endif %} · 共 {{ rows|length }} 笔 · 实扣合计 ¥{{ yuan(total) }}</p>
-<table><thead><tr><th>单号 / 时间</th><th>卡尾号</th><th>经手 / 核验</th><th>项目明细</th><th>扣前（元）</th><th>实扣（元）</th><th>扣后（元）</th></tr></thead>
+<table><thead><tr><th>单号 / 时间</th><th>卡尾号</th><th>经手 / 核验</th><th>本次项目变化</th><th>扣前（元）</th><th>实扣（元）</th><th>扣后（元）</th></tr></thead>
 <tbody>{% for r in rows %}<tr>
 <td>{{ r.id }}{% if r.root_id %} · 补扣原单 {{ r.root_id }}{% endif %}<br>{{ r.created[:19]|replace("T"," ") }}</td>
-<td>{{ r.tail }}</td><td>{{ r.username }}<br>{{ r.verification }}{% if r.approver %} · {{ r.approver }}{% endif %}</td>
-<td>{{ lines(r["items"]) }}</td><td>{{ yuan(r.before_amount) }}</td><td>{{ yuan(r.amount) }}</td><td>{{ yuan(r.after_amount) }}</td>
+<td>{{ r.tail }}</td><td>{{ r.username }}<br>{{ r.verification }}{% if r.requester %} · 申请 {{ r.requester }}{% endif %}{% if r.approver %} · 审批 {{ r.approver }}{% endif %}</td>
+<td>{{ r.changes }}</td><td>{{ yuan(r.before_amount) }}</td><td>{{ yuan(r.amount) }}</td><td>{{ yuan(r.after_amount) }}</td>
 </tr>{% else %}<tr><td colspan="7">当前条件下没有已入账的扣款。</td></tr>{% endfor %}</tbody></table>
 <p>生成时间 {{ generated[:19]|replace("T"," ") }}</p>
 {% endblock %}

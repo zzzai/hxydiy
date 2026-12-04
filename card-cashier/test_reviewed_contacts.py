@@ -59,6 +59,19 @@ class ReviewedContactsTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM card_phone_reviews").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM card_phones").fetchone()[0], 1)
 
+    def test_confirmed_shared_number_retires_payment_but_keeps_archived_number(self):
+        self.sync(self.batch)
+        changed = [{**row, "status": "shared", "verified": ""} if row["status"] == "unique" else row
+                   for row in self.rows]
+        self.sync({**self.batch, "rows": changed})
+        self.sync({**self.batch, "rows": changed})
+        with cashier.read(self.state) as db:
+            card = db.execute("SELECT * FROM cards WHERE lookup=?", (cashier.card_hash(self.key,changed[1]["number"]),)).fetchone()
+            self.assertFalse(cashier.card_view(db,card)["sms_ready"])
+            self.assertTrue(db.execute("SELECT 1 FROM card_phones WHERE card_id=?", (card["id"],)).fetchone())
+            self.assertEqual(len(phonebook.search(db,self.key,changed[1]["registered"],cashier.card_hash)["matches"]),1)
+            self.assertEqual(cashier.balance(db,card["id"]),60000)
+
     def test_selected_registration_search_sms_and_replay(self):
         self.assertEqual(self.sync(self.batch), dict(cards_checked=6, reviews_added=5, bindings_added=1))
         self.assertEqual(self.sync(self.batch), dict(cards_checked=6, reviews_added=0, bindings_added=0))

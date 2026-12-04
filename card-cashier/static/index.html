@@ -163,6 +163,14 @@
               <button type="button" class="primary" id="start-sale" hidden>选项目收银</button>
             </div>
             <p id="profile-status" role="status" hidden></p>
+            <details id="sms-help" hidden>
+              <summary>收不到验证码／号码有误</summary>
+              <div class="actions">
+                <button type="button" class="soft" id="check-delivery">号码是我的，查发送结果</button>
+                <button type="button" class="quiet" id="report-phone">原号码已停用／不是我的</button>
+              </div>
+              <p id="delivery-result" role="status" hidden></p>
+            </details>
             <details id="claim-panel" hidden>
               <summary id="claim-title">首次认领会员卡</summary>
               <form id="claim-form">
@@ -171,6 +179,8 @@
                   <option value="records">顾客提供的记录与已导入资料相符</option>
                   <option value="exception">资料不足，交管理员核对</option>
                   <option value="dispute">有人对本卡归属提出异议</option>
+                  <option value="phone_issue" hidden>原号码已停用或不属于本人</option>
+                  <option value="replacement" hidden>管理员已核准，更换本卡消费凭据</option>
                 </select></label>
                 <label id="claim-number-field">顾客出示的完整原卡号<input id="claim-number" inputmode="numeric" maxlength="32" autocomplete="off" /></label>
                 <div id="claim-record-fields" hidden>
@@ -242,6 +252,7 @@
                 </div>
                 <div id="payment">
                   <p id="sms-instruction"></p>
+                  <button type="button" class="quiet" id="checkout-sms-help">收不到验证码／号码有误</button>
                   <button type="button" class="primary wide" id="send-code">发送验证码</button>
                   <form id="confirmation" hidden>
                     <label id="payment-proof-label" for="sms-code">顾客短信验证码</label>
@@ -338,6 +349,7 @@
           </div>
           <p id="request-status" role="status" hidden></p>
           <button class="soft" type="button" id="request-retry" hidden>重新加载申请</button>
+          <div id="assigned-receipts"></div>
           <div id="request-rows"></div>
           <button id="request-more" class="soft" hidden>加载更多</button>
         </section>
