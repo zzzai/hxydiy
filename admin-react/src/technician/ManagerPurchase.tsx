@@ -228,8 +228,7 @@ function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {
     {ordered && purchase?.receipt?.source_status && <p>供货进度 · {statusLabels[purchase.receipt.source_status] || '待核对'}
       {purchase.receipt.source_updated_at && <small> · {new Date(purchase.receipt.source_updated_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</small>}</p>}
     {ordered && purchase?.receipt?.order_no && onOpenOrder && <button onClick={() => onOpenOrder(purchase.receipt!.order_no!)}>查看供货单详情</button>}
-    {ordered && purchase?.receipt?.shipments?.map(shipment => <ManagerPurchaseReceipt key={[shipment.shipment_id, purchase.local_receiving?.[shipment.shipment_id]?.state,
-        purchase.local_receiving?.[shipment.shipment_id]?.request_id].join('/')} shipment={shipment}
+    {ordered && purchase?.receipt?.shipments?.map(shipment => <ManagerPurchaseReceipt key={shipment.shipment_id} shipment={shipment}
       storeId={storeId} purchaseId={purchase.request_id} storageKey={storageKey} progress={purchase.local_receiving?.[shipment.shipment_id]} onStocked={() => { onStocked?.(); void operate('lookup'); }} />)}
     {ordered && <button disabled={busy} onClick={() => void operate('lookup')}>更新供货进度</button>}
     {ordered && <button disabled={busy} onClick={() => { storeCart(emptyCart()); setPurchase(null); setMessage(''); }}>新建采购车</button>}

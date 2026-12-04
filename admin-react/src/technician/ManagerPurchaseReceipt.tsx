@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { client } from '../api';
 
 export type Shipment = {
@@ -12,7 +12,7 @@ export type LocalReceiving = { state: 'stocked' | 'included_in_count' | 'quantit
 type ReceiptProps = {
   shipment: Shipment; progress?: LocalReceiving; storeId: number; purchaseId: string; storageKey: string; onStocked: () => void;
 };
-type SavedCount = { request: string; signature: string; lines: { code: string; unit: string; quantity: string }[] };
+type SavedCount = { request: string; lines: { code: string; unit: string; quantity: string }[] };
 const url = '/admin/v2/manager/supply/inventory/receipts';
 
 export default function ManagerPurchaseReceipt({ shipment, progress, storeId, purchaseId, storageKey, onStocked }: ReceiptProps) {
@@ -24,25 +24,32 @@ export default function ManagerPurchaseReceipt({ shipment, progress, storeId, pu
       qty: Math.round(((prior?.qty || 0) + line.shipped_qty) * 100) / 100 });
   }
   const key = storageKey + '.receive.' + shipment.shipment_id;
-  const [prior, setPrior] = useState<SavedCount | null>(() => {
-    if (progress?.state === 'pending') {
-      const lines = progress.lines.map(row => ({ code: row.code, unit: row.unit, quantity: String(Number(row.actual)) }));
-      return { request: progress.request_id, signature: JSON.stringify(lines), lines };
-    }
-    if (progress) return null;
+  const [localAttempt, setLocalAttempt] = useState<SavedCount | null>(() => {
     try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
   });
-  const [counts, setCounts] = useState<Record<string, string>>(() => Object.fromEntries(
-    (prior?.lines || (progress?.state === 'quantity_mismatch' ? progress.lines.map(row => ({
-      code: row.code, unit: row.unit, quantity: String(Number(row.actual)) })) : []))
-      .map(row => [JSON.stringify([row.code, row.unit]), row.quantity])));
+  const [editedCounts, setCounts] = useState<Record<string, string> | null>(null);
+  const serverLines = (progress?.lines || []).map(row => ({
+    code: row.code, unit: row.unit, quantity: String(Number(row.actual)),
+  }));
+  const acknowledged = Boolean(localAttempt && progress?.request_id === localAttempt.request && progress.state !== 'pending');
+  const serverAttempt = !editedCounts && progress?.state === 'pending' ?
+    { request: progress.request_id, lines: serverLines } : null;
+  const prior = (acknowledged ? null : localAttempt) || serverAttempt;
+  const counts = editedCounts || Object.fromEntries((prior?.lines || serverLines)
+    .map(row => [JSON.stringify([row.code, row.unit]), row.quantity]));
+  useEffect(() => {
+    if (acknowledged) {
+      setLocalAttempt(null);
+      try { localStorage.removeItem(key); } catch { /* The server retains the receipt. */ }
+    }
+  }, [acknowledged, key]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [locallyStocked, setStocked] = useState(false);
   const stocked = locallyStocked || progress?.state === 'stocked' || progress?.state === 'included_in_count';
   const running = useRef(false);
   function remember(value: SavedCount | null) {
-    setPrior(value);
+    setLocalAttempt(value);
     try {
       if (value) localStorage.setItem(key, JSON.stringify(value));
       else localStorage.removeItem(key);
@@ -56,9 +63,8 @@ export default function ManagerPurchaseReceipt({ shipment, progress, storeId, pu
       return;
     }
     lines.sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : a.unit.localeCompare(b.unit));
-    const signature = JSON.stringify(lines);
-    const request = prior && (prior.signature === signature || progress?.state === 'pending') ? prior.request : crypto.randomUUID();
-    remember({ signature, request, lines });
+    const request = prior?.request || crypto.randomUUID();
+    remember({ request, lines });
     running.current = true;
     setBusy(true);
     try {
@@ -73,7 +79,7 @@ export default function ManagerPurchaseReceipt({ shipment, progress, storeId, pu
           data.state === 'included_in_count' ? '这批已包含在最近实盘，无需再次增加库存' :
           data.state === 'stocked' ? '本批实收已入本店库存' : '本批实收已经入库');
       } else if (data.state === 'quantity_mismatch') {
-        remember(null); setMessage('实点与实发有差异，待核对，尚未登记入库'); onStocked();
+        remember(null); setCounts(counts); setMessage('实点与实发有差异，待核对，尚未登记入库'); onStocked();
       } else setMessage('入库回执待核对，请用原请求再查');
     } catch {
       setMessage('入库回执待核对，请保留本批数量，用原请求再查');
