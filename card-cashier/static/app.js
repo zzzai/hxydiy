@@ -697,7 +697,7 @@ function drawBasket() {
 function updateAdminManual() {
   const total = totalOf(cartLines());
   const ready =
-    ui.user?.role === "admin" &&
+    ["admin", "cashier"].includes(ui.user?.role) &&
     Boolean(ui.member) &&
     ui.cart.size > 0 &&
     total > 0 &&
@@ -1010,7 +1010,7 @@ async function sendSaleCode() {
   }
 }
 async function submitAdminManual() {
-  if (ui.user?.role !== "admin" || !ui.member || !ui.cart.size || ui.busy || ui.sending) return;
+  if (!["admin", "cashier"].includes(ui.user?.role) || !ui.member || !ui.cart.size || ui.busy || ui.sending) return;
   const lines = cartLines();
   const total = totalOf(lines);
   const ref = $("admin-evidence-ref").value.trim();

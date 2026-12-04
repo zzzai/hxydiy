@@ -29,12 +29,12 @@ class ManualGiftDebitTests(CashierHttpCase):
             "verified": True,
         }
 
-    def test_admin_can_post_one_audited_gift_debit_without_sms(self):
-        response = self.post("boss", "manual-debits", self.debit)
+    def test_cashier_can_post_one_audited_gift_debit_without_sms(self):
+        response = self.post("till", "manual-debits", self.debit)
         self.assertEqual(response.status_code, 200, response.json)
         receipt = response.json
         self.assertEqual((receipt["amount"], receipt["before"], receipt["after"]), (6998, 7000, 2))
-        self.assertEqual(receipt["verification"], "管理员核验")
+        self.assertEqual(receipt["verification"], "收银员凭证核销")
         self.assertEqual(receipt["gift"], {"external_paid": 0, "note": "店长知悉"})
         self.assertEqual(self.messages, [])
         with cashier.read(self.state) as db:
@@ -42,13 +42,12 @@ class ManualGiftDebitTests(CashierHttpCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM manual_debits").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT available FROM gift_balances WHERE card_id=(SELECT id FROM cards WHERE tail='9999')").fetchone()[0], 2)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE action='manual_gift_debit'").fetchone()[0], 1)
-        again = self.post("boss", "manual-debits", self.debit)
+        again = self.post("till", "manual-debits", self.debit)
         self.assertEqual((again.status_code, again.json["id"]), (200, receipt["id"]))
-        self.assertEqual(self.post("till", "manual-debits", self.debit).status_code, 403)
-        self.assertEqual(self.post("boss", "manual-debits", {**self.debit, "key": str(uuid.uuid4()),
+        self.assertEqual(self.post("till", "manual-debits", {**self.debit, "key": str(uuid.uuid4()),
                                                               "evidence_ref": ""}).status_code, 409)
         for who in ("till", "boss"):
             history = self.get(who, "history").json["items"]
-            self.assertEqual(history[0]["verification"], "管理员核验")
+            self.assertEqual(history[0]["verification"], "收银员凭证核销")
         found = self.get("till", "history?q=9999").json["items"]
-        self.assertEqual((found[0]["id"], found[0]["verification"]), (receipt["id"], "管理员核验"))
+        self.assertEqual((found[0]["id"], found[0]["verification"]), (receipt["id"], "收银员凭证核销"))

@@ -225,7 +225,7 @@ CREATE TRIGGER IF NOT EXISTS debit_requires_member_proof BEFORE INSERT ON debits
             AND NOT EXISTS (SELECT 1 FROM card_phones WHERE card_id=NEW.card_id)
             AND NOT EXISTS (SELECT 1 FROM member_claims WHERE card_id=NEW.card_id AND status IN ('active','pending')))
         AND NOT EXISTS (SELECT 1 FROM manual_debits md JOIN staff a ON a.id=md.admin_id
-            AND a.role='admin' AND a.active=1
+            AND a.active=1
             WHERE NEW.root_id IS NULL AND md.order_key=NEW.request_key AND md.admin_id=NEW.staff_id
             AND md.card_id=NEW.card_id AND md.fingerprint=NEW.fingerprint AND md.lines=NEW.lines
             AND md.amount=NEW.amount AND md.before_amount=NEW.before_amount)

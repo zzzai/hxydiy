@@ -43,7 +43,7 @@ def entries(db, staff, query, exact=False):
         END AS final_items,
         CASE WHEN r.id IS NOT NULL THEN COALESCE((SELECT prev.proposed FROM requests prev WHERE prev.debit_id=root.id
             AND prev.id<r.id AND prev.status='approved' ORDER BY prev.id DESC LIMIT 1),root.lines) END AS prior,
-        CASE WHEN md.id IS NOT NULL THEN '管理员核验' WHEN m.id IS NOT NULL THEN '人工核验'
+        CASE WHEN md.id IS NOT NULL AND mad.role='admin' THEN '管理员核验' WHEN md.id IS NOT NULL THEN '收银员凭证核销' WHEN m.id IS NOT NULL THEN '人工核验'
              WHEN p.order_key IS NOT NULL THEN '消费密码' ELSE '短信验证' END AS verification
         FROM debits d JOIN cards c ON c.id=d.card_id LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key
         LEFT JOIN pin_authorizations p ON p.order_key=d.request_key

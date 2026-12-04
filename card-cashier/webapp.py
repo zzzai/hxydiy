@@ -324,7 +324,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         return manual_sales.submit(db, key, staff, payload("card", "items", "before", "expected_total", "key",
                                                            "no_phone", "evidence_type", "evidence_ref"))
 
-    @api("manual-debits", post=True, roles=("admin",), mutation=True)
+    @api("manual-debits", post=True, roles=("cashier", "admin"), mutation=True)
     def manual_debit(db, staff):
         body = payload("card", "items", "before", "expected_total", "key", "evidence_type",
                        "evidence_ref", "reason", "verified",

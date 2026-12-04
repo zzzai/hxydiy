@@ -179,7 +179,7 @@ def record(db, card, actor, key, fingerprint, amount, lines, parent=None, *, gif
 def receipt(db, debit_id):
     r = db.execute("SELECT d.*,s.username,c.tail,COALESCE(m.id,md.id) AS manual_id,"
                    "COALESCE(v.username,a.username,mad.username) AS approver,p.claim_id AS pin_claim,"
-                   "md.id AS manual_debit_id,os.username AS original_staff,u.username AS change_requester "
+                   "md.id AS manual_debit_id,mad.role AS manual_role,os.username AS original_staff,u.username AS change_requester "
                    "FROM debits d JOIN staff s ON d.staff_id=s.id JOIN cards c ON d.card_id=c.id "
                    "LEFT JOIN pin_authorizations p ON p.order_key=d.request_key "
                    "LEFT JOIN manual_sales m ON m.order_key=d.request_key LEFT JOIN staff a ON a.id=m.reviewer "
@@ -198,8 +198,9 @@ def receipt(db, debit_id):
             "original_staff": r["original_staff"], "change_requester": r["change_requester"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
-            "verification": ("管理员核验" if r["manual_debit_id"]
-                             else "人工核验" if r["manual_id"] else "消费密码" if r["pin_claim"] else "短信验证"),
+            "verification": (("管理员核验" if r["manual_role"] == "admin" else "收银员凭证核销")
+                             if r["manual_debit_id"] else "人工核验" if r["manual_id"]
+                             else "消费密码" if r["pin_claim"] else "短信验证"),
             "effective_items": json.loads(approved["proposed"]) if approved else items,
             "revision": approved["id"] if approved else 0, "last_request_id": latest["id"] if latest else None,
             "pending_request_id": latest["id"] if latest and latest["status"] == "pending" else None}

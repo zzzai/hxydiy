@@ -35,7 +35,7 @@ def existing(db, order_key, admin_id):
     if not row:
         return None
     if row["admin_id"] != admin_id:
-        raise RuleError("这笔手工扣减由其他管理员提交", 409)
+        raise RuleError("这笔手工扣减由其他账号提交", 409)
     debit = db.execute("SELECT id FROM debits WHERE request_key=?", (order_key,)).fetchone()
     if debit is None:
         raise RuleError("手工扣减记录存在但未入账，请检查账本", 409)
@@ -45,9 +45,9 @@ def existing(db, order_key, admin_id):
 def post(db, admin, card, order_key, fingerprint, amount, lines,
          evidence_type, evidence_ref, reason):
     """Post one administrator-verified gift debit inside the caller's transaction."""
-    if db.execute("SELECT 1 FROM staff WHERE id=? AND role='admin' AND active=1",
+    if db.execute("SELECT 1 FROM staff WHERE id=? AND role IN ('admin','cashier') AND active=1",
                   (admin["id"],)).fetchone() is None:
-        raise RuleError("仅管理员可执行赠送金手工扣减", 403)
+        raise RuleError("当前账号不能执行赠送金手工扣减", 403)
     evidence_type, evidence_ref, reason = evidence(evidence_type, evidence_ref, reason)
     previous = existing(db, order_key, admin["id"])
     if previous:
