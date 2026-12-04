@@ -28,7 +28,7 @@ def proof(key, challenge, value):
 def reserve(db, key, actor, card, order, fingerprint, amount):
     contact = db.execute("SELECT * FROM card_phones WHERE card_id=?", (card["id"],)).fetchone()
     if not contact:
-        raise RuleError("这张卡缺少经核实的完整手机号，可查余额，请联系管理员核实原店留号", 409)
+        raise RuleError("这张卡尚未核实原留手机号，请补齐后再发送验证码", 409)
     now = int(time.time())
     db.execute("DELETE FROM sms_challenges WHERE created<? AND status!='used'", (now - 86400,))
     count, last = db.execute("SELECT COUNT(*), MAX(created) FROM sms_challenges WHERE phone_hash=? AND created>?",

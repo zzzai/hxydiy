@@ -1,5 +1,8 @@
 "use strict";
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const path = require("node:path");
 const { chromium } = require("playwright");
 
 async function run(origin, width) {
@@ -82,8 +85,51 @@ async function run(origin, width) {
     await page.waitForLoadState("networkidle");
     await check("乙方测试");
     assert.equal(await pair("手机号").innerText(), "139****1234");
-    assert.equal(await id("start-sale").isVisible(), false);
-    await id("switch-card").click();
+    await page.getByRole("button", { name: "选项目收银", exact: true }).click();
+    await page.getByRole("button", { name: "添加初级专业70分钟", exact: true }).click();
+    await page.getByRole("button", { name: "添加修脚30分钟", exact: true }).click();
+    if (width <= 760) await id("mobile-cart").click();
+    await page.getByRole("button", { name: "增加初级专业70分钟加钟次数" }).click();
+    assert.equal(await id("sum").innerText(), "¥379.70");
+    assert.equal(await id("after").innerText(), "¥220.30");
+    assert((await id("phone-required").innerText()).includes("尚未扣款"));
+    assert.equal(await id("send-code").isVisible(), false);
+    assert.equal(await id("charge").isEnabled(), false);
+    await id("recheck-phone").click();
+    await id("checkout-status").getByText("手机号仍待核实，本单项目已保留。").waitFor();
+    assert.equal(await id("sum").innerText(), "¥379.70");
+    assert.deepEqual(writes, []);
+
+    // Supplement the original phone only in the disposable test ledger.
+    const contacts = [{ number: "000010002", phone: "13911111234" }];
+    const sha256 = createHash("sha256").update(JSON.stringify(contacts)).digest("hex");
+    execFileSync(
+      process.argv[5],
+      [
+        path.join(__dirname, "..", "manage.py"),
+        "--state",
+        process.argv[4],
+        "bind-phones",
+        "--sha256",
+        sha256,
+        "--count",
+        "1",
+      ],
+      { input: JSON.stringify({ sha256, contacts }) },
+    );
+    await id("recheck-phone").click();
+    await id("send-code").waitFor();
+    assert.equal(await id("phone-required").isVisible(), false);
+    assert.equal(await id("sum").innerText(), "¥379.70");
+    assert.equal(await id("after").innerText(), "¥220.30");
+    assert.equal(await id("basket").locator(".cart-row").count(), 2);
+    assert.deepEqual(writes, []);
+    await id("send-code").click();
+    await id("sms-code").fill("654321");
+    await id("charge").click();
+    await id("receipt").getByText("已扣款 ¥379.70").waitFor();
+    const saleRequests = ["quote", "debit-code", "debits"];
+    assert.deepEqual(writes, saleRequests);
     assert.equal(await id("profile-fields").textContent(), "");
     await exactCard();
     assert((await id("member").innerText()).includes("原卡号 000010001"));
@@ -93,13 +139,13 @@ async function run(origin, width) {
     assert.equal(await pair("赠送金余额").innerText(), "70.00");
     assert.equal(await pair("转入本金").innerText(), "¥600.00");
     assert.equal(await pair("总充值金额").innerText(), "800.00");
-    assert.deepEqual(writes, []);
+    assert.deepEqual(writes, saleRequests);
     await id("start-sale").click();
     assert(!(await id("member").innerText()).includes("13900001234"));
     await page.getByRole("button", { name: "添加初级专业70分钟" }).click();
     await id("view-profile").click();
     await check("甲方测试");
-    assert.deepEqual(writes, []);
+    assert.deepEqual(writes, saleRequests);
     await id("start-sale").click();
     if (width <= 760) await id("mobile-cart").click();
     assert.equal(await id("sum").innerText(), "¥199.90");
@@ -121,7 +167,7 @@ async function run(origin, width) {
     await exactCard();
     assert.equal(await id("start-sale").isVisible(), false);
     assert((await id("member-receipts").innerText()).includes("¥199.90"));
-    assert.deepEqual(writes, ["quote", "debit-code", "debits"]);
+    assert.deepEqual(writes, [...saleRequests, ...saleRequests]);
     assert.deepEqual(errors, []);
     console.log("Member profile, role, checkout and selection race verified at " + width + "px");
   } finally {

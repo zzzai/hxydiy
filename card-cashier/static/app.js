@@ -211,6 +211,7 @@ function resetSale(focus = false) {
   $("pending-message").textContent = "";
   $("start-sale").disabled = false;
   $("refresh-member").disabled = false;
+  $("recheck-phone").disabled = false;
   $("sale-menu").replaceChildren();
   $("basket").replaceChildren();
   $("sms-instruction").textContent = "";
@@ -262,15 +263,19 @@ function showProfile(focus = true) {
   $("sale-layout").hidden = true;
   $("view-profile").hidden = true;
   $("member-profile").hidden = false;
-  $("start-sale").hidden = ui.user.role !== "cashier" || Boolean(c.checkout_blocked);
-  $("start-sale").textContent = ui.cart.size ? "继续本单收银" : "为该会员收银";
+  $("start-sale").hidden = !c.can_select_items;
+  $("start-sale").textContent = ui.cart.size ? "继续本单收银" : "选项目收银";
   const unresolved = Boolean(pending());
   if (unresolved) $("start-sale").textContent = "继续原单验证";
   $("profile-recover").hidden = !unresolved;
   $("profile-close").hidden = !unresolved;
   inlineStatus(
     "profile-status",
-    [c.checkout_blocked, unresolved ? "上一笔收银结果待确认，请先核对。" : ""]
+    [
+      c.can_select_items && !c.sms_ready ? "可先选项目并核对金额。" : "",
+      c.checkout_blocked,
+      unresolved ? "上一笔收银结果待确认，请先核对。" : "",
+    ]
       .filter(Boolean)
       .join(" "),
   );
@@ -302,25 +307,40 @@ function showProfile(focus = true) {
     $("selected-card").scrollIntoView({ block: "nearest" });
   }
 }
-async function refreshProfile() {
+async function refreshProfile(keepCheckout = false) {
   const member = ui.member;
   if (!member || ui.busy || ui.sending || ui.submitting || $("refresh-member").disabled) return;
-  if ($("member-profile").hidden) showProfile();
+  if (!keepCheckout && $("member-profile").hidden) showProfile();
   $("refresh-member").disabled = true;
+  $("recheck-phone").disabled = true;
   $("start-sale").disabled = true;
-  inlineStatus("profile-status", "正在核对最新余额和原留手机号…");
+  const status = keepCheckout ? saleStatus : (message) => inlineStatus("profile-status", message);
+  status("正在核对最新余额和原留手机号…");
   try {
     const current = await api("member", { card: ui.number });
     if (ui.member !== member) return;
-    if (current.balance !== member.balance && !pending()) resetProof();
     ui.member = current;
-    showProfile(false);
+    if (
+      (current.balance !== member.balance || current.sms_ready !== member.sms_ready) &&
+      !pending()
+    )
+      resetProof();
+    if (keepCheckout && current.can_select_items) {
+      showMember();
+      drawBasket();
+      saleStatus(
+        current.sms_ready
+          ? "原留手机号已核实，请核对金额后发送验证码。"
+          : "手机号仍待核实，本单项目已保留。",
+      );
+    } else showProfile(false);
     $("start-sale").disabled = false;
   } catch (err) {
-    if (ui.member === member) inlineStatus("profile-status", err.message + " 请刷新资料后再收银。");
-  } finally {
-    if (ui.member?.ref === member.ref) $("refresh-member").disabled = false;
+    if (ui.member !== member) return;
+    status(err.message + " 请重新检查资料。");
   }
+  $("refresh-member").disabled = false;
+  $("recheck-phone").disabled = false;
 }
 function drawMemberReceipts(history) {
   const box = $("member-receipts");
@@ -369,7 +389,7 @@ function startSale() {
   if (
     !ui.member ||
     ui.user?.role !== "cashier" ||
-    ui.member.checkout_blocked ||
+    !ui.member.can_select_items ||
     ui.sending ||
     ui.busy ||
     ui.submitting ||
@@ -499,7 +519,8 @@ function drawBasket() {
   $("after").textContent = remaining >= 0 ? money(remaining) : "—";
   $("shortfall").textContent = remaining < 0 ? "余额不足，还差 " + money(-remaining) : "";
   $("shortfall").hidden = remaining >= 0;
-  $("payment").hidden = remaining < 0;
+  $("phone-required").hidden = ui.member.sms_ready;
+  $("payment").hidden = remaining < 0 || !ui.member.sms_ready;
   const qty = lines.reduce((n, l) => n + l.qty, 0);
   $("mobile-cart").hidden = !qty;
   $("mobile-total").textContent = qty + " 份　" + money(total);
@@ -525,10 +546,14 @@ function updatePayment() {
       : ui.challenge
         ? "重新发送验证码"
         : "发送验证码";
-  send.disabled = ui.sending || ui.busy || wait > 0 || !ui.cart.size;
+  send.disabled = !ui.member?.sms_ready || ui.sending || ui.busy || wait > 0 || !ui.cart.size;
   send.className = ui.challenge ? "quiet resend" : "primary wide";
   $("charge").disabled =
-    ui.busy || ui.sending || !ui.challenge || !/^[0-9]{6}$/.test($("sms-code").value);
+    !ui.member?.sms_ready ||
+    ui.busy ||
+    ui.sending ||
+    !ui.challenge ||
+    !/^[0-9]{6}$/.test($("sms-code").value);
   $("switch-card").disabled = ui.busy || ui.sending;
   $("view-profile").disabled = ui.busy || ui.sending;
 }
@@ -685,7 +710,7 @@ async function recoverReceipt() {
       ui.member = card;
       resetProof();
       showMember();
-      if (!$("member-profile").hidden || card.checkout_blocked) showProfile();
+      if (!$("member-profile").hidden || !card.can_select_items) showProfile();
       drawBasket();
       saleStatus("原单未扣款，余额已更新。请核对金额后重新结账。");
       return;
@@ -733,7 +758,7 @@ async function sendSaleCode() {
       ui.member = current;
       expireProof("");
       showMember();
-      if (current.checkout_blocked) showProfile();
+      if (!current.can_select_items) showProfile();
       drawBasket();
       saleStatus("金额或余额已更新，请核对后再次发送验证码。");
       return;
@@ -1413,8 +1438,9 @@ for (const b of document.querySelectorAll(".password-toggle")) {
 }
 on("lookup", "submit", () => searchCards());
 on("start-sale", "click", startSale);
-on("view-profile", "click", refreshProfile);
-on("refresh-member", "click", refreshProfile);
+on("view-profile", "click", () => refreshProfile());
+on("refresh-member", "click", () => refreshProfile());
+on("recheck-phone", "click", () => refreshProfile(true));
 on("more-member-receipts", "click", moreMemberReceipts);
 on("profile-recover", "click", recoverReceipt);
 for (const id of ["profile-close", "close-order", "pending-close"]) on(id, "click", closePending);

@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -80,14 +81,23 @@ class MemberProfileTests(unittest.TestCase):
         self.attach(self.batch)
         with cashier.read(self.state) as db:
             original = cashier.find_card(db, cashier.card_hash(self.key, self.batch["profiles"][0]["卡号"]))
-            self.assertFalse(member_profile.detail(db, self.key, original)["checkout_blocked"])
+            def cashier_view(card):
+                return member_profile.detail(db, self.key, card, role="cashier")
+            self.assertFalse(cashier_view(original)["checkout_blocked"])
+            self.assertTrue(cashier_view(original)["can_select_items"])
             with patch("cashier.balance", return_value=0):
-                self.assertIn("为零", member_profile.detail(db, self.key, original)["checkout_blocked"])
+                detail = cashier_view(original)
+                self.assertIn("为零", detail["checkout_blocked"])
+                self.assertFalse(detail["can_select_items"])
             expired = {**original, "expiry": "2000-01-01"}
-            self.assertIn("到期", member_profile.detail(db, self.key, expired)["checkout_blocked"])
+            detail = cashier_view(expired)
+            self.assertIn("到期", detail["checkout_blocked"])
+            self.assertFalse(detail["can_select_items"])
         cashier.set_mode(self.state, "pending")
         with cashier.read(self.state) as db:
-            self.assertIn("尚未启用", member_profile.detail(db, self.key, original)["checkout_blocked"])
+            detail = member_profile.detail(db, self.key, original, role="cashier")
+            self.assertIn("尚未启用", detail["checkout_blocked"])
+            self.assertFalse(detail["can_select_items"])
 
     def test_search_is_masked_and_each_role_can_read_only_the_selected_original(self):
         app = create_app(self.state, "https://store.test")
@@ -110,6 +120,7 @@ class MemberProfileTests(unittest.TestCase):
                 missing = post(client, "member", card, token).json
                 self.assertEqual(missing["groups"], [])
                 self.assertTrue(missing["checkout_blocked"])
+                self.assertFalse(missing["can_select_items"])
                 quote = {"card": card["card"], "items": [{"sku":"feet","qty":1,"extra":0}]}
                 self.assertEqual(post(client, "quote", quote, token).status_code, 409)
                 self.attach(self.batch)
@@ -123,6 +134,36 @@ class MemberProfileTests(unittest.TestCase):
                 self.assertEqual((detail["opening"], detail["balance"], detail["spent"], detail["debit_count"]),
                                  (60000, 60000, 0, 0))
                 self.assertEqual(bool(detail["checkout_blocked"]), original["手机号"].startswith("139*"))
+                self.assertEqual(detail["can_select_items"], role == "cashier")
+                self.assertEqual(detail["sms_ready"], "*" not in original["手机号"])
+                if role == "admin":
+                    quote = {"card": match["selection"], "items": [{"sku": "feet", "qty": 1, "extra": 0}]}
+                    self.assertEqual(post(client, "quote", quote, token).status_code, 403)
         with cashier.read(self.state) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sms_challenges").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], 0)
+
+    def test_unbound_member_can_preview_items_without_sending_sms_or_spending(self):
+        self.attach(self.batch)
+        cashier.add_staff(self.state, "cashier", "synthetic-credential", "cashier")
+        messages = []
+        origin = "https://store.test"
+        client = create_app(self.state, origin, sms_sender=lambda *args: messages.append(args)).test_client()
+        headers = {"Origin": origin}
+        def post(endpoint, body):
+            return client.post("/card/api/" + endpoint, base_url=origin, headers=headers, json=body)
+        headers["X-Card-CSRF"] = post("login", {"username": "cashier", "password": "synthetic-credential"}).json["csrf"]
+        card = post("search", {"query": "000010002"}).json["matches"][0]["selection"]
+        items = [{"sku": "basic70", "qty": 1, "extra": 1}, {"sku": "feet", "qty": 1, "extra": 0}]
+        sale = {"card": card, "items": items}
+        quote = post("quote", sale)
+        self.assertEqual(quote.status_code, 200)
+        self.assertEqual((quote.json["total"], quote.json["before"], quote.json["after"]), (37970, 60000, 22030))
+        sale.update(key=str(uuid.uuid4()), before=60000)
+        self.assertEqual(post("debit-code", sale).status_code, 409)
+        self.assertEqual(post("debits", {**sale, "verified": True}).status_code, 422)
+        self.assertEqual(messages, [])
+        detail = post("member", {"card": card}).json
+        self.assertEqual((detail["balance"], detail["debit_count"]), (60000, 0))
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sms_challenges").fetchone()[0], 0)

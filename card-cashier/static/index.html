@@ -151,7 +151,7 @@
             <div class="profile-heading">
               <h2 id="profile-title" tabindex="-1">会员详情</h2>
               <button type="button" class="soft" id="refresh-member">刷新资料</button>
-              <button type="button" class="primary" id="start-sale" hidden>为该会员收银</button>
+              <button type="button" class="primary" id="start-sale" hidden>选项目收银</button>
             </div>
             <p id="profile-status" role="status" hidden></p>
             <button type="button" class="soft" id="profile-recover" hidden>
@@ -186,9 +186,13 @@
               </div>
               <div id="basket"></div>
               <div id="totals" hidden>
-                <div class="total"><span>本次扣款</span><strong id="sum"></strong></div>
-                <div class="stat"><span>扣后余额</span><strong id="after"></strong></div>
+                <div class="total"><span>项目合计</span><strong id="sum"></strong></div>
+                <div class="stat"><span>预计扣后余额</span><strong id="after"></strong></div>
                 <p id="shortfall" class="attention" hidden></p>
+                <div id="phone-required" hidden>
+                  <p class="attention">本单尚未扣款。请联系管理员核实并补齐原留手机号，再发送验证码。</p>
+                  <button type="button" class="soft wide" id="recheck-phone">重新检查手机号</button>
+                </div>
                 <div id="payment">
                   <p id="sms-instruction"></p>
                   <button type="button" class="primary wide" id="send-code">发送验证码</button>

@@ -38,11 +38,15 @@ def run(width, scenario):
         try:
             with patch("sms.secrets.randbelow", return_value=654321), patch("sms.RESEND", 0 if scenario == "operations_flow" else 60):
                 script = Path(__file__).with_name(scenario + ".cjs")
-                subprocess.run(["node", str(script), origin, str(width)], env=os.environ, check=True, timeout=150)
+                command = ["node", str(script), origin, str(width)]
+                if scenario == "member_flow":
+                    command += [str(state), sys.executable]
+                subprocess.run(command, env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
-                expected = (2, 33980) if scenario == "operations_flow" else (1, 19990)
+                expected = (2, 33980) if scenario == "operations_flow" else (2, 57960)
                 assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
-                assert messages == [("13900001234", "654321")] * (3 if scenario == "operations_flow" else 1)
+                phones = ["13900001234"] * 3 if scenario == "operations_flow" else ["13911111234", "13900001234"]
+                assert messages == [(phone, "654321") for phone in phones]
         finally:
             server.shutdown()
             server.server_close()

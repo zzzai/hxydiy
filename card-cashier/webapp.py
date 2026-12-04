@@ -196,7 +196,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
     def member(db, staff):
         db.execute("BEGIN")
         card = selected_card(db, payload("card")["card"])
-        view = member_profile.detail(db, key, card)
+        view = member_profile.detail(db, key, card, role=staff["role"])
         view["history"] = receipt_page(db, staff, ["d.card_id=?"], [card["id"]], 5)
         return view
 
