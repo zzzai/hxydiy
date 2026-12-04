@@ -169,13 +169,19 @@ function concealPasswords() {
     b.setAttribute("aria-label", b.dataset.field === "password" ? "显示登录密码" : "显示新密码");
   }
 }
+function missingCustomDescription(order) {
+  return order?.items?.some((line) => line.sku === customSku && !line.description);
+}
 function storedSelection(line) {
   const selection = { qty: line.qty, extra: line.extra };
-  if (line.sku === customSku) selection.amount_fen = line.price;
+  if (line.sku === customSku) {
+    selection.amount_fen = line.price;
+    if (line.description) selection.description = line.description;
+  }
   return selection;
 }
 function lineText(l) {
-  if (l.sku === customSku) return l.name + " · 手输金额 " + money(l.price);
+  if (l.sku === customSku) return l.name + " · " + (l.description || "原单未填说明") + " · 手输金额 " + money(l.price);
   return (
     l.name + " " + l.minutes + "分钟 × " + l.qty + (l.extra ? "，加钟 " + l.extra + " 次" : "")
   );
@@ -511,12 +517,19 @@ function openCustomAmount(correction) {
   if (correction ? locked() : !canEditCart()) return;
   const selection = correction ? ui.changeLines : ui.cart;
   const existing = selection.get(customSku);
-  const dialog = $("custom-dialog"), input = $("custom-amount");
+  const dialog = $("custom-dialog"), input = $("custom-amount"), descriptionInput = $("custom-description");
+  descriptionInput.value = existing?.description || "";
   input.value = existing ? (existing.amount_fen / 100).toFixed(2) : "";
   inlineStatus("custom-error");
-  $("custom-save").textContent = existing ? "保存金额" : correction ? "加入更正清单" : "加入本单";
+  $("custom-save").textContent = existing ? "保存修改" : correction ? "加入更正清单" : "加入本单";
   $("custom-form").onsubmit = (event) => {
     event.preventDefault();
+    const description = descriptionInput.value.trim();
+    if (!description || [...description].length > 60 || /[\p{C}\p{Z}]/u.test(description.replaceAll(" ", ""))) {
+      inlineStatus("custom-error", "请用一行填写具体项目或产品，最多 60 个字。");
+      descriptionInput.focus();
+      return;
+    }
     const value = input.value.trim().replace(/^\./, "0.");
     const parts = /^(\d+)(?:\.(\d{0,2}))?$/.exec(value);
     const amount = parts ? Number(parts[1]) * 100 + Number((parts[2] || "").padEnd(2, "0")) : 0;
@@ -526,8 +539,9 @@ function openCustomAmount(correction) {
       return;
     }
     dialog.close();
-    if (existing?.amount_fen === amount || (correction ? locked() : !canEditCart())) return;
-    const line = { qty: 1, extra: 0, amount_fen: amount };
+    if (existing?.amount_fen === amount && existing.description === description) return;
+    if (correction ? locked() : !canEditCart()) return;
+    const line = { qty: 1, extra: 0, amount_fen: amount, description };
     if (correction) {
       selection.set(customSku, line);
       drawChange();
@@ -536,8 +550,8 @@ function openCustomAmount(correction) {
     }
   };
   dialog.showModal();
-  input.focus();
-  input.select();
+  descriptionInput.focus();
+  descriptionInput.select();
 }
 function stepper(s, field, value, adjust) {
   const ctrl = el("div", undefined, "stepper");
@@ -561,11 +575,11 @@ function editableLine(s, l, adjust, correction = false) {
   const row = el("div", undefined, "cart-row");
   const head = el("div", undefined, "stat");
   if (s.sku === customSku) {
-    head.append(el("strong", s.name), el("b", money(l.amount_fen)));
+    head.append(el("strong", l.description || "原单未填说明"), el("b", money(l.amount_fen)));
     const actions = el("div", undefined, "actions");
-    actions.append(button("修改金额", () => openCustomAmount(correction)),
+    actions.append(button("编辑自定义项目", () => openCustomAmount(correction)),
                    button("移除项目", () => adjust(s.sku, "qty", -1), "quiet"));
-    row.append(head, actions);
+    row.append(head, el("small", s.name), actions);
     return row;
   }
   head.append(
@@ -644,7 +658,8 @@ function updatePayment() {
   const pin = ui.member?.pin_ready;
   if (pin) send.textContent = "核对本单并输入消费密码";
   send.hidden = Boolean(pin && ui.quote);
-  send.disabled = (!ui.member?.sms_ready && !pin) || ui.sending || ui.busy || (!pin && wait > 0) || !ui.cart.size;
+  send.disabled = (!ui.member?.sms_ready && !pin) || ui.sending || ui.busy || (!pin && wait > 0) ||
+    !ui.cart.size || missingCustomDescription(pending());
   send.className = ui.challenge ? "quiet resend" : "primary wide";
   $("charge").disabled =
     (!ui.member?.sms_ready && !pin) ||
@@ -747,7 +762,6 @@ async function showSelectedMember(selection, c) {
   $("matches").replaceChildren();
   $("lookup-panel").hidden = true;
   $("selected-card").hidden = false;
-  $("switch-card").textContent = "查其他会员";
   ui.cart = new Map((order?.items || []).map(({ sku, ...selection }) => [sku, selection]));
   resetProof();
   if (order) {
@@ -825,15 +839,18 @@ async function recoverReceipt() {
     }
   }
   ui.order = order.key;
+  const message = missingCustomDescription(order)
+    ? "上一笔自定义项目未填说明，且暂未查到扣款。请先结束未入账单，再重新开单填写说明。"
+    : "暂未查到扣款记录。可以继续原单，或结束未入账单。";
   if (!$("member-profile").hidden)
     inlineStatus(
       "profile-status",
-      [ui.member?.checkout_blocked, "暂未查到扣款记录。可以继续原单，或结束未入账单。"]
+      [ui.member?.checkout_blocked, message]
         .filter(Boolean)
         .join(" "),
     );
   if (!ui.member) inlineStatus("pending-message", "暂未查到扣款记录，请核对原单或结束未入账单。");
-  saleStatus("暂未查到扣款记录。可以继续原单，或结束未入账单。");
+  saleStatus(message);
 }
 async function sendSaleCode() {
   if (
@@ -992,7 +1009,7 @@ function changedItems() {
     lines.some((line) => {
       const next = ui.changeLines.get(line.sku);
       return !next || next.qty !== line.qty || next.extra !== line.extra ||
-        (line.sku === customSku && next.amount_fen !== line.price);
+        (line.sku === customSku && (next.amount_fen !== line.price || next.description !== line.description));
     })
   );
 }
@@ -1785,10 +1802,12 @@ on("switch-card", "click", async () => {
   if (locked()) return;
   if (pending()) {
     await recoverReceipt();
+    if (pending()) notify("请先核对上一笔扣款结果，或结束未入账单，再返回查会员。");
     return;
   }
-  if ((ui.cart.size || claimDirty) && !window.confirm("换卡会清空本单项目和未提交的认领资料，确定换卡？")) return;
+  if ((ui.cart.size || claimDirty) && !window.confirm("返回查会员会清空当前会员的未提交内容。确定返回？")) return;
   resetSale(true);
+  $("lookup").scrollIntoView({ block: "nearest" });
 });
 for (const tab of document.querySelectorAll("button[data-group]")) {
   tab.addEventListener("click", () => {
@@ -1838,6 +1857,12 @@ for (const id of ["pending-only", "all-requests"])
     return requestsPage(false);
   });
 on("cancel-change", "click", () => openTab("history"));
+$("custom-description").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    $("custom-amount").focus();
+  }
+});
 on("custom-project", "click", () => openCustomAmount(false));
 on("custom-cancel", "click", () => $("custom-dialog").close());
 on("change-add", "click", () => {

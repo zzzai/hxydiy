@@ -214,15 +214,19 @@ def close_order(db, actor, key):
     return result
 
 
-def sale_details(db, key_bytes, actor, body):
+def order_key(body):
+    try:
+        return str(uuid.UUID(body["key"]))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        raise RuleError("缺少有效的收银单标识") from None
+
+
+def sale_details(db, key_bytes, actor, body, *, previous_lines=()):
     lookup = phonebook.selector(key_bytes, body.get("card"), card_hash)
     if type(body.get("before")) is not int:
         raise RuleError("请先核对本人主卡和扣款预览")
-    try:
-        key = str(uuid.UUID(body["key"]))
-    except (KeyError, ValueError, TypeError, AttributeError):
-        raise RuleError("缺少有效的收银单标识") from None
-    lines, total = calculate(body.get("items"))
+    key = order_key(body)
+    lines, total = calculate(body.get("items"), previous_lines=previous_lines)
     fp = hashlib.sha256(json.dumps([lookup, actor, body["before"], lines], sort_keys=True).encode()).hexdigest()
     card = find_card(db, lookup)
     if db.execute("SELECT 1 FROM closed_orders WHERE staff_id=? AND request_key=?", (actor, key)).fetchone():
@@ -258,8 +262,9 @@ def debit(db, key_bytes, actor, body):
     from member_claims import authorize_payment
     if body.get("verified") is not True:
         raise RuleError("请先核对本人主卡和扣款预览")
-    card, key, fp, total, lines = sale_details(db, key_bytes, actor, body)
-    existing = db.execute("SELECT id,fingerprint FROM debits WHERE request_key=?", (key,)).fetchone()
+    existing = db.execute("SELECT id,staff_id,fingerprint,lines FROM debits WHERE request_key=?", (order_key(body),)).fetchone()
+    previous = json.loads(existing["lines"]) if existing and existing["staff_id"] == actor else ()
+    card, key, fp, total, lines = sale_details(db, key_bytes, actor, body, previous_lines=previous)
     if existing:
         if not hmac.compare_digest(existing["fingerprint"], fp):
             raise RuleError("此收银单已用于其他扣款", 409)
@@ -300,7 +305,6 @@ def assign_receipt(db, actor, body):
 
 
 def request_change(db, actor, body):
-    lines, total = ([], 0) if body.get("items") == [] else calculate(body.get("items"))
     reason = reason_text(body.get("reason"))
     original = db.execute("SELECT d.* FROM debits d WHERE d.id=? AND d.root_id IS NULL AND "
                           "(d.staff_id=? OR EXISTS(SELECT 1 FROM receipt_assignments a WHERE a.debit_id=d.id AND a.cashier_id=?) "
@@ -313,16 +317,21 @@ def request_change(db, actor, body):
     if type(revision) is not int or not 0 <= revision < 2**63:
         raise RuleError("原单版本无效，请重新打开扣款记录")
     client_key = body.get("key")
+    saved = None
     if client_key is not None:
         if not isinstance(client_key, str) or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", client_key):
             raise RuleError("申请标识无效，请重新打开原单")
         saved = db.execute("SELECT r.*,s.base_revision,s.withdrawn_at FROM change_submissions s "
                            "JOIN requests r ON r.id=s.request_id WHERE s.client_key=?", (client_key,)).fetchone()
-        if saved:
-            if (saved["requester"] != actor or saved["debit_id"] != original["id"] or saved["reason"] != reason
-                    or saved["base_revision"] != revision or json.loads(saved["proposed"]) != lines):
-                raise RuleError("本次申请内容已变化，请核对原单的申请记录", 409)
-            return {"id": saved["id"], "status": "withdrawn" if saved["withdrawn_at"] else saved["status"]}
+    current = receipt(db, original["id"])
+    previous_lines = json.loads(saved["proposed"]) if saved else current["effective_items"]
+    items = body.get("items")
+    lines, total = ([], 0) if items == [] else calculate(items, previous_lines=previous_lines)
+    if saved:
+        if (saved["requester"] != actor or saved["debit_id"] != original["id"] or saved["reason"] != reason
+                or saved["base_revision"] != revision or previous_lines != lines):
+            raise RuleError("本次申请内容已变化，请核对原单的申请记录", 409)
+        return {"id": saved["id"], "status": "withdrawn" if saved["withdrawn_at"] else saved["status"]}
     if original["staff_id"] != actor and not db.execute(
         "SELECT 1 FROM receipt_assignments WHERE debit_id=? AND cashier_id=?", (original["id"], actor)
     ).fetchone():
@@ -330,13 +339,12 @@ def request_change(db, actor, body):
     previous = original["amount"] + db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM debits WHERE root_id=?", (original["id"],)
     ).fetchone()[0]
-    current = receipt(db, original["id"])
     if current["pending_request_id"]:
         raise RuleError("此单已有待处理申请", 409)
     if current["revision"] != revision:
         raise RuleError("该单已经更正，请返回扣款记录核对最新项目后再申请", 409)
     if lines == current["effective_items"]:
-        raise RuleError("项目与当前记录相同，请先调整项目、份数、加钟或自定义金额")
+        raise RuleError("项目与当前记录相同，请先调整项目、份数、加钟、金额或说明")
     row = db.execute("INSERT INTO requests(debit_id,requester,reason,proposed,proposed_total,previous_total,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
                      (original["id"], actor, reason, json.dumps(lines, ensure_ascii=False), total, previous, now())).fetchone()

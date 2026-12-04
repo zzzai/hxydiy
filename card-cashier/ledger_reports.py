@@ -68,7 +68,8 @@ def yuan(fen):
 
 def line_label(line):
     if line["sku"] == CUSTOM_SKU:
-        return f'{line["name"]}（手输单价 {yuan(line["price"])} 元）'
+        label = line.get("description") or "原单未填说明"
+        return f'{line["name"]} · {label}（手输单价 {yuan(line["price"])} 元）'
     extra = f'，加钟 {line["extra"]} 次' if line["extra"] else ""
     return f'{line["name"]} {line["minutes"]}分钟 × {line["qty"]}{extra}'
 
@@ -86,8 +87,12 @@ def difference_summary(previous, current):
         if sku == CUSTOM_SKU:
             original = old.get("subtotal", 0)
             updated = new.get("subtotal", 0)
-            if original != updated:
-                changes.append(f"{line['name']} {yuan(original)} → {yuan(updated)} 元（差额 {yuan(updated - original)} 元）")
+            label = line.get("description") or "原单未填说明"
+            renamed = old and new and old.get("description") != new.get("description")
+            if renamed:
+                label = f"{old.get('description') or '原单未填说明'} → {label}"
+            if original != updated or renamed:
+                changes.append(f"{line['name']} · {label} {yuan(original)} → {yuan(updated)} 元（差额 {yuan(updated - original)} 元）")
             continue
         parts = []
         for field, label in (("qty", "份数"), ("extra", "加钟次数")):

@@ -91,10 +91,15 @@ class CashierTests(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
 
     def test_custom_amount_contract_and_insufficient_balance(self):
-        custom = dict(sku="custom-price", qty=1, extra=0, amount_fen=1)
+        custom = dict(sku="custom-price", qty=1, extra=0, amount_fen=1, description="艾草足浴包 1 盒")
         def quote(items):
             return self.post(self.client, "quote", {"card": self.raw, "items": items}, self.ct)
         self.assertEqual(quote([custom]).json["total"], 1)
+        for description in (None, False, 42, "", "　 ", "分成\n两行", "字段\t分隔", "名" * 61):
+            with self.subTest(description=description):
+                self.assertEqual(quote([{**custom, "description": description}]).status_code, 400)
+        self.assertEqual(quote([{k: v for k, v in custom.items() if k != "description"}]).status_code, 400)
+        self.assertEqual(quote([{**custom, "description": "名" * 60}]).status_code, 200)
         for amount in (0, -1, "12.30", None, 1.5, True, 10**12 + 1):
             with self.subTest(amount=amount):
                 self.assertEqual(quote([{**custom, "amount_fen": amount}]).status_code, 400)
@@ -115,7 +120,7 @@ class CashierTests(unittest.TestCase):
         self.assertFalse(self.messages)
 
     def test_custom_amount_charge_is_confirmed_once_and_printed_as_entered(self):
-        custom = dict(sku="custom-price", qty=1, extra=0, amount_fen=1234)
+        custom = dict(sku="custom-price", qty=1, extra=0, amount_fen=1234, description="  艾草足浴包 1 盒  ")
         feet = dict(sku="feet", qty=1, extra=0)
         items = [custom, feet]
         quote = self.post(self.client, "quote", {"card": self.raw, "items": items}, self.ct).json
@@ -123,24 +128,28 @@ class CashierTests(unittest.TestCase):
         sale = self.authorized({**self.charge_body(), "items": items})
         altered = {**sale, "items": [{**custom, "amount_fen": 9224}]}
         self.assertEqual(self.post(self.client, "debits", altered, self.ct).status_code, 422)
+        renamed = {**sale, "items": [{**custom, "description": "精油 1 瓶"}, feet]}
+        self.assertEqual(self.post(self.client, "debits", renamed, self.ct).status_code, 422)
         paid = self.post(self.client, "debits", sale, self.ct).json
         self.assertEqual((paid["amount"], paid["after"], paid["items"]), (9224, 50776, quote["items"]))
+        self.assertEqual(paid["items"][0]["description"], "艾草足浴包 1 盒")
+        self.assertEqual(self.post(self.client, "debits", renamed, self.ct).status_code, 409)
         self.assertEqual(self.post(self.client, "debits", sale, self.ct).json, paid)
         self.assertEqual(self.post(self.client, "debits", altered, self.ct).status_code, 409)
         for path in (f"receipts/{paid['id']}/print", "history/print", "history/export"):
             response = self.client.get("/card/api/" + path, base_url="https://store.test")
             self.addCleanup(response.close)
             text = response.get_data(as_text=True)
-            for expected in ("自定义金额项目", "12.34", "修脚", "79.90", "92.24", "507.76"):
+            for expected in ("自定义金额项目", "艾草足浴包 1 盒", "12.34", "修脚", "79.90", "92.24", "507.76"):
                 self.assertIn(expected, text)
             self.assertNotIn("None分钟", text)
 
     def test_custom_amount_correction_records_only_an_approved_positive_difference(self):
-        def items(amount):
-            return [dict(sku="custom-price", qty=1, extra=0, amount_fen=amount)]
+        def items(amount, description="足浴包"):
+            return [dict(sku="custom-price", qty=1, extra=0, amount_fen=amount, description=description)]
         sale = self.authorized({**self.charge_body(), "items": items(1234)})
         receipt = self.post(self.client, "debits", sale, self.ct).json
-        change = dict(debit_id=receipt["id"], items=items(1284), reason="核对现场项目金额")
+        change = dict(debit_id=receipt["id"], items=items(1284, "草本足浴包"), reason="核对现场项目金额")
         rid = self.post(self.client, "requests", change, self.ct).json["id"]
         decision = dict(id=rid, decision="approve", note="顾客核对新增金额")
         self.assertEqual(self.post(self.client, "review", decision, self.ct).status_code, 403)
@@ -154,13 +163,40 @@ class CashierTests(unittest.TestCase):
         for path in ("history/print", "history/export"):
             response = self.manager.get("/card/api/" + path, base_url="https://store.test")
             self.addCleanup(response.close)
-            self.assertIn("12.34 → 12.84 元（差额 0.50 元）", response.get_data(as_text=True))
+            self.assertIn("足浴包 → 草本足浴包 12.34 → 12.84 元（差额 0.50 元）", response.get_data(as_text=True))
         lower = self.post(self.client, "requests", {**change, "base_revision": rid, "items": items(1)}, self.ct).json["id"]
         self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower}, self.mt).status_code, 409)
         self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower, "decision": "record"}, self.mt).json["delta"], 0)
         with cashier.read(self.state) as db:
             self.assertEqual(cashier.balance(db, 1), 58716)
             self.assertEqual([r[0] for r in db.execute("SELECT amount FROM debits ORDER BY id")], [1234, 50])
+
+    def test_old_custom_receipt_remains_replayable_and_a_description_can_be_corrected_without_a_debit(self):
+        old = dict(sku="custom-price", qty=1, extra=0, amount_fen=1234)
+        body = {**self.charge_body(), "items": [old]}
+
+        def previous_version(items, **kwargs):
+            return calculate(items, previous_lines=[dict(sku="custom-price", price=1234)])
+
+        with patch.object(cashier, "calculate", previous_version):
+            sale = self.authorized(body)
+            receipt = self.post(self.client, "debits", sale, self.ct).json
+        self.assertNotIn("description", receipt["items"][0])
+        self.assertEqual(self.post(self.client, "debits", sale, self.ct).json, receipt)
+        printer = self.client.get(f"/card/api/receipts/{receipt['id']}/print", base_url="https://store.test")
+        self.assertIn("原单未填说明", printer.get_data(as_text=True))
+        changed = dict(debit_id=receipt["id"], reason="按原单补充项目说明", items=[{**old, "amount_fen": 1235}])
+        self.assertEqual(self.post(self.client, "requests", changed, self.ct).status_code, 400)
+        changed["items"] = [{**old, "description": "养护精油 1 瓶"}]
+        rid = self.post(self.client, "requests", changed, self.ct).json["id"]
+        review = self.post(self.manager, "review", dict(id=rid, decision="approve", note="已核对纸单"), self.mt)
+        self.assertEqual(review.json, {"status": "approved", "delta": 0})
+        history = self.client.get("/card/api/history", base_url="https://store.test").json["items"][0]
+        self.assertNotIn("description", history["items"][0])
+        self.assertEqual(history["effective_items"][0]["description"], "养护精油 1 瓶")
+        with cashier.read(self.state) as db:
+            self.assertEqual(cashier.balance(db, 1), 58766)
+            self.assertEqual(db.execute("SELECT count(*) FROM debits").fetchone()[0], 1)
 
     def test_spa_extension_prices_the_same_from_quote_through_receipt(self):
         items = [{"sku": "spa70", "qty": 1, "extra": 1}]
