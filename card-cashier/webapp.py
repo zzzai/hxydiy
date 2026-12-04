@@ -334,11 +334,10 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     def pending_counts(db, staff):
         own = " AND requester=?" if staff["role"] != "admin" else ""
         args = [staff["id"]] if own else []
-        counts = db.execute("SELECT (SELECT COUNT(*) FROM manual_sales WHERE status='pending'" + own + "),"
-                            "(SELECT COUNT(*) FROM requests WHERE status='pending'" + own + "),"
+        counts = db.execute("SELECT (SELECT COUNT(*) FROM requests WHERE status='pending'" + own + "),"
                             "(SELECT COUNT(*) FROM member_claims WHERE status='pending'" + own + ")",
-                            args + args + args).fetchone()
-        return {"manual": counts[0], "requests": counts[1], "claims": counts[2]}
+                            args + args).fetchone()
+        return {"manual": 0, "requests": counts[0], "claims": counts[1]}
 
     def selected_request():
         if "id" not in request.args:

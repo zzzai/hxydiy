@@ -199,6 +199,12 @@ async function verify(origin, width) {
     assert.equal(await cp("history-rows").getByRole("button", { name: "申请更正" }).count(), 0);
     await login(admin, "admin");
     await ap("request-rows").locator("article").first().waitFor();
+    await ap("tab-manual").click();
+    await ap("legacy-manual").locator("summary").click();
+    await waitText(ap("manual-rows"), "原申请未扣款");
+    assert.equal(await ap("manual-rows").getByRole("button", { name: /批准并扣款|驳回申请/ }).count(), 0);
+    await ap("tab-requests").click();
+    await ap("request-rows").locator("article").first().waitFor();
     // Keep a second, unsent editor on screen while the real fixture decision is posted.
     await admin.route(
       "**/api/requests?pending=1",

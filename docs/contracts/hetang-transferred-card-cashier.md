@@ -22,7 +22,7 @@
 
 ## 工作流与权限
 
-`GET /card/api/history?recent=1` 返回当前岗位最近五笔。`history`、`history/export` 和 `history/print` 的 `id` 参数精确限定单号，通用 `q` 继续支持卡尾号。原单含最近更正申请号 `last_request_id`；人工核验和更正列表支持按 `id` 精确读取，保留经手人限制。`pending-counts` 返回该账号可见的认领、历史逐单核验和更正待处理笔数。
+`GET /card/api/history?recent=1` 返回当前岗位最近五笔。`history`、`history/export` 和 `history/print` 的 `id` 参数精确限定单号，通用 `q` 继续支持卡尾号。原单含最近更正申请号 `last_request_id`；人工核验和更正列表支持按 `id` 精确读取，保留经手人限制。`pending-counts` 返回该账号可见的认领和更正待处理笔数，兼容字段 `manual` 固定为 0。收银员直接办理顾客已用短信或消费密码确认的原单。`manual-sales` 保留历史查询和原申请的幂等回读。`manual-sales/decision` 对未结旧申请只接受原收银员撤回，对已办结的相同决定返回原结果。旧申请不能再由管理员批准扣款。
 
 更正提交可携带 UUID `key`。相同经手人、原单、原单版本、原因、项目重试返回同一申请，内容冲突返回 409。收银员可通过 `POST /card/api/requests/withdraw` 撤回自己的待审申请，结果为 `withdrawn`。历史表保留无资金变化的已登记状态，配套记录存撤回时间，展示时区分管理员登记与本人撤回。撤回与审批串行，只有一个最终结果。已绑定号码的补扣仍须本笔短信验证。
 
