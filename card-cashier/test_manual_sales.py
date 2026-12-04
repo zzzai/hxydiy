@@ -10,9 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import cashier
-import manual_sales
 import member_profile
-import phonebook
 from catalog import CATALOG
 from test_member_profile import open_fixture
 from webapp import create_app
@@ -71,7 +69,18 @@ class ManualSaleTests(CashierHttpCase):
         return self.post(who,"manual-sales/decision",{"id":request_id,"decision":action,
                          "verified":True,"note":"Original receipt inspected",**extra})
 
-    def test_application_eligibility_scope_and_single_posted_receipt(self):
+    def historical_receipt(self, request_id):
+        # Recreate a posted receipt from the retired two-person workflow.
+        with cashier.write(self.state) as db:
+            sale = db.execute("SELECT * FROM manual_sales WHERE id=?", (request_id,)).fetchone()
+            admin = db.execute("SELECT id FROM staff WHERE username='boss' AND role='admin'").fetchone()[0]
+            db.execute("UPDATE manual_sales SET status='approved',reviewer=?,decided=?,note=? WHERE id=?",
+                       (admin, cashier.now(), "Historical receipt and identity checked", request_id))
+            card = db.execute("SELECT * FROM cards WHERE id=?", (sale["card_id"],)).fetchone()
+            return cashier.record(db, card, sale["requester"], sale["order_key"], sale["fingerprint"],
+                                  sale["amount"], json.loads(sale["lines"]))
+
+    def test_retired_approval_and_readable_historical_receipt(self):
         self.assertEqual(self.post("till","manual-sales",self.body).status_code,409)
         for override in ({"card":"000010001"},{"no_phone":False},{"evidence_type":"phone_tail"},
                          {"evidence_ref":""},{"expected_total":1},{"before":60001}):
@@ -86,13 +95,12 @@ class ManualSaleTests(CashierHttpCase):
         self.assertEqual(self.get("boss","receipts/1/print").status_code,404)
         self.assertEqual(self.decide(req,who="till").status_code,403)
         self.assertEqual(self.decide(req,"withdraw","other").status_code,404)
-        self.assertEqual(self.decide(req,verified=False).status_code,400)
-        self.assertEqual(self.decide(req,note="").status_code,400)
-        first = self.decide(req)
-        self.assertEqual(first.status_code,200,first.json)
-        self.assertEqual(self.decide(req).json,first.json)
+        self.assertEqual(self.decide(req).status_code, 409)
+        self.assertEqual(self.decide(req,"reject").status_code, 409)
+        self.assertFalse(self.get("boss","history").json["items"])
+        receipt_id = self.historical_receipt(req)
+        self.assertEqual(self.decide(req).json["receipt_id"], receipt_id)
         self.assertEqual(self.messages,[])
-        receipt_id = first.json["receipt_id"]
         for who in ("till","boss"):
             row = self.get(who,"history").json["items"][0]
             self.assertEqual((row["id"],row["manual_id"],row["staff"],row["approver"],row["amount"],row["after"]),
@@ -110,31 +118,22 @@ class ManualSaleTests(CashierHttpCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE manual_sales SET note='changed'")
 
-    def test_reject_withdraw_and_changed_facts_never_charge(self):
+    def test_old_request_withdrawal_is_idempotent_and_cannot_charge(self):
         req = self.request()
-        self.assertEqual(self.decide(req,"reject").json["status"],"rejected")
-        req = self.request(key=str(uuid.uuid4()))
-        self.assertEqual(self.decide(req,"withdraw","till").json["status"],"withdrawn")
-        self.assertEqual(self.decide(req).status_code,409)
-        req = self.request(key=str(uuid.uuid4()))
-        with patch.dict(CATALOG["feet"],price=1):
-            self.assertEqual(self.decide(req).json["status"],"stale")
-        req = self.request(key=str(uuid.uuid4()))
-        with patch("cashier.balance",return_value=59999):
-            self.assertEqual(self.decide(req).json["status"],"stale")
-        req = self.request(key=str(uuid.uuid4()))
-        with cashier.write(self.state) as db:
-            phonebook.bind(db,self.key,[{"number":"000010002","phone":"13911111234"}],cashier.card_hash)
-        self.assertEqual(self.decide(req).json["status"],"stale")
-        self.assertEqual(self.get("till","history").json["items"],[])
-        self.assertEqual(self.get("boss","manual-sales?pending=1").json["items"],[])
+        self.assertEqual(self.decide(req, "reject").status_code, 409)
+        self.assertEqual(self.decide(req, "withdraw", "other").status_code, 404)
+        for _ in range(2):
+            self.assertEqual(self.decide(req, "withdraw", "till").json["status"], "withdrawn")
+        self.assertEqual(self.decide(req).status_code, 409)
+        self.assertEqual(self.get("till", "history").json["items"], [])
+        self.assertEqual(self.get("boss", "manual-sales?pending=1").json["items"], [])
 
     def test_record_and_application_links_respect_exact_ids_and_roles(self):
         req = self.request()
-        self.assertEqual(self.get("till", "pending-counts").json, {"claims":0, "manual":1, "requests":0})
-        self.assertEqual(self.get("boss", "pending-counts").json, {"claims":0, "manual":1, "requests":0})
+        self.assertEqual(self.get("till", "pending-counts").json, {"claims":0, "manual":0, "requests":0})
+        self.assertEqual(self.get("boss", "pending-counts").json, {"claims":0, "manual":0, "requests":0})
         self.assertEqual(self.get("other", "pending-counts").json, {"claims":0, "manual":0, "requests":0})
-        self.decide(req)
+        self.historical_receipt(req)
         self.assertEqual(self.get("boss", "pending-counts").json, {"claims":0, "manual":0, "requests":0})
         for who in ("till", "boss"):
             self.assertEqual(self.get(who, "history?recent=1").json["items"][0]["manual_id"], req)
@@ -149,7 +148,7 @@ class ManualSaleTests(CashierHttpCase):
         self.assertEqual(self.get("till", "manual-sales?id=invalid").status_code, 400)
 
     def test_change_submission_replay_withdrawal_and_new_application(self):
-        debit = self.decide(self.request()).json["receipt_id"]
+        debit = self.historical_receipt(self.request())
         body = dict(debit_id=debit, items=[], reason="核对原单", base_revision=0, key=str(uuid.uuid4()))
         first = self.post("till", "requests", body).json
         self.assertEqual(self.get("boss", "pending-counts").json, {"claims":0, "manual":0, "requests":1})
@@ -176,7 +175,7 @@ class ManualSaleTests(CashierHttpCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0],1)
 
     def test_withdraw_and_review_serialize_for_a_legacy_application(self):
-        debit = self.decide(self.request()).json["receipt_id"]
+        debit = self.historical_receipt(self.request())
         req = self.post("till", "requests", dict(debit_id=debit,items=[],reason="核查原单")).json["id"]
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             withdraw = pool.submit(self.post, "till", "requests/withdraw", {"id":req})
@@ -186,18 +185,15 @@ class ManualSaleTests(CashierHttpCase):
         self.assertIn(result["status"], {"withdrawn", "recorded"})
         self.assertEqual(self.get("till", "history").json["items"][0]["after"], 22030)
 
-    def test_concurrent_approval_posts_once(self):
+    def test_retired_approval_cannot_race_an_employee_withdrawal(self):
         req = self.request()
-        actor = {"id":2,"role":"admin"}
-        def approve(_):
-            with cashier.write(self.state) as db:
-                return manual_sales.decision(db,actor,{"id":req,"decision":"approve","verified":True,"note":"Checked receipt"})
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            first,second = pool.map(approve,range(2))
-        self.assertEqual(first,second)
+            approval = pool.submit(self.decide, req)
+            withdrawal = pool.submit(self.decide, req, "withdraw", "till")
+            self.assertEqual(approval.result().status_code, 409)
+            self.assertEqual(withdrawal.result().json["status"], "withdrawn")
         with cashier.read(self.state) as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0],1)
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE action='manual_sale_approved'").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], 0)
 
     def test_existing_sms_debit_survives_repeat_upgrade_and_can_be_printed(self):
         with patch("sms.secrets.randbelow",return_value=654321):
@@ -227,7 +223,7 @@ class ManualSaleTests(CashierHttpCase):
             for i in range(33):
                 req=self.request(key=str(uuid.uuid4()),items=[{"sku":"feet","qty":1,"extra":0}],
                                  before=60000-i*100,expected_total=100)
-                self.assertEqual(self.decide(req).json["status"],"approved")
+                self.historical_receipt(req)
         self.assertEqual(len(self.get("till","history").json["items"]),30)
         self.assertEqual([r["id"] for r in self.get("till","history?recent=1").json["items"]], [33,32,31,30,29])
         for who,q,count in (("boss","",33),("till","0002",33),("till","11",1),("till","9999",0),("other","",0)):

@@ -1,8 +1,8 @@
-"""Per-sale approval of original-store evidence when a verified phone is unavailable."""
+"""History and withdrawal of retired per-sale review requests."""
 import json
 
 import cashier
-from catalog import RuleError, calculate
+from catalog import RuleError
 
 
 EVIDENCE = {"enrollment", "topup", "named_card"}
@@ -32,10 +32,6 @@ def list_page(db, staff, before, pending, request_id=None):
     return {"items": items, "more": len(rows) > 30}
 
 
-def has_phone(db, card_id):
-    return db.execute("SELECT 1 FROM card_phones WHERE card_id=?", (card_id,)).fetchone() is not None
-
-
 def submit(db, key, staff, body):
     kind, ref = body["evidence_type"], body["evidence_ref"]
     if body["no_phone"] is not True or not isinstance(kind, str) or kind not in EVIDENCE:
@@ -52,7 +48,7 @@ def submit(db, key, staff, body):
                 staff["id"], fp, kind, ref.strip()):
             raise RuleError("本次申请内容已变化，请重新核对", 409)
         return {"id": previous["id"], "status": previous["status"]}
-    raise RuleError("已改为首次认领，请刷新页面办理会员认领。此单尚未扣款。", 409)
+    raise RuleError("已取消逐单送审。请刷新页面，在收银台按当前方式结账。此单尚未扣款。", 409)
 
 
 def decision(db, staff, body):
@@ -69,33 +65,11 @@ def decision(db, staff, body):
         if sale["status"] == target and sale["reviewer"] == staff["id"]:
             return outcome(db, sale)
         raise RuleError("此申请已处理，请刷新查看结果", 409)
-    note = "收银员撤回" if action == "withdraw" else cashier.reason_text(body.get("note"))
-    if action == "approve":
-        if staff["id"] == sale["requester"] or body.get("verified") is not True:
-            raise RuleError("请核对持卡人、原店档案和凭证后批准")
-        card = db.execute("SELECT * FROM cards WHERE id=?", (sale["card_id"],)).fetchone()
-        lines = json.loads(sale["lines"])
-        try:
-            cashier.check_sale(db, card, sale["before_amount"], sale["amount"])
-            if has_phone(db, card["id"]):
-                raise RuleError("已补齐原留手机号，请改用短信验证")
-            if db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND status IN ('active','pending')",
-                          (card["id"],)).fetchone():
-                raise RuleError("本卡已开始办理会员认领，请按最新认领状态收银")
-            if not db.execute("SELECT 1 FROM staff WHERE id=? AND role='cashier' AND active=1",
-                              (sale["requester"],)).fetchone():
-                raise RuleError("原经手收银员已停用")
-            items = [{k: line[k] for k in ("sku", "qty", "extra")} for line in lines]
-            priced, total = calculate(items)
-            if priced != lines or total != sale["amount"]:
-                raise RuleError("项目或原价已变化，请按最新价目重新申请")
-        except RuleError as exc:
-            target, note = "stale", str(exc)
-    db.execute("UPDATE manual_sales SET status=?,reviewer=?,decided=?,note=? WHERE id=?",
-               (target, staff["id"], cashier.now(), note, sale["id"]))
-    if target == "approved":
-        cashier.record(db, card, sale["requester"], sale["order_key"], sale["fingerprint"], sale["amount"], lines)
-    cashier.audit(db, staff["id"], "manual_sale_" + target, sale["id"])
+    if action != "withdraw":
+        raise RuleError("已取消逐单送审。此历史申请未扣款，请由原收银员撤回后重新结账。", 409)
+    db.execute("UPDATE manual_sales SET status='withdrawn',reviewer=?,decided=?,note='收银员撤回' WHERE id=?",
+               (staff["id"], cashier.now(), sale["id"]))
+    cashier.audit(db, staff["id"], "manual_sale_withdrawn", sale["id"])
     return outcome(db, db.execute("SELECT * FROM manual_sales WHERE id=?", (sale["id"],)).fetchone())
 
 

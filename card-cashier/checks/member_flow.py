@@ -33,6 +33,13 @@ def run(width, scenario):
                 member_profile.attach(db, key, batch)
         for role in ("cashier", "admin"):
             cashier.add_staff(state, role, "synthetic-credential", role)
+        if scenario == "operations_flow":
+            from test_manual_sales import seed_legacy_sale
+            with cashier.write(state) as db:
+                cashier_id = db.execute("SELECT id FROM staff WHERE username='cashier'").fetchone()[0]
+                seed_legacy_sale(db, key, cashier_id, dict(card="000010002", before=60000,
+                                 key="29f860cd-6568-454a-b3a0-e65d83c18033", items=[dict(sku="feet", qty=1, extra=0)],
+                                 evidence_type="named_card", evidence_ref="Synthetic historical slip"))
         if scenario == "recovery_flow":
             cashier.add_staff(state, "relief", "synthetic-credential", "cashier")
         messages = []

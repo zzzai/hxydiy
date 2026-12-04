@@ -6,7 +6,7 @@ const evidenceNames = {
   named_card: "原店记名主卡",
 };
 const manualStates = {
-  pending: "待核验 · 尚未扣款",
+  pending: "历史申请 · 尚未扣款",
   approved: "已批准并扣款",
   rejected: "已驳回 · 未扣款",
   withdrawn: "已撤回 · 未扣款",
@@ -47,7 +47,7 @@ async function manualPage(append, target = null) {
     ui.manualBefore = x.id;
   }
   if (!box.children.length)
-    box.append(el("p", ui.manualPending ? "暂无待核验申请。" : "暂无人工核验记录。", "muted"));
+    box.append(el("p", ui.manualPending ? "暂无未入账的历史申请。" : "暂无人工核验记录。", "muted"));
   $("manual-more").hidden = !r.more;
 }
 
@@ -87,58 +87,12 @@ function manualRow(x) {
   if (ui.user.role === "cashier") {
     row.append(
       button("撤回申请", async () => {
-        if (window.confirm("撤回这张尚未扣款的申请？")) await decideManual(row, x, "withdraw");
+        if (window.confirm("撤回这张尚未扣款的申请？")) await withdrawManual(row, x);
       }),
     );
     return row;
   }
-  const profile = el("div");
-  const noteLabel = el("label", "核验结果或驳回原因");
-  const note = el("textarea");
-  note.maxLength = 240;
-  note.placeholder = "填写核对了哪份凭证、与原店档案是否相符";
-  noteLabel.append(note);
-  const checked = el("input");
-  checked.type = "checkbox";
-  checked.disabled = true;
-  const checkLabel = el("label", undefined, "manual-check");
-  checkLabel.append(checked, document.createTextNode("已核对持卡人、原店档案、凭证和本单金额"));
-  const approve = button(
-    "批准并扣款 " + money(x.amount),
-    async () => {
-      if (!checked.checked || note.value.trim().length < 2) return;
-      await decideManual(row, x, "approve", note.value.trim(), true);
-    },
-    "primary",
-  );
-  const reject = button("驳回申请", async () => {
-    if (note.value.trim().length < 2) return;
-    await decideManual(row, x, "reject", note.value.trim());
-  });
-  function update() {
-    approve.disabled = !checked.checked || note.value.trim().length < 2;
-    reject.disabled = note.value.trim().length < 2;
-  }
-  checked.addEventListener("change", update);
-  note.addEventListener("input", update);
-  update();
-  row.append(
-    button("查看原店档案", async () => {
-      const c = await api("member", { card: x.selection });
-      if (!row.isConnected) return;
-      const labels = ["会员姓名", "卡号", "开卡日期", "门店", "总充值金额", "卡内余额"];
-      const fields = c.groups
-        .flatMap((group) => group.fields)
-        .filter(([label]) => labels.includes(label));
-      profile.replaceChildren(profileGroup("原店档案", fields));
-      checked.disabled = false;
-    }),
-    profile,
-    noteLabel,
-    checkLabel,
-    approve,
-    reject,
-  );
+  row.append(el("p", "原申请未扣款，可由经手收银员撤回后重新结账。", "muted"));
   return row;
 }
 
@@ -166,11 +120,11 @@ async function resumeManual(x) {
   notify("已取回本单项目，请按当前余额和价格重新核对。");
 }
 
-async function decideManual(row, x, decision, note, verified) {
+async function withdrawManual(row, x) {
   if (locked()) return;
   ui.submitting = true;
   try {
-    const result = await api("manual-sales/decision", { id: x.id, decision, note, verified });
+    const result = await api("manual-sales/decision", { id: x.id, decision: "withdraw" });
     refreshCounts();
     notify(
       "申请 " +

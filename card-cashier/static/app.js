@@ -34,7 +34,7 @@ const ui = {
   requestsSeq: 0,
   manualSeq: 0,
   manualBefore: null,
-  manualPending: true,
+  manualPending: false,
   changeLines: new Map(),
   lookupTimer: 0,
   resendAt: 0,
@@ -1164,7 +1164,7 @@ async function refreshCounts() {
   try {
     const counts = await api("pending-counts");
     if (seq !== ui.countSeq || ui.user !== user) return;
-    label("tab-manual", "会员认领", counts.manual + counts.claims);
+    label("tab-manual", "会员认领", counts.claims);
     label("tab-requests", "更正申请", counts.requests);
   } catch {
     if (seq === ui.countSeq && ui.user === user) {
@@ -1744,7 +1744,7 @@ async function signIn(user) {
   $("request-guide").textContent = cashier
     ? "从本人经手的扣款记录发起更正，可在这里跟进处理结果。"
     : "逐单核对项目和差额。补扣须由顾客本人确认。";
-  ui.manualPending = user.role === "admin";
+  ui.manualPending = false;
   ui.claimsPending = !cashier;
   ui.pendingOnly = !cashier;
   await openTab(user.role === "admin" ? "requests" : "sale");
