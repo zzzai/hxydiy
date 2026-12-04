@@ -10,12 +10,12 @@ import cashier
 from catalog import RuleError
 
 
-def search_filter(query):
+def search_filter(query, exact=False):
     if not query:
         return [], []
-    if not query.isascii() or not query.isdigit() or len(query) > 18:
+    if not query.isascii() or not query.isdigit() or len(query) > (19 if exact else 18):
         raise RuleError("请输入收银单号或卡号后四位")
-    if len(query) == 4:
+    if len(query) == 4 and not exact:
         return ["(d.id=? OR c.tail=?)"], [int(query), query]
     return ["d.id=?"], [int(query)]
 
@@ -27,8 +27,8 @@ def scope(staff, conditions, args):
     return " AND ".join(conditions) or "1=1", args
 
 
-def entries(db, staff, query):
-    where, args = scope(staff, *search_filter(query))
+def entries(db, staff, query, exact=False):
+    where, args = scope(staff, *search_filter(query, exact))
     rows = db.execute("""SELECT d.id,d.root_id,d.created,s.username,c.tail,d.before_amount,d.amount,d.after_amount,
         d.lines,m.id AS manual_id,a.username AS approver FROM debits d JOIN cards c ON c.id=d.card_id
         JOIN staff s ON s.id=d.staff_id LEFT JOIN manual_sales m ON m.order_key=d.request_key
@@ -57,8 +57,8 @@ def sheet_text(value):
     return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")) else value
 
 
-def export_csv(db, staff, query):
-    rows = entries(db, staff, query)
+def export_csv(db, staff, query, exact=False):
+    rows = entries(db, staff, query, exact)
     file = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     text = io.TextIOWrapper(file, encoding="utf-8-sig", newline="")
     try:
@@ -80,8 +80,8 @@ def export_csv(db, staff, query):
                      download_name="hetang-debits-" + cashier.now()[:10] + ".csv", conditional=False, etag=False)
 
 
-def print_ledger(db, staff, query):
-    rows = list(entries(db, staff, query))
+def print_ledger(db, staff, query, exact=False):
+    rows = list(entries(db, staff, query, exact))
     return render_template("ledger.html", rows=rows, query=query, yuan=yuan, lines=line_summary,
                            scope="全店" if staff["role"] == "admin" else "经手人 " + staff["username"],
                            total=sum(r["amount"] for r in rows), generated=cashier.now())

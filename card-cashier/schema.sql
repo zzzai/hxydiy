@@ -99,6 +99,10 @@ CREATE TABLE IF NOT EXISTS requests (
     reviewer INTEGER REFERENCES staff(id), decided TEXT, note TEXT, extra_debit INTEGER UNIQUE REFERENCES debits(id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON requests(debit_id) WHERE status='pending';
+CREATE TABLE IF NOT EXISTS change_submissions (
+    request_id INTEGER PRIMARY KEY REFERENCES requests(id), client_key TEXT UNIQUE,
+    base_revision INTEGER, withdrawn_at TEXT
+);
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, ref TEXT NOT NULL
 );

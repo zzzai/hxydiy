@@ -179,13 +179,14 @@ def receipt(db, debit_id):
     approved = None if r["root_id"] else db.execute(
         "SELECT id,proposed FROM requests WHERE debit_id=? AND status='approved' ORDER BY id DESC LIMIT 1", (r["id"],)
     ).fetchone()
-    pending = None if r["root_id"] else db.execute(
-        "SELECT id FROM requests WHERE debit_id=? AND status='pending'", (r["id"],)).fetchone()
+    latest = None if r["root_id"] else db.execute(
+        "SELECT id,status FROM requests WHERE debit_id=? ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
     return {"id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
             "effective_items": json.loads(approved["proposed"]) if approved else items,
-            "revision": approved["id"] if approved else 0, "pending_request_id": pending[0] if pending else None}
+            "revision": approved["id"] if approved else 0, "last_request_id": latest["id"] if latest else None,
+            "pending_request_id": latest["id"] if latest and latest["status"] == "pending" else None}
 
 
 def order_result(db, actor, key):
@@ -232,7 +233,7 @@ def check_sale(db, card, before, total):
 def sale_code(db, key_bytes, actor, body):
     card, key, fp, total, _ = sale_details(db, key_bytes, actor, body)
     if db.execute("SELECT 1 FROM debits WHERE request_key=?", (key,)).fetchone():
-        raise RuleError("此单已扣款，请查看扣款流水", 409)
+        raise RuleError("此单已扣款，请查看扣款记录", 409)
     check_sale(db, card, body["before"], total)
     return sms.reserve(db, key_bytes, actor, card, key, fp, total)
 
@@ -264,22 +265,55 @@ def request_change(db, actor, body):
                           (body.get("debit_id"), actor)).fetchone()
     if not original:
         raise RuleError("只能申请更正本人经手的原始收银单", 404)
+    revision = body.get("base_revision", 0)
+    if type(revision) is not int or not 0 <= revision < 2**63:
+        raise RuleError("原单版本无效，请重新打开扣款记录")
+    client_key = body.get("key")
+    if client_key is not None:
+        if not isinstance(client_key, str) or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", client_key):
+            raise RuleError("申请标识无效，请重新打开原单")
+        saved = db.execute("SELECT r.*,s.base_revision,s.withdrawn_at FROM change_submissions s "
+                           "JOIN requests r ON r.id=s.request_id WHERE s.client_key=?", (client_key,)).fetchone()
+        if saved:
+            if (saved["requester"] != actor or saved["debit_id"] != original["id"] or saved["reason"] != reason
+                    or saved["base_revision"] != revision or json.loads(saved["proposed"]) != lines):
+                raise RuleError("本次申请内容已变化，请核对原单的申请记录", 409)
+            return {"id": saved["id"], "status": "withdrawn" if saved["withdrawn_at"] else saved["status"]}
     previous = original["amount"] + db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM debits WHERE root_id=?", (original["id"],)
     ).fetchone()[0]
     current = receipt(db, original["id"])
     if current["pending_request_id"]:
         raise RuleError("此单已有待处理申请", 409)
-    revision = body.get("base_revision", 0)
-    if type(revision) is not int or current["revision"] != revision:
-        raise RuleError("该单已经更正，请返回流水核对最新项目后再申请", 409)
+    if current["revision"] != revision:
+        raise RuleError("该单已经更正，请返回扣款记录核对最新项目后再申请", 409)
     if lines == current["effective_items"]:
         raise RuleError("项目与当前记录相同，请先修改项目、份数或加钟")
     row = db.execute("INSERT INTO requests(debit_id,requester,reason,proposed,proposed_total,previous_total,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
                      (original["id"], actor, reason, json.dumps(lines, ensure_ascii=False), total, previous, now())).fetchone()
     audit(db, actor, "change_requested", row["id"])
+    if client_key:
+        db.execute("INSERT INTO change_submissions(request_id,client_key,base_revision) VALUES(?,?,?)",
+                   (row["id"], client_key, revision))
     return {"id": row["id"], "status": "pending"}
+
+
+def withdraw_change(db, actor, request_id):
+    row = db.execute("SELECT r.status,s.withdrawn_at FROM requests r LEFT JOIN change_submissions s "
+                     "ON s.request_id=r.id WHERE r.id=? AND r.requester=?", (request_id, actor)).fetchone()
+    if not row:
+        raise RuleError("未找到本人的更正申请", 404)
+    if not row["withdrawn_at"]:
+        if row["status"] != "pending":
+            raise RuleError("申请已处理，请查看处理结果", 409)
+        at = now()
+        db.execute("UPDATE requests SET status='recorded',reviewer=?,decided=?,note=? WHERE id=?",
+                   (actor, at, "收银员撤回", request_id))
+        db.execute("INSERT INTO change_submissions(request_id,withdrawn_at) VALUES(?,?) "
+                   "ON CONFLICT(request_id) DO UPDATE SET withdrawn_at=excluded.withdrawn_at", (request_id, at))
+        audit(db, actor, "change_withdrawn", request_id)
+    return {"id": request_id, "status": "withdrawn"}
 
 
 def pending_change(db, request_id):

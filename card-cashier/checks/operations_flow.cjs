@@ -131,7 +131,7 @@ async function verify(origin, width) {
     await cp("close-order").waitFor();
     await cp("view-profile").click();
     await cp("profile-recover").click();
-    await waitText(cp("profile-status").locator(".."), "暂未查到成功流水");
+    await waitText(cp("profile-status").locator(".."), "暂未查到扣款记录");
     await shot(p, "uncertain");
     p.once("dialog", (dialog) => dialog.accept());
     await cp("profile-close").click();
@@ -160,7 +160,7 @@ async function verify(origin, width) {
     await cp("history-rows").locator("article").waitFor();
     await p.route(
       "**/api/history?*",
-      (r) => r.fulfill({ status: 503, json: { error: "测试流水暂不可用" } }),
+      (r) => r.fulfill({ status: 503, json: { error: "测试记录暂不可用" } }),
       { times: 1 },
     );
     await cp("history-query").fill("99999");
@@ -168,9 +168,14 @@ async function verify(origin, width) {
     await cp("history-retry").waitFor();
     assert.equal(await cp("history-rows").locator("article").count(), 0);
     await cp("history-retry").click();
-    await waitText(cp("history-rows"), "未找到这笔流水");
+    await waitText(cp("history-rows"), "未找到这笔扣款记录");
     await cp("history-reset").click();
-    await cp("history-rows").locator("summary").first().click();
+    assert(
+      await cp("history-rows")
+        .locator("details")
+        .first()
+        .evaluate((node) => node.open),
+    );
     await shot(p, "history");
     await openCorrection();
     await cp("change-reason").fill("项目录错");
@@ -185,6 +190,12 @@ async function verify(origin, width) {
     await shot(p, "cashier-requests");
     await cp("tab-history").click();
     await waitText(cp("history-rows"), "待审核");
+    await cp("history-rows")
+      .getByRole("button", { name: /更正申请 .* 待审核/ })
+      .click();
+    await waitText(cp("request-rows"), "同价项目记错");
+    await cp("request-rows").getByRole("button", { name: "查看原单 1" }).click();
+    await p.locator('#history-print[href$="id=1"]').waitFor();
     assert.equal(await cp("history-rows").getByRole("button", { name: "申请更正" }).count(), 0);
     await login(admin, "admin");
     await ap("request-rows").locator("article").first().waitFor();

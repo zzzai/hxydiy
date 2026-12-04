@@ -109,7 +109,7 @@
           </form>
         </section>
         <nav id="workspace-nav" aria-label="工作台">
-          <button id="tab-sale">收银</button><button id="tab-history">扣款流水</button
+          <button id="tab-sale">收银</button><button id="tab-history">扣款记录</button
           ><button id="tab-manual">人工核验</button><button id="tab-requests">更正申请</button>
         </nav>
         <section id="sale">
@@ -140,6 +140,13 @@
               </div>
             </form>
             <div id="matches" aria-live="polite"></div>
+            <section id="recent-records" aria-labelledby="recent-title">
+              <div class="panel-heading">
+                <h2 id="recent-title">最近扣款记录</h2>
+                <button type="button" class="quiet" id="recent-all">查看全部记录</button>
+              </div>
+              <div id="recent-rows" aria-live="polite"></div>
+            </section>
           </section>
           <section class="panel active-card" id="selected-card" hidden>
             <div id="member"></div>
@@ -192,7 +199,7 @@
                 <p id="shortfall" class="attention" hidden></p>
                 <div id="phone-required" hidden>
                   <p class="attention">
-                    本单尚未扣款。顾客无法提供手机号时，可出示原店凭证申请人工核验。
+                    本单尚未扣款。本卡暂无可用于短信验证的号码，可凭原店凭证申请人工核验。
                   </p>
                   <details id="manual-evidence">
                     <summary>凭原店凭证申请扣款</summary>
@@ -216,7 +223,7 @@
                       /></label>
                       <label class="manual-check"
                         ><input type="checkbox" id="evidence-shown" required />
-                        顾客无法提供可收码的手机号，已出示与本卡相符的原店凭证</label
+                        本卡无可用于短信验证的号码，顾客已出示与本卡相符的原店凭证</label
                       >
                       <button class="primary wide" id="submit-manual">提交管理员核验</button>
                     </form>
@@ -257,7 +264,7 @@
           </div>
         </section>
         <section id="history" class="panel" hidden>
-          <h1>扣款流水</h1>
+          <h1>扣款记录</h1>
           <div class="actions">
             <a class="report-link" id="history-export" href="/card/api/history/export" download
               >导出 CSV</a
@@ -268,7 +275,7 @@
               href="/card/api/history/print"
               target="_blank"
               rel="noopener"
-              >打印流水</a
+              >打印记录</a
             >
           </div>
           <form class="list-search" id="history-search">
@@ -279,31 +286,37 @@
               maxlength="18"
               placeholder="收银单号或卡号后四位"
             />
-            <button class="soft">查询流水</button
+            <button class="soft">查询记录</button
             ><button type="button" class="quiet" id="history-reset" hidden>清除</button>
           </form>
           <p id="history-status" role="status" hidden></p>
-          <button class="soft" type="button" id="history-retry" hidden>重新加载流水</button>
+          <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
           <div id="history-rows"></div>
           <button id="history-more" class="soft" hidden>加载更多</button>
         </section>
         <section id="manual" class="panel" hidden>
           <h1>人工核验扣款</h1>
+          <p class="muted" id="manual-guide"></p>
+          <button class="primary" type="button" id="manual-start" hidden>发起人工核验</button>
           <div class="actions">
             <button class="soft" id="manual-pending">待核验</button>
             <button class="soft" id="manual-all">全部申请</button
             ><button class="quiet" id="manual-refresh">刷新</button>
           </div>
           <p id="manual-status" role="status" hidden></p>
+          <div id="manual-outcome" aria-live="polite"></div>
           <button type="button" class="soft" id="manual-retry" hidden>重新加载</button>
           <div id="manual-rows"></div>
           <button id="manual-more" class="soft" hidden>加载更多</button>
         </section>
         <section id="requests" class="panel" hidden>
           <h1>更正申请</h1>
+          <p class="muted" id="request-guide"></p>
+          <button class="primary" type="button" id="request-start" hidden>选择原单申请更正</button>
           <div id="request-filters" hidden>
             <button class="soft" id="pending-only">待处理</button>
             <button class="quiet" id="all-requests">全部申请</button>
+            <button class="quiet" id="request-refresh">刷新</button>
           </div>
           <p id="request-status" role="status" hidden></p>
           <button class="soft" type="button" id="request-retry" hidden>重新加载申请</button>

@@ -37,6 +37,7 @@ async function submitManual() {
     });
   } catch (err) {
     saleStatus(err.message + " 可在「人工核验」核对申请记录。");
+    if (ui.user) $("checkout-status").append(button("查看人工核验申请", () => openTab("manual")));
     return;
   } finally {
     ui.busy = false;
@@ -46,20 +47,39 @@ async function submitManual() {
   resetSale();
   $("receipt").replaceChildren();
   ui.manualPending = false;
-  await openTab("manual");
+  await openTab("manual", result.id);
   notify("人工核验申请 " + result.id + "，" + manualStates[result.status] + "。");
 }
 
-async function manualPage(append) {
-  const seq = ++ui.manualSeq;
+async function manualPage(append, target = null) {
+  const seq = target ? ui.manualSeq : ++ui.manualSeq;
   const query = new URLSearchParams();
-  if (ui.manualPending) query.set("pending", "1");
+  if (!target && ui.manualPending) query.set("pending", "1");
+  if (target || ui.focusId) query.set("id", target ? target.dataset.manualId : ui.focusId);
   if (append) query.set("before", ui.manualBefore);
   $("manual-pending").setAttribute("aria-pressed", String(ui.manualPending));
   $("manual-all").setAttribute("aria-pressed", String(!ui.manualPending));
-  const r = await readList("manual", "manual-sales?" + query, append, () => seq === ui.manualSeq);
+  if (!target && !append) $("manual-outcome").replaceChildren();
+  const r = target
+    ? await api("manual-sales?" + query)
+    : await readList("manual", "manual-sales?" + query, append, () => seq === ui.manualSeq);
   if (!r) return;
   const box = $("manual-rows");
+  if (target) {
+    if (seq !== ui.manualSeq || !target.isConnected) return;
+    const item = r.items[0];
+    if (!item) {
+      target.remove();
+    } else if (ui.manualPending && item.status !== "pending") {
+      target.remove();
+      $("manual-outcome").replaceChildren(manualRow(item));
+    } else {
+      target.replaceWith(manualRow(item));
+    }
+    if (!box.children.length && !$("manual-more").hidden) return manualPage(true);
+    if (!box.children.length) box.append(el("p", "暂无待核验申请。", "muted"));
+    return;
+  }
   for (const x of r.items) {
     box.append(manualRow(x));
     ui.manualBefore = x.id;
@@ -94,12 +114,18 @@ function manualRow(x) {
       el("div", x.decided.slice(0, 16).replace("T", " ") + "　" + x.reviewer + "　" + x.note),
     );
   if (x.receipt_id)
-    row.append(el("span", "已入账 · 收银单 " + x.receipt_id), receiptPrintLink(x.receipt_id));
+    row.append(
+      el("span", "已入账 · 收银单 " + x.receipt_id),
+      button("查看扣款记录", () => openTab("history", x.receipt_id)),
+      receiptPrintLink(x.receipt_id),
+    );
+  if (ui.user.role === "cashier" && ["withdrawn", "rejected", "stale"].includes(x.status))
+    row.append(button("重新办理本单", () => resumeManual(x)));
   if (x.status !== "pending") return row;
   if (ui.user.role === "cashier") {
     row.append(
       button("撤回申请", async () => {
-        if (window.confirm("撤回这张尚未扣款的申请？")) await decideManual(x, "withdraw");
+        if (window.confirm("撤回这张尚未扣款的申请？")) await decideManual(row, x, "withdraw");
       }),
     );
     return row;
@@ -119,13 +145,13 @@ function manualRow(x) {
     "批准并扣款 " + money(x.amount),
     async () => {
       if (!checked.checked || note.value.trim().length < 2) return;
-      await decideManual(x, "approve", note.value.trim(), true);
+      await decideManual(row, x, "approve", note.value.trim(), true);
     },
     "primary",
   );
   const reject = button("驳回申请", async () => {
     if (note.value.trim().length < 2) return;
-    await decideManual(x, "reject", note.value.trim());
+    await decideManual(row, x, "reject", note.value.trim());
   });
   function update() {
     approve.disabled = !checked.checked || note.value.trim().length < 2;
@@ -154,11 +180,31 @@ function manualRow(x) {
   return row;
 }
 
-async function decideManual(x, decision, note, verified) {
+async function resumeManual(x) {
+  if (locked() || pending()) {
+    notify("请先核对上一笔扣款结果。");
+    return;
+  }
+  if (ui.cart.size && !window.confirm("重新办理会替换当前未提交的项目，继续？")) return;
+  if (!(await openTab("sale"))) return;
+  resetSale();
+  await selectMember(x.selection, ++ui.lookupSeq);
+  if (ui.number !== x.selection || !ui.member?.can_select_items) return;
+  for (const item of x.items) {
+    if (ui.menu.some((s) => s.sku === item.sku))
+      ui.cart.set(item.sku, { qty: item.qty, extra: item.extra });
+  }
+  startSale();
+  drawBasket();
+  notify("已取回本单项目，请按当前余额和价格重新核对。");
+}
+
+async function decideManual(row, x, decision, note, verified) {
   if (locked()) return;
   ui.submitting = true;
   try {
     const result = await api("manual-sales/decision", { id: x.id, decision, note, verified });
+    refreshCounts();
     notify(
       "申请 " +
         result.id +
@@ -166,17 +212,39 @@ async function decideManual(x, decision, note, verified) {
         manualStates[result.status] +
         (result.status === "stale" ? "。" + result.note : ""),
     );
-    ui.manualPending = false;
-    await manualPage(false);
+    await manualPage(false, row);
     if (result.receipt_id && ui.user) $("notice").append("　", receiptPrintLink(result.receipt_id));
   } catch (err) {
-    notify(err.message + " 请刷新核对申请状态。");
+    notify(err.message);
+    if (row.isConnected) {
+      const recovery = button("核对本申请结果", () => manualPage(false, row));
+      row.append(recovery);
+      recovery.focus();
+    }
   } finally {
     ui.submitting = false;
   }
 }
 
 on("manual-form", "submit", submitManual);
+on("manual-start", "click", async () => {
+  if (!(await openTab("sale"))) return;
+  if (ui.member && !ui.member.sms_ready && ui.member.can_select_items) {
+    startSale();
+    if (ui.cart.size) menuView("checkout");
+    $("manual-evidence").open = true;
+  } else if (ui.member) {
+    showProfile();
+    notify(
+      ui.member.sms_ready
+        ? "这张卡已绑定手机号，请短信收银。办理其他会员可点「查其他会员」。"
+        : ui.member.checkout_blocked,
+    );
+  } else {
+    notify("先查询顾客主卡，再选择项目和填写原店凭证。");
+    $("card-no").focus();
+  }
+});
 for (const [id, pendingOnly] of [
   ["manual-pending", true],
   ["manual-all", false],
@@ -185,6 +253,7 @@ for (const [id, pendingOnly] of [
     if (locked() || (reviewDraft() && !window.confirm("切换列表会清除未提交的核验意见，继续？")))
       return;
     ui.manualPending = pendingOnly;
+    ui.focusId = null;
     return manualPage(false);
   });
 }

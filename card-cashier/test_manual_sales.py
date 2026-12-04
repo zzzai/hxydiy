@@ -114,6 +114,62 @@ class ManualSaleTests(unittest.TestCase):
         self.assertEqual(self.get("till","history").json["items"],[])
         self.assertEqual(self.get("boss","manual-sales?pending=1").json["items"],[])
 
+    def test_record_and_application_links_respect_exact_ids_and_roles(self):
+        req = self.request()
+        self.assertEqual(self.get("till", "pending-counts").json, {"manual":1, "requests":0})
+        self.assertEqual(self.get("boss", "pending-counts").json, {"manual":1, "requests":0})
+        self.assertEqual(self.get("other", "pending-counts").json, {"manual":0, "requests":0})
+        self.decide(req)
+        self.assertEqual(self.get("boss", "pending-counts").json, {"manual":0, "requests":0})
+        for who in ("till", "boss"):
+            self.assertEqual(self.get(who, "history?recent=1").json["items"][0]["manual_id"], req)
+            self.assertEqual(self.get(who, "history?q=0002").json["items"][0]["id"], 1)
+            self.assertEqual(self.get(who, "history?id=0002").json["items"], [])
+            self.assertNotIn("379.70", self.get(who, "history/print?id=0002").get_data(as_text=True))
+            self.assertNotIn("379.70", self.get(who, "history/export?id=0002").get_data(as_text=True))
+            self.assertEqual(self.get(who, f"manual-sales?id={req}").json["items"][0]["receipt_id"], 1)
+        for path in ["history?recent=1", "history?id=1", f"manual-sales?id={req}"]:
+            self.assertEqual(self.get("other", path).json["items"], [])
+        self.assertEqual(self.get("till", "manual-sales?id=invalid").status_code, 400)
+
+    def test_change_submission_replay_withdrawal_and_new_application(self):
+        debit = self.decide(self.request()).json["receipt_id"]
+        body = dict(debit_id=debit, items=[], reason="核对原单", base_revision=0, key=str(uuid.uuid4()))
+        first = self.post("till", "requests", body).json
+        self.assertEqual(self.get("boss", "pending-counts").json, {"manual":0, "requests":1})
+        self.assertEqual(self.get("other", "pending-counts").json, {"manual":0, "requests":0})
+        req = first["id"]
+        self.assertEqual(self.post("till", "requests", body).json, first)
+        self.assertEqual(self.post("till", "requests", {**body,"reason":"另一原因"}).status_code, 409)
+        self.assertEqual(self.get("other", f"requests?id={req}").json["items"], [])
+        self.assertEqual(self.post("other", "requests/withdraw", {"id":req}).status_code, 404)
+        self.assertEqual(self.post("boss", "requests/withdraw", {"id":req}).status_code, 403)
+        self.assertEqual(self.get("boss", f"requests?id={req}").json["items"][0]["sms_ready"], False)
+        for _ in range(2):
+            self.assertEqual(self.post("till", "requests/withdraw", {"id":req}).json["status"], "withdrawn")
+        self.assertEqual(self.post("till", "requests", body).json, {"id":req,"status":"withdrawn"})
+        self.assertEqual(self.get("till", f"requests?id={req}").json["items"][0]["status"], "withdrawn")
+        self.assertEqual(self.get("boss", "requests?pending=1").json["items"], [])
+        self.assertEqual(self.post("boss", "review", dict(id=req,decision="record",note="已核查")).status_code, 409)
+        record = self.get("till", f"history?id={debit}").json["items"][0]
+        self.assertEqual((record["last_request_id"],record["pending_request_id"],record["after"]), (req,None,22030))
+        next_req = self.post("till", "requests", {**body, "key":str(uuid.uuid4())}).json["id"]
+        self.assertNotEqual(next_req, req)
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE action='change_withdrawn'").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0],1)
+
+    def test_withdraw_and_review_serialize_for_a_legacy_application(self):
+        debit = self.decide(self.request()).json["receipt_id"]
+        req = self.post("till", "requests", dict(debit_id=debit,items=[],reason="核查原单")).json["id"]
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            withdraw = pool.submit(self.post, "till", "requests/withdraw", {"id":req})
+            review = pool.submit(self.post, "boss", "review", dict(id=req,decision="record",note="原单核查"))
+            self.assertEqual(sorted([withdraw.result().status_code, review.result().status_code]), [200,409])
+        result = self.get("boss", f"requests?id={req}").json["items"][0]
+        self.assertIn(result["status"], {"withdrawn", "recorded"})
+        self.assertEqual(self.get("till", "history").json["items"][0]["after"], 22030)
+
     def test_concurrent_approval_posts_once(self):
         req = self.request()
         actor = {"id":2,"role":"admin"}
@@ -157,6 +213,7 @@ class ManualSaleTests(unittest.TestCase):
                                  before=60000-i*100,expected_total=100)
                 self.assertEqual(self.decide(req).json["status"],"approved")
         self.assertEqual(len(self.get("till","history").json["items"]),30)
+        self.assertEqual([r["id"] for r in self.get("till","history?recent=1").json["items"]], [33,32,31,30,29])
         for who,q,count in (("boss","",33),("till","0002",33),("till","11",1),("till","9999",0),("other","",0)):
             response=self.get(who,"history/export?q="+q)
             try:

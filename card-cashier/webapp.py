@@ -273,7 +273,24 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         before = request.args.get("before", 2**63 - 1, type=int)
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
-        return manual_sales.list_page(db, staff, before, request.args.get("pending") == "1")
+        return manual_sales.list_page(db, staff, before, request.args.get("pending") == "1", selected_request())
+
+    @api("pending-counts")
+    def pending_counts(db, staff):
+        own = " AND requester=?" if staff["role"] != "admin" else ""
+        args = [staff["id"]] if own else []
+        counts = db.execute("SELECT (SELECT COUNT(*) FROM manual_sales WHERE status='pending'" + own + "),"
+                            "(SELECT COUNT(*) FROM requests WHERE status='pending'" + own + ")",
+                            args + args).fetchone()
+        return {"manual": counts[0], "requests": counts[1]}
+
+    def selected_request():
+        if "id" not in request.args:
+            return None
+        value = request.args.get("id", type=int)
+        if value is None or not 0 < value < 2**63:
+            raise RuleError("申请号无效")
+        return value
 
     @api("manual-sales/decision", post=True, mutation=True)
     def decide_manual(db, staff):
@@ -290,16 +307,22 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         before = request.args.get("before", 2**63 - 1, type=int)
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
-        conditions, args = ledger_reports.search_filter(request.args.get("q", "").strip())
-        return receipt_page(db, staff, [*conditions, "d.id<?"], [*args, before], 30)
+        conditions, args = ledger_reports.search_filter(*record_filter())
+        limit = 5 if request.args.get("recent") == "1" else 30
+        return receipt_page(db, staff, [*conditions, "d.id<?"], [*args, before], limit)
+
+    def record_filter():
+        if "id" in request.args:
+            return str(selected_request()), True
+        return request.args.get("q", "").strip(), False
 
     @api("history/export")
     def export_history(db, staff):
-        return ledger_reports.export_csv(db, staff, request.args.get("q", "").strip())
+        return ledger_reports.export_csv(db, staff, *record_filter())
 
     @api("history/print")
     def print_history(db, staff):
-        return ledger_reports.print_ledger(db, staff, request.args.get("q", "").strip())
+        return ledger_reports.print_ledger(db, staff, *record_filter())
 
     @api("receipts/<int:receipt_id>/print")
     def print_receipt(db, staff, receipt_id):
@@ -316,7 +339,11 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @api("requests", post=True, roles=("cashier",), mutation=True)
     def request_change(db, staff):
-        return cashier.request_change(db, staff["id"], payload("debit_id", "reason", "items", optional=("base_revision",)))
+        return cashier.request_change(db, staff["id"], payload("debit_id", "reason", "items", optional=("base_revision","key")))
+
+    @api("requests/withdraw", post=True, roles=("cashier",), mutation=True)
+    def withdraw_change(db, staff):
+        return cashier.withdraw_change(db, staff["id"], payload("id")["id"])
 
     @api("requests")
     def requests_list(db, staff):
@@ -324,16 +351,16 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
         pending = request.args.get("pending") == "1"
-        sql = ("SELECT r.*,s.username,c.tail,d.lines AS original,v.username AS reviewer_name,"
+        sql = ("SELECT r.*,s.username,c.tail,d.lines AS original,v.username AS reviewer_name,x.withdrawn_at,"
+               "EXISTS(SELECT 1 FROM card_phones p WHERE p.card_id=c.id) AS sms_ready,"
                "COALESCE((SELECT p.proposed FROM requests p WHERE p.debit_id=r.debit_id AND p.id<r.id "
                "AND p.status='approved' ORDER BY p.id DESC LIMIT 1),d.lines) AS previous_items "
                "FROM requests r JOIN staff s ON s.id=r.requester LEFT JOIN staff v ON v.id=r.reviewer "
+               "LEFT JOIN change_submissions x ON x.request_id=r.id "
                "JOIN debits d ON d.id=r.debit_id JOIN cards c ON c.id=d.card_id WHERE r.id<?")
         args = [before]
-        if "id" in request.args:
-            request_id = request.args.get("id", type=int)
-            if request_id is None or not 0 < request_id < 2**63:
-                raise RuleError("申请号无效")
+        request_id = selected_request()
+        if request_id is not None:
             sql += " AND r.id=?"
             args.append(request_id)
         if pending:
@@ -342,7 +369,8 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             sql += " AND r.requester=?"
             args.append(staff["id"])
         rows = db.execute(sql + " ORDER BY r.id DESC LIMIT 31", args).fetchall()
-        return {"items": [{**dict(r), "proposed": json.loads(r["proposed"]), "original": json.loads(r["original"]),
+        return {"items": [{**dict(r), "status": "withdrawn" if r["withdrawn_at"] else r["status"],
+                           "sms_ready": bool(r["sms_ready"]), "proposed": json.loads(r["proposed"]), "original": json.loads(r["original"]),
                            "previous_items": json.loads(r["previous_items"])}
                           for r in rows[:30]], "more": len(rows) > 30}
 

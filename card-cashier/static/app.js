@@ -26,6 +26,9 @@ const ui = {
   group: "all",
   tab: "sale",
   historyQuery: "",
+  focusId: null,
+  recentSeq: 0,
+  countSeq: 0,
   historySeq: 0,
   requestsSeq: 0,
   manualSeq: 0,
@@ -107,9 +110,22 @@ function signedOut() {
   ui.historySeq++;
   ui.requestsSeq++;
   ui.historyQuery = "";
+  ui.focusId = null;
+  ui.recentSeq++;
+  ui.countSeq++;
+  $("tab-manual").textContent = "人工核验";
+  $("tab-requests").textContent = "更正申请";
   for (const id of ["account", "workspace", "correction", "password-panel"]) $(id).hidden = true;
   ui.manualSeq++;
-  for (const id of ["history-rows", "request-rows", "manual-rows", "change-menu", "receipt"])
+  for (const id of [
+    "history-rows",
+    "request-rows",
+    "manual-rows",
+    "manual-outcome",
+    "recent-rows",
+    "change-menu",
+    "receipt",
+  ])
     $(id).replaceChildren();
   $("password-form").reset();
   $("change-reason").value = "";
@@ -228,7 +244,10 @@ function resetSale(focus = false) {
   $("sale-layout").dataset.view = "menu";
   $("lookup-panel").hidden = false;
   $("card-no").value = "";
-  if (focus) $("card-no").focus({ preventScroll: true });
+  if (focus) {
+    $("card-no").focus({ preventScroll: true });
+    recentRecords();
+  }
 }
 function showMember(full = false) {
   const c = ui.member,
@@ -669,6 +688,7 @@ function receiptView(r) {
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ")),
     details("本单项目与金额", r.items),
     receiptPrintLink(r.id),
+    button("查看扣款记录", () => openTab("history", r.id)),
   );
   $("receipt").replaceChildren(box);
 }
@@ -728,12 +748,12 @@ async function recoverReceipt() {
   if (!$("member-profile").hidden)
     inlineStatus(
       "profile-status",
-      [ui.member?.checkout_blocked, "暂未查到成功流水。可以继续原单，或结束未入账单。"]
+      [ui.member?.checkout_blocked, "暂未查到扣款记录。可以继续原单，或结束未入账单。"]
         .filter(Boolean)
         .join(" "),
     );
-  if (!ui.member) inlineStatus("pending-message", "暂未查到成功流水，请核对原单或结束未入账单。");
-  saleStatus("暂未查到成功流水。可以继续原单，或结束未入账单。");
+  if (!ui.member) inlineStatus("pending-message", "暂未查到扣款记录，请核对原单或结束未入账单。");
+  saleStatus("暂未查到扣款记录。可以继续原单，或结束未入账单。");
 }
 async function sendSaleCode() {
   if (
@@ -757,7 +777,7 @@ async function sendSaleCode() {
     const order = pending();
     if (order && (order.quote.before !== q.before || order.ref !== ui.member.ref)) {
       await recoverReceipt();
-      if (ui.member && pending()) saleStatus("余额已变动，请先在扣款流水核对原单。");
+      if (ui.member && pending()) saleStatus("余额已变动，请先在扣款记录核对原单。");
       return;
     }
     if (q.total !== totalOf(lines) || q.before !== ui.member.balance) {
@@ -913,7 +933,7 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = "";
   }
 });
-async function openTab(id) {
+async function openTab(id, focusId = null) {
   if (locked()) return;
   if (ui.correction) {
     if (
@@ -924,6 +944,15 @@ async function openTab(id) {
   }
   if (reviewDraft() && !window.confirm("离开会清除未提交的审核意见和验证码，确定离开？")) return;
   ui.tab = id;
+  ui.focusId = focusId;
+  if (id === "history") {
+    ui.historyQuery = "";
+    $("history-query").value = focusId || "";
+    $("history-reset").hidden = !focusId;
+  }
+  if (focusId && id === "manual") ui.manualPending = false;
+  if (focusId && id === "requests") ui.pendingOnly = false;
+  $("manual-outcome").replaceChildren();
   ui.historySeq++;
   ui.requestsSeq++;
   ui.manualSeq++;
@@ -935,10 +964,71 @@ async function openTab(id) {
   }
   $("correction").hidden = true;
   ui.correction = null;
-  if (id === "sale" && !ui.member) $("card-no").focus({ preventScroll: true });
+  refreshCounts();
+  if (id === "sale" && !ui.member) {
+    $("card-no").focus({ preventScroll: true });
+    recentRecords();
+  }
   if (id === "history") await historyPage(false);
   if (id === "manual") await manualPage(false);
   if (id === "requests") await requestsPage(false);
+  return true;
+}
+
+async function refreshCounts() {
+  const seq = ++ui.countSeq,
+    user = ui.user;
+  if (!user) return;
+  function label(id, name, count) {
+    $(id).textContent = count ? name + "（" + count + "）" : name;
+    $(id).title = count === undefined ? "进入查看申请" : "待处理 " + count + " 笔";
+  }
+  try {
+    const counts = await api("pending-counts");
+    if (seq !== ui.countSeq || ui.user !== user) return;
+    label("tab-manual", "人工核验", counts.manual);
+    label("tab-requests", "更正申请", counts.requests);
+  } catch {
+    if (seq === ui.countSeq && ui.user === user) {
+      label("tab-manual", "人工核验");
+      label("tab-requests", "更正申请");
+    }
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !ui.user) return;
+  refreshCounts();
+  if (ui.tab === "sale" && !ui.member) recentRecords();
+});
+
+async function recentRecords() {
+  const seq = ++ui.recentSeq,
+    user = ui.user,
+    box = $("recent-rows");
+  if (!user || ui.tab !== "sale") return;
+  box.textContent = "正在加载…";
+  try {
+    const data = await api("history?recent=1");
+    if (seq !== ui.recentSeq || ui.user !== user) return;
+    box.replaceChildren();
+    for (const r of data.items) {
+      const row = el("div", undefined, "member-receipt");
+      row.append(
+        el("strong", (r.parent ? "补扣 " : "扣款 ") + money(r.amount)),
+        el("span", r.items.map(lineText).join("、")),
+        el(
+          "small",
+          "收银单 " + r.id + " · 卡尾号 " + r.tail + " · " + r.at.slice(0, 16).replace("T", " "),
+        ),
+        button("查看记录", () => openTab("history", r.id), "quiet"),
+      );
+      box.append(row);
+    }
+    if (!data.items.length) box.append(el("p", "暂无扣款记录", "muted"));
+  } catch (err) {
+    if (seq === ui.recentSeq && ui.user === user)
+      box.replaceChildren(el("p", err.message), button("重新加载最近记录", recentRecords));
+  }
 }
 function button(text, fn, cls = "soft") {
   const b = el("button", text, cls);
@@ -998,7 +1088,8 @@ async function readList(prefix, path, append, current) {
 async function historyPage(append) {
   const seq = ++ui.historySeq,
     query = new URLSearchParams();
-  if (ui.historyQuery) query.set("q", ui.historyQuery);
+  if (ui.focusId) query.set("id", ui.focusId);
+  else if (ui.historyQuery) query.set("q", ui.historyQuery);
   const filter = query.size ? "?" + query : "";
   $("history-export").href = "/card/api/history/export" + filter;
   $("history-print").href = "/card/api/history/print" + filter;
@@ -1010,12 +1101,17 @@ async function historyPage(append) {
     box.append(
       el(
         "p",
-        ui.historyQuery ? "未找到这笔流水，请核对收银单号或卡尾号。" : "暂无扣款流水",
+        ui.historyQuery || ui.focusId
+          ? "未找到这笔扣款记录，请核对收银单号或卡尾号。"
+          : "暂无扣款记录",
         "muted",
       ),
     );
   for (const x of r.items) {
     const row = el("article", undefined, "record");
+    row.dataset.receiptId = x.id;
+    const lines = details(x.parent ? "获批的完整项目清单" : "原始项目明细", x.items);
+    lines.open = true;
     row.append(
       el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id + "　" + money(x.amount)),
       el(
@@ -1028,14 +1124,26 @@ async function historyPage(append) {
           (x.parent ? "　对应原单 " + x.parent : ""),
       ),
       el("div", "扣前 " + money(x.before) + "　扣后 " + money(x.after)),
-      details(x.parent ? "获批的完整项目清单" : "原始项目明细", x.items),
+      lines,
       receiptPrintLink(x.id),
     );
-    if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items))
-      row.append(details("更正后项目", x.effective_items));
-    if (x.pending_request_id)
-      row.append(el("span", "更正申请 " + x.pending_request_id + " 待审核"));
-    else if (!x.parent && ui.user.role === "cashier")
+    if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items)) {
+      const effective = details("更正后项目", x.effective_items);
+      effective.open = true;
+      row.append(effective);
+    }
+    if (x.manual_id)
+      row.append(button("查看人工核验 " + x.manual_id, () => openTab("manual", x.manual_id)));
+    if (x.last_request_id)
+      row.append(
+        button(
+          x.pending_request_id
+            ? "更正申请 " + x.pending_request_id + " 待审核"
+            : "查看更正结果 " + x.last_request_id,
+          () => openTab("requests", x.last_request_id),
+        ),
+      );
+    if (!x.pending_request_id && !x.parent && ui.user.role === "cashier")
       row.append(
         button(
           "申请更正",
@@ -1052,6 +1160,7 @@ async function historyPage(append) {
 }
 function startChange(receipt) {
   ui.correction = receipt;
+  ui.changeKey = crypto.randomUUID();
   ui.changeLines = new Map(
     receipt.effective_items.map((l) => [l.sku, { qty: l.qty, extra: l.extra }]),
   );
@@ -1059,7 +1168,10 @@ function startChange(receipt) {
   $("correction").hidden = false;
   $("correction-title").textContent = "更正收银单 " + receipt.id;
   $("change-origin").textContent =
-    "卡尾号 " + receipt.tail + "　·　已扣合计 " + money(totalOf(receipt.effective_items));
+    "卡尾号 " +
+    receipt.tail +
+    "　·　已扣合计 " +
+    money(receipt.effective_items.reduce((sum, line) => sum + line.subtotal, 0));
   $("change-reason").value = "";
   inlineStatus("change-status");
   const select = $("change-add-sku");
@@ -1084,7 +1196,7 @@ function drawChange() {
   if (!ui.correction) return;
   const lines = proposedLines(),
     total = totalOf(lines),
-    delta = total - totalOf(ui.correction.effective_items);
+    delta = total - ui.correction.effective_items.reduce((sum, line) => sum + line.subtotal, 0);
   const box = $("change-menu"),
     focus = document.activeElement?.dataset.control;
   box.replaceChildren(
@@ -1120,15 +1232,17 @@ const stateText = {
   approved: "已批准",
   rejected: "已驳回",
   recorded: "已登记核查结果",
+  withdrawn: "已撤回",
 };
 async function requestsPage(append, target = null) {
   const seq = target ? ui.requestsSeq : ++ui.requestsSeq,
     qp = new URLSearchParams();
   $("pending-only").setAttribute("aria-pressed", String(ui.pendingOnly));
   $("all-requests").setAttribute("aria-pressed", String(!ui.pendingOnly));
-  if (ui.user.role === "admin" && ui.pendingOnly) qp.set("pending", "1");
+  if (ui.pendingOnly) qp.set("pending", "1");
   if (append) qp.set("before", ui.requestBefore);
   if (target) qp.set("id", target.dataset.requestId);
+  else if (ui.focusId) qp.set("id", ui.focusId);
   const box = $("request-rows");
   const r = target
     ? await api("requests?" + qp)
@@ -1140,13 +1254,7 @@ async function requestsPage(append, target = null) {
     if (!$("request-more").hidden) return requestsPage(true);
   }
   if (!r.items.length && !box.querySelector("article"))
-    box.append(
-      el(
-        "p",
-        ui.user.role === "admin" && ui.pendingOnly ? "没有待处理的申请。" : "暂无更正申请",
-        "muted",
-      ),
-    );
+    box.append(el("p", ui.pendingOnly ? "没有待处理的申请。" : "暂无更正申请", "muted"));
   for (const x of r.items) {
     const row = el("article", undefined, "record"),
       delta = x.proposed_total - x.previous_total;
@@ -1177,6 +1285,7 @@ async function requestsPage(append, target = null) {
       ),
       details("申请前生效项目", x.previous_items),
       details("申请项目", x.proposed),
+      button("查看原单 " + x.debit_id, () => openTab("history", x.debit_id), "quiet"),
     );
     if (x.note) row.append(el("div", "处理意见　" + x.note));
     if (x.decided)
@@ -1190,6 +1299,29 @@ async function requestsPage(append, target = null) {
             (x.extra_debit ? "　补扣单 " + x.extra_debit : ""),
         ),
       );
+    if (x.extra_debit && ui.user.role === "admin")
+      row.append(button("查看补扣记录 " + x.extra_debit, () => openTab("history", x.extra_debit)));
+    if (ui.user.role === "cashier" && x.status === "pending") {
+      row.append(
+        el("p", "等待管理员审核。", "muted"),
+        button(
+          "撤回更正申请",
+          async () => {
+            if (locked() || !window.confirm("撤回这份待审核的更正申请？原扣款记录将保留。")) return;
+            ui.submitting = true;
+            try {
+              await api("requests/withdraw", { id: x.id });
+              refreshCounts();
+              notify("更正申请 " + x.id + " 已撤回。");
+            } finally {
+              ui.submitting = false;
+              await requestsPage(false, row);
+            }
+          },
+          "quiet",
+        ),
+      );
+    }
     if (ui.user.role === "admin" && x.status === "pending") {
       const label = el("label", "审核意见", "review-note"),
         note = el("textarea");
@@ -1201,7 +1333,15 @@ async function requestsPage(append, target = null) {
       feedback.setAttribute("role", "status");
       let challenge = "";
       const code = el("input");
-      if (delta > 0) {
+      if (delta > 0 && !x.sms_ready)
+        row.append(
+          el(
+            "p",
+            "该卡暂无核实手机号，暂不能短信补扣。可登记核查意见或驳回，并向收银员说明处理结果。",
+            "attention",
+          ),
+        );
+      if (delta > 0 && x.sms_ready) {
         const codeLabel = el("label", "补扣短信验证码");
         code.type = "text";
         code.inputMode = "numeric";
@@ -1273,6 +1413,7 @@ async function requestsPage(append, target = null) {
         ui.submitting = true;
         try {
           await api("review", payload);
+          refreshCounts();
         } catch (err) {
           feedback.textContent = err.message;
           if (err.status === 422) {
@@ -1308,8 +1449,9 @@ async function requestsPage(append, target = null) {
             (decision === "approve" && delta > 0 ? "，已补扣 " + money(delta) : "") +
             "。",
         );
+        $("notice").append(button("查看处理结果", () => openTab("requests", x.id)));
       };
-      if (delta >= 0)
+      if (delta === 0 || (delta > 0 && x.sms_ready))
         act.append(
           button(delta ? "批准并补扣 " + money(delta) : "批准更正", decide("approve"), "primary"),
         );
@@ -1350,9 +1492,18 @@ async function signIn(user) {
     user.username + " · " + (user.role === "admin" ? "管理员" : "收银员");
   $("tab-sale").textContent = user.role === "admin" ? "查会员" : "收银";
   resetSale();
-  $("request-filters").hidden = user.role !== "admin";
+  const cashier = user.role === "cashier";
+  $("request-filters").hidden = false;
+  $("manual-start").hidden = !cashier;
+  $("request-start").hidden = !cashier;
+  $("manual-guide").textContent = cashier
+    ? "顾客没有可用的核实手机号时，先选会员和项目，再提交原店凭证给管理员。"
+    : "核对原店档案、凭证和金额后批准扣款，或填写原因驳回给收银员。";
+  $("request-guide").textContent = cashier
+    ? "从本人经手的扣款记录发起更正，可在这里跟进处理结果。"
+    : "逐单核对项目和差额。补扣须经顾客短信验证。";
   ui.manualPending = user.role === "admin";
-  ui.pendingOnly = true;
+  ui.pendingOnly = !cashier;
   await openTab(user.role === "admin" ? "requests" : "sale");
   if (user.role === "cashier") {
     const p = pending();
@@ -1505,11 +1656,13 @@ on("recover", "click", recoverReceipt);
   on("tab-" + id, "click", () => openTab(id)),
 );
 on("history-search", "submit", () => {
+  ui.focusId = null;
   ui.historyQuery = $("history-query").value.trim();
   $("history-reset").hidden = !ui.historyQuery;
   return historyPage(false);
 });
 on("history-reset", "click", () => {
+  ui.focusId = null;
   $("history-query").value = "";
   ui.historyQuery = "";
   $("history-reset").hidden = true;
@@ -1517,14 +1670,21 @@ on("history-reset", "click", () => {
   return historyPage(false);
 });
 on("history-more", "click", () => historyPage(true));
+on("recent-all", "click", () => openTab("history"));
+on("request-start", "click", () => openTab("history"));
+on("request-refresh", "click", () => {
+  if (!locked() && (!reviewDraft() || window.confirm("刷新会清除未提交的意见，继续？")))
+    return requestsPage(false);
+});
 on("history-retry", "click", () => historyPage($("history-retry").dataset.append === "true"));
 on("request-more", "click", () => requestsPage(true));
 on("request-retry", "click", () => requestsPage($("request-retry").dataset.append === "true"));
 for (const id of ["pending-only", "all-requests"])
   on(id, "click", () => {
-    if (locked() || ui.pendingOnly === (id === "pending-only")) return;
+    if (locked() || (!ui.focusId && ui.pendingOnly === (id === "pending-only"))) return;
     if (reviewDraft() && !window.confirm("切换列表会清除未提交的审核内容，确定切换？")) return;
     ui.pendingOnly = id === "pending-only";
+    ui.focusId = null;
     return requestsPage(false);
   });
 on("cancel-change", "click", () => openTab("history"));
@@ -1545,8 +1705,10 @@ on("send-change", "click", async () => {
   if (!ui.correction || locked() || $("send-change").disabled) return;
   ui.submitting = true;
   $("send-change").disabled = true;
+  let result;
   try {
-    await api("requests", {
+    result = await api("requests", {
+      key: ui.changeKey,
       debit_id: ui.correction.id,
       base_revision: ui.correction.revision,
       reason: $("change-reason").value,
@@ -1557,14 +1719,18 @@ on("send-change", "click", async () => {
       "change-status",
       err.message + (!err.status || err.status >= 500 ? " 请到更正申请核对提交结果。" : ""),
     );
+    if (!err.status || err.status >= 500 || err.status === 409) {
+      const id = ui.correction?.id;
+      if (id) $("change-status").append(button("查看原单及申请状态", () => openTab("history", id)));
+    }
     $("send-change").disabled = false;
     return;
   } finally {
     ui.submitting = false;
   }
   ui.correction = null;
-  await openTab("requests");
-  notify("更正申请已提交");
+  await openTab("requests", result.id);
+  notify("更正申请 " + result.id + " · " + stateText[result.status]);
 });
 async function restoreSession() {
   $("retry-session").disabled = true;

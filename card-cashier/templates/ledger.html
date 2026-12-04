@@ -1,8 +1,8 @@
 {% extends "print_base.html" %}
-{% block title %}扣款流水{% endblock %}
+{% block title %}扣款记录{% endblock %}
 {% block format %}ledger{% endblock %}
 {% block sheet %}
-<header><p>荷塘悦色 · 尊享卡</p><h1>扣款流水</h1></header>
+<header><p>荷塘悦色 · 尊享卡</p><h1>扣款记录</h1></header>
 <p>{{ scope }}{% if query %} · 查询条件 {{ query }}{% endif %} · 共 {{ rows|length }} 笔 · 实扣合计 ¥{{ yuan(total) }}</p>
 <table><thead><tr><th>单号 / 时间</th><th>卡尾号</th><th>经手 / 核验</th><th>项目明细</th><th>扣前（元）</th><th>实扣（元）</th><th>扣后（元）</th></tr></thead>
 <tbody>{% for r in rows %}<tr>

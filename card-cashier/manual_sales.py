@@ -12,13 +12,16 @@ LIST_QUERY = """SELECT m.id,m.created,m.decided,m.status,m.before_amount,m.amoun
     LEFT JOIN staff a ON a.id=m.reviewer LEFT JOIN debits d ON d.request_key=m.order_key"""
 
 
-def list_page(db, staff, before, pending):
+def list_page(db, staff, before, pending, request_id=None):
     where, args = ["m.id<?"], [before]
     if staff["role"] != "admin":
         where.append("m.requester=?")
         args.append(staff["id"])
     if pending:
         where.append("m.status='pending'")
+    if request_id is not None:
+        where.append("m.id=?")
+        args.append(request_id)
     rows = db.execute(LIST_QUERY + " WHERE " + " AND ".join(where) + " ORDER BY m.id DESC LIMIT 31", args).fetchall()
     items = []
     for row in rows[:30]:
@@ -36,7 +39,7 @@ def has_phone(db, card_id):
 def submit(db, key, staff, body):
     kind, ref = body["evidence_type"], body["evidence_ref"]
     if body["no_phone"] is not True or not isinstance(kind, str) or kind not in EVIDENCE:
-        raise RuleError("请确认顾客无法提供手机号，并选择已出示的原店凭证")
+        raise RuleError("请确认本卡无可用于短信验证的号码，并选择顾客已出示的原店凭证")
     if not isinstance(ref, str) or not 2 <= len(ref.strip()) <= 160:
         raise RuleError("请填写可核对的原店凭证编号或日期、金额等线索（2 至 160 字）")
     card, uid, fp, total, lines = cashier.sale_details(db, key, staff["id"], body)
