@@ -1,0 +1,50 @@
+﻿import uuid
+
+import cashier
+from test_manual_sales import CashierHttpCase
+
+
+class ManualGiftDebitTests(CashierHttpCase):
+    def setUp(self):
+        super().setUp()
+        with cashier.write(self.state) as db:
+            lookup = cashier.card_hash(self.key, "000099999")
+            card_id = db.execute(
+                "INSERT INTO cards(lookup,tail,holder,phone_tail,expiry,opening,tier,card_type,is_primary) "
+                "VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
+                (lookup, "9999", "零本金测试", "9999", "", 0, "尊享卡", "储值消费卡", 1),
+            ).fetchone()[0]
+            db.execute("INSERT INTO card_profiles(card_id,encrypted) VALUES(?,?)", (card_id, b"synthetic"))
+            db.execute("INSERT INTO gift_openings(card_id,opening) VALUES(?,?)", (card_id, 7000))
+        self.debit = {
+            "card": "ref:" + lookup,
+            "key": str(uuid.uuid4()),
+            "before": 7000,
+            "expected_total": 6998,
+            "items": [{"sku": "custom-price", "qty": 1, "extra": 0,
+                       "amount_fen": 6998, "description": "合成测试项目"}],
+            "evidence_type": "signed_receipt",
+            "evidence_ref": "合成测试店长签字小票 699.80",
+            "reason": "顾客在店确认，店长签字小票已核验",
+            "verified": True,
+        }
+
+    def test_admin_can_post_one_audited_gift_debit_without_sms(self):
+        response = self.post("boss", "manual-debits", self.debit)
+        self.assertEqual(response.status_code, 200, response.json)
+        receipt = response.json
+        self.assertEqual((receipt["amount"], receipt["before"], receipt["after"]), (6998, 7000, 2))
+        self.assertEqual(receipt["verification"], "管理员核验")
+        self.assertEqual(receipt["gift"], {"external_paid": 0, "note": "店长知悉"})
+        self.assertEqual(self.messages, [])
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM manual_debits").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT available FROM gift_balances WHERE card_id=(SELECT id FROM cards WHERE tail='9999')").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE action='manual_gift_debit'").fetchone()[0], 1)
+        again = self.post("boss", "manual-debits", self.debit)
+        self.assertEqual((again.status_code, again.json["id"]), (200, receipt["id"]))
+        self.assertEqual(self.post("till", "manual-debits", self.debit).status_code, 403)
+        self.assertEqual(self.post("boss", "manual-debits", {**self.debit, "key": str(uuid.uuid4()),
+                                                              "evidence_ref": ""}).status_code, 409)
+        self.assertEqual(self.get("boss", "history").json["items"][0]["verification"], "管理员核验")

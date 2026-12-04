@@ -177,11 +177,13 @@ def record(db, card, actor, key, fingerprint, amount, lines, parent=None, *, gif
 
 
 def receipt(db, debit_id):
-    r = db.execute("SELECT d.*,s.username,c.tail,m.id AS manual_id,COALESCE(v.username,a.username) AS approver,p.claim_id AS pin_claim,"
-                   "os.username AS original_staff,u.username AS change_requester "
+    r = db.execute("SELECT d.*,s.username,c.tail,COALESCE(m.id,md.id) AS manual_id,"
+                   "COALESCE(v.username,a.username,mad.username) AS approver,p.claim_id AS pin_claim,"
+                   "md.id AS manual_debit_id,os.username AS original_staff,u.username AS change_requester "
                    "FROM debits d JOIN staff s ON d.staff_id=s.id JOIN cards c ON d.card_id=c.id "
                    "LEFT JOIN pin_authorizations p ON p.order_key=d.request_key "
                    "LEFT JOIN manual_sales m ON m.order_key=d.request_key LEFT JOIN staff a ON a.id=m.reviewer "
+                   "LEFT JOIN manual_debits md ON md.order_key=d.request_key LEFT JOIN staff mad ON mad.id=md.admin_id "
                    "LEFT JOIN requests q ON q.extra_debit=d.id LEFT JOIN staff v ON v.id=q.reviewer "
                    "LEFT JOIN staff u ON u.id=q.requester LEFT JOIN debits root ON root.id=d.root_id "
                    "LEFT JOIN staff os ON os.id=root.staff_id WHERE d.id=?", (debit_id,)).fetchone()
@@ -196,7 +198,8 @@ def receipt(db, debit_id):
             "original_staff": r["original_staff"], "change_requester": r["change_requester"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
-            "verification": "人工核验" if r["manual_id"] else "消费密码" if r["pin_claim"] else "短信验证",
+            "verification": ("管理员核验" if r["manual_debit_id"]
+                             else "人工核验" if r["manual_id"] else "消费密码" if r["pin_claim"] else "短信验证"),
             "effective_items": json.loads(approved["proposed"]) if approved else items,
             "revision": approved["id"] if approved else 0, "last_request_id": latest["id"] if latest else None,
             "pending_request_id": latest["id"] if latest and latest["status"] == "pending" else None}

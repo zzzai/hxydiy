@@ -192,8 +192,25 @@ WHEN OLD.status!='pending' OR NEW.status='pending' OR NEW.id!=OLD.id OR NEW.orde
     OR NEW.before_amount!=OLD.before_amount OR NEW.evidence_type!=OLD.evidence_type OR NEW.evidence_ref!=OLD.evidence_ref
 BEGIN SELECT RAISE(ABORT,'immutable manual request'); END;
 CREATE TRIGGER IF NOT EXISTS manual_no_delete BEFORE DELETE ON manual_sales BEGIN SELECT RAISE(ABORT,'immutable manual request'); END;
+CREATE TABLE IF NOT EXISTS manual_debits (
+    id INTEGER PRIMARY KEY, order_key TEXT NOT NULL UNIQUE,
+    card_id INTEGER NOT NULL REFERENCES cards(id),
+    admin_id INTEGER NOT NULL REFERENCES staff(id),
+    created TEXT NOT NULL, fingerprint TEXT NOT NULL, lines TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount>0),
+    before_amount INTEGER NOT NULL CHECK(before_amount>=amount),
+    evidence_type TEXT NOT NULL CHECK(evidence_type IN ('signed_receipt','store_order','manager_handover')),
+    evidence_ref TEXT NOT NULL CHECK(length(trim(evidence_ref)) BETWEEN 2 AND 160),
+    reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 2 AND 240)
+);
+CREATE INDEX IF NOT EXISTS manual_debit_card ON manual_debits(card_id,id);
+CREATE TRIGGER IF NOT EXISTS manual_debit_immutable BEFORE UPDATE ON manual_debits
+BEGIN SELECT RAISE(ABORT,'immutable manual debit'); END;
+CREATE TRIGGER IF NOT EXISTS manual_debit_no_delete BEFORE DELETE ON manual_debits
+BEGIN SELECT RAISE(ABORT,'immutable manual debit'); END;
 DROP TRIGGER IF EXISTS debit_requires_sms;
 DROP TRIGGER IF EXISTS debit_requires_authorization;
+DROP TRIGGER IF EXISTS debit_requires_member_proof;
 CREATE TRIGGER IF NOT EXISTS debit_requires_member_proof BEFORE INSERT ON debits BEGIN
     SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM sms_challenges WHERE debit_key=NEW.request_key AND fingerprint=NEW.fingerprint
         AND staff_id=NEW.staff_id AND card_id=NEW.card_id AND amount=NEW.amount AND status='used')
@@ -207,6 +224,11 @@ CREATE TRIGGER IF NOT EXISTS debit_requires_member_proof BEFORE INSERT ON debits
             AND m.amount=NEW.amount AND m.before_amount=NEW.before_amount
             AND NOT EXISTS (SELECT 1 FROM card_phones WHERE card_id=NEW.card_id)
             AND NOT EXISTS (SELECT 1 FROM member_claims WHERE card_id=NEW.card_id AND status IN ('active','pending')))
+        AND NOT EXISTS (SELECT 1 FROM manual_debits md JOIN staff a ON a.id=md.admin_id
+            AND a.role='admin' AND a.active=1
+            WHERE NEW.root_id IS NULL AND md.order_key=NEW.request_key AND md.admin_id=NEW.staff_id
+            AND md.card_id=NEW.card_id AND md.fingerprint=NEW.fingerprint AND md.lines=NEW.lines
+            AND md.amount=NEW.amount AND md.before_amount=NEW.before_amount)
         THEN RAISE(ABORT,'verified SMS, PIN or reviewed legacy sale required for debit') END;
 END;
 CREATE TABLE IF NOT EXISTS requests (

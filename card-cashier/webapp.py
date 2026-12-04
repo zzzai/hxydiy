@@ -16,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import cashier
 import gifts
 import ledger_reports
+import manual_debits
 import manual_sales
 import member_claims
 import member_profile
@@ -322,6 +323,33 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     def apply_manual(db, staff):
         return manual_sales.submit(db, key, staff, payload("card", "items", "before", "expected_total", "key",
                                                            "no_phone", "evidence_type", "evidence_ref"))
+
+    @api("manual-debits", post=True, roles=("admin",), mutation=True)
+    def manual_debit(db, staff):
+        body = payload("card", "items", "before", "expected_total", "key", "evidence_type",
+                       "evidence_ref", "reason", "verified",
+                       optional=("funding", "manager_informed", "external_paid"))
+        if body["verified"] is not True:
+            raise RuleError("请先核对本单、凭证和扣减金额")
+        if body.get("funding", "gift") != "gift":
+            raise RuleError("手工扣减只能使用本卡赠送金")
+        body["funding"] = "gift"
+        body["manager_informed"] = True
+        body["external_paid"] = 0
+        posted = manual_debits.existing(db, body["key"], staff["id"])
+        if posted:
+            return cashier.receipt(db, posted)
+        card, key, fingerprint, total, lines = cashier.sale_details(
+            db, (state / "lookup.key").read_bytes(), staff["id"], body)
+        if type(body["expected_total"]) is not int or body["expected_total"] != total:
+            raise RuleError("扣减金额与本单项目不一致，请刷新后重新核对", 409)
+        if body.get("external_paid", 0) != 0:
+            raise RuleError("手工扣减只处理赠送金全额，差额请走正常收银")
+        gift = gifts.source(db, card)
+        cashier.check_sale(db, card, body["before"], total, gift)
+        debit_id = manual_debits.post(db, staff, card, key, fingerprint, total, lines,
+                                      body["evidence_type"], body["evidence_ref"], body["reason"])
+        return cashier.receipt(db, debit_id)
 
     @api("manual-sales")
     def manual_list(db, staff):

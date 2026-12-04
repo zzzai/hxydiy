@@ -1,4 +1,4 @@
-"""Server-only provisioning, opening reconciliation and online SQLite backups."""
+﻿"""Server-only provisioning, opening reconciliation and online SQLite backups."""
 
 import argparse
 import json
@@ -7,10 +7,13 @@ import secrets
 import shutil
 import sqlite3
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 import cashier
+import gifts
+import manual_debits
 import member_profile
 import phonebook
 import reviewed_contacts
@@ -35,6 +38,17 @@ def main():
     phones.add_argument("--count", required=True, type=int)
     mode = sub.add_parser("mode")
     mode.add_argument("mode", choices=["pending", "exclusive"])
+    manual = sub.add_parser("manual-gift-debit")
+    manual.add_argument("--actor", required=True)
+    manual.add_argument("--card-tail", required=True)
+    manual.add_argument("--phone-tail", required=True)
+    manual.add_argument("--items", required=True)
+    manual.add_argument("--amount", required=True, type=int)
+    manual.add_argument("--evidence-type", required=True, choices=sorted(manual_debits.EVIDENCE))
+    manual.add_argument("--evidence-ref", required=True)
+    manual.add_argument("--reason", required=True)
+    manual.add_argument("--key", default=None)
+    manual.add_argument("--confirm", action="store_true")
     staff = sub.add_parser("account")
     staff.add_argument("username")
     staff.add_argument("role", choices=["cashier", "admin"])
@@ -94,6 +108,42 @@ def main():
             print(json.dumps({"added": added, "bound": db.execute("SELECT COUNT(*) FROM card_phones").fetchone()[0]}))
     elif args.command == "mode":
         cashier.set_mode(state, args.mode)
+    elif args.command == "manual-gift-debit":
+        items = json.loads(args.items)
+        key = args.key or str(uuid.uuid4())
+        with cashier.write(state) as db:
+            admin = db.execute("SELECT id,username,role FROM staff WHERE username=? AND role='admin' AND active=1",
+                               (args.actor,)).fetchone()
+            if not admin:
+                raise ValueError("Active administrator not found")
+            cards = db.execute("SELECT * FROM cards WHERE tail=? AND phone_tail=?",
+                               (args.card_tail, args.phone_tail)).fetchall()
+            if len(cards) != 1:
+                raise ValueError(f"Expected exactly one card, found {len(cards)}")
+            card = cards[0]
+            posted = manual_debits.existing(db, key, admin["id"])
+            if posted:
+                print(json.dumps({"applied": True, "receipt": cashier.receipt(db, posted)},
+                                 ensure_ascii=False))
+                return
+            gift = gifts.source(db, card)
+            body = {"card": "ref:" + card["lookup"], "key": key, "before": gift["available"],
+                    "items": items, "funding": "gift", "manager_informed": True, "external_paid": 0}
+            card, key, fingerprint, total, lines = cashier.sale_details(
+                db, (state / "lookup.key").read_bytes(), admin["id"], body)
+            if total != args.amount:
+                raise ValueError(f"Amount mismatch: calculated {total}, supplied {args.amount}")
+            preview = {"card_id": card["id"], "tail": card["tail"], "holder": card["holder"],
+                       "before": gift["available"], "amount": total, "after": gift["available"] - total,
+                       "items": lines, "key": key, "evidence_type": args.evidence_type,
+                       "evidence_ref": args.evidence_ref.strip(), "reason": args.reason.strip()}
+            if not args.confirm:
+                print(json.dumps({"preview": preview, "applied": False}, ensure_ascii=False))
+                return
+            debit_id = manual_debits.post(db, admin, card, key, fingerprint, total, lines,
+                                          args.evidence_type, args.evidence_ref, args.reason)
+            print(json.dumps({"applied": True, "receipt": cashier.receipt(db, debit_id)},
+                             ensure_ascii=False))
     elif args.command == "verify":
         with cashier.read(state) as db:
             check = db.execute("PRAGMA quick_check").fetchone()[0]
