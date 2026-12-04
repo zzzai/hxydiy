@@ -87,6 +87,10 @@ class MemberProfileTests(unittest.TestCase):
             self.assertTrue(cashier_view(original)["can_select_items"])
             with patch("cashier.balance", return_value=0):
                 detail = cashier_view(original)
+                self.assertTrue(detail["gift_checkout"])
+                self.assertTrue(detail["can_select_items"])
+                second = cashier.find_card(db, cashier.card_hash(self.key, self.batch["profiles"][1]["卡号"]))
+                detail = cashier_view(second)
                 self.assertIn("为零", detail["checkout_blocked"])
                 self.assertFalse(detail["can_select_items"])
             expired = {**original, "expiry": "2000-01-01"}

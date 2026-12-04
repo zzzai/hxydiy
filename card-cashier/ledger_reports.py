@@ -35,14 +35,15 @@ def scope(staff, conditions, args, exact=False):
 def entries(db, staff, query, exact=False):
     where, args = scope(staff, *search_filter(query, exact), exact=exact)
     rows = db.execute("""SELECT d.id,d.root_id,d.created,COALESCE(os.username,s.username) AS username,c.tail,d.before_amount,d.amount,d.after_amount,
-        d.lines,m.id AS manual_id,COALESCE(v.username,a.username) AS approver,u.username AS requester,
+        gt.external_paid,gt.note AS gift_note,d.lines,m.id AS manual_id,COALESCE(v.username,a.username) AS approver,u.username AS requester,
         CASE WHEN d.root_id IS NULL THEN
             (SELECT last.proposed FROM requests last WHERE last.debit_id=d.id AND last.status='approved' ORDER BY last.id DESC LIMIT 1)
         END AS final_items,
         CASE WHEN r.id IS NOT NULL THEN COALESCE((SELECT prev.proposed FROM requests prev WHERE prev.debit_id=root.id
             AND prev.id<r.id AND prev.status='approved' ORDER BY prev.id DESC LIMIT 1),root.lines) END AS prior,
         CASE WHEN m.id IS NOT NULL THEN '人工核验' WHEN p.order_key IS NOT NULL THEN '消费密码' ELSE '短信验证' END AS verification
-        FROM debits d JOIN cards c ON c.id=d.card_id LEFT JOIN pin_authorizations p ON p.order_key=d.request_key
+        FROM debits d JOIN cards c ON c.id=d.card_id LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key
+        LEFT JOIN pin_authorizations p ON p.order_key=d.request_key
         JOIN staff s ON s.id=d.staff_id LEFT JOIN manual_sales m ON m.order_key=d.request_key
         LEFT JOIN staff a ON a.id=m.reviewer LEFT JOIN debits root ON root.id=d.root_id
         LEFT JOIN staff os ON os.id=root.staff_id LEFT JOIN requests r ON r.extra_debit=d.id
@@ -117,13 +118,15 @@ def export_csv(db, staff, query, exact=False):
     try:
         writer = csv.writer(text)
         writer.writerow(["单号", "类型", "关联原单", "交易时间", "卡尾号", "经手收银员", "核验方式",
-                         "批准人", "扣前余额（元）", "实际扣款（元）", "扣后余额（元）", "本次项目变化", "更正申请人", "更正后的完整项目（供核对）"])
+                         "批准人", "扣前余额（元）", "实际扣款（元）", "扣后余额（元）", "本次项目变化", "更正申请人", "更正后的完整项目（供核对）", "扣款来源", "另收金额（元）", "收银备注"])
         for r in rows:
             writer.writerow([r["id"], "补扣" if r["root_id"] else "消费", r["root_id"] or "",
                              r["created"], "尾号 " + r["tail"], sheet_text(r["username"]),
                              r["verification"], sheet_text(r["approver"]),
                              yuan(r["before_amount"]), yuan(r["amount"]), yuan(r["after_amount"]), r["changes"],
-                             sheet_text(r["requester"]), r["effective_summary"]])
+                             sheet_text(r["requester"]), r["effective_summary"],
+                             "本卡赠送金" if r["gift_note"] else "主卡本金",
+                             yuan(r["external_paid"]) if r["gift_note"] else "", r["gift_note"] or ""])
         text.flush()
     except BaseException:
         text.close()

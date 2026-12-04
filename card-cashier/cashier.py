@@ -14,6 +14,7 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
+import gifts
 import phonebook
 import sms
 from catalog import RuleError, calculate, line_key
@@ -61,6 +62,8 @@ def initialize(state):
             key.write(secrets.token_bytes(32))
     with read(state) as db:
         db.executescript((BASE / "schema.sql").read_text(encoding="utf-8"))
+    with write(state) as db:
+        gifts.backfill(db, key_path.read_bytes())
 
 
 def audit(db, actor, action, ref):
@@ -131,8 +134,7 @@ def import_batch(state, batch, primary):
 
 
 def balance(db, card_id):
-    return db.execute("SELECT opening-COALESCE((SELECT SUM(amount) FROM debits WHERE card_id=c.id),0) "
-                      "FROM cards c WHERE id=?", (card_id,)).fetchone()[0]
+    return db.execute("SELECT available FROM principal_balances WHERE id=?", (card_id,)).fetchone()[0]
 
 
 def find_card(db, lookup):
@@ -160,10 +162,12 @@ def can_spend(db, card):
         raise RuleError("原卡资料尚未导入，请联系管理员核对。", 409)
 
 
-def record(db, card, actor, key, fingerprint, amount, lines, parent=None):
-    before = balance(db, card["id"])
+def record(db, card, actor, key, fingerprint, amount, lines, parent=None, *, gift=None, external_paid=0):
+    before = gift["available"] if gift else balance(db, card["id"])
     if amount <= 0 or amount > before:
         raise RuleError("可用余额不足，整单未扣款", 409)
+    if gift:
+        gifts.post_tender(db, key, card, external_paid)
     row = db.execute("INSERT INTO debits(card_id,staff_id,root_id,request_key,fingerprint,amount,before_amount,"
                      "after_amount,lines,created) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id",
                      (card["id"], actor, parent, key, fingerprint, amount, before, before-amount,
@@ -187,7 +191,8 @@ def receipt(db, debit_id):
     ).fetchone()
     latest = None if r["root_id"] else db.execute(
         "SELECT id,status FROM requests WHERE debit_id=? ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
-    return {"id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
+    funding = gifts.tender(db, r["request_key"])
+    return {"gift": dict(funding) if funding else None, "id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
             "original_staff": r["original_staff"], "change_requester": r["change_requester"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
@@ -228,6 +233,17 @@ def sale_details(db, key_bytes, actor, body, *, previous_lines=()):
     key = order_key(body)
     lines, total = calculate(body.get("items"), previous_lines=previous_lines)
     signed = [lookup, actor, body["before"], sorted(lines, key=line_key)]
+    if "funding" in body:
+        if body["funding"] != "gift" or body["before"] <= 0:
+            raise RuleError("请核对本卡赠送金及可用余额")
+        if body.get("manager_informed") is not True:
+            raise RuleError("请先告知店长并勾选「店长知悉」")
+        total, other = gifts.allocation(total, body["before"])
+        if type(body.get("external_paid")) is not int or body["external_paid"] != other:
+            raise RuleError("请核实并收齐本单差额")
+        signed.append(["gift", gifts.NOTE, other])
+    elif "manager_informed" in body or "external_paid" in body:
+        raise RuleError("请先选择使用本卡赠送金")
     fp = hashlib.sha256(json.dumps(signed, sort_keys=True).encode()).hexdigest()
     card = find_card(db, lookup)
     if db.execute("SELECT 1 FROM closed_orders WHERE staff_id=? AND request_key=?", (actor, key)).fetchone():
@@ -235,10 +251,13 @@ def sale_details(db, key_bytes, actor, body, *, previous_lines=()):
     return card, key, fp, total, lines
 
 
-def check_sale(db, card, before, total):
+def check_sale(db, card, before, total, gift=None):
     can_spend(db, card)
     check_dispute(db, card)
-    if balance(db, card["id"]) != before:
+    if gift:
+        gifts.check(db, card, gift)
+    available = gift["available"] if gift else balance(db, card["id"])
+    if available != before:
         raise RuleError("余额已变动，请重新预览", 409)
     if total > before:
         raise RuleError("可用余额不足，整单未扣款", 409)
@@ -255,8 +274,9 @@ def sale_code(db, key_bytes, actor, body):
     card, key, fp, total, _ = sale_details(db, key_bytes, actor, body)
     if db.execute("SELECT 1 FROM debits WHERE request_key=?", (key,)).fetchone():
         raise RuleError("此单已扣款，请查看扣款记录", 409)
-    check_sale(db, card, body["before"], total)
-    return sms.reserve(db, key_bytes, actor, card, key, fp, total)
+    gift = gifts.source(db, card) if "funding" in body else None
+    check_sale(db, card, body["before"], total, gift)
+    return (*sms.reserve(db, key_bytes, actor, card, key, fp, total), body["before"])
 
 
 def debit(db, key_bytes, actor, body):
@@ -270,9 +290,10 @@ def debit(db, key_bytes, actor, body):
         if not hmac.compare_digest(existing["fingerprint"], fp):
             raise RuleError("此收银单已用于其他扣款", 409)
         return receipt(db, existing["id"])
-    check_sale(db, card, body["before"], total)
+    gift = gifts.source(db, card) if "funding" in body else None
+    check_sale(db, card, body["before"], total, gift)
     authorize_payment(db, key_bytes, actor, card, key, fp, total, body)
-    return receipt(db, record(db, card, actor, key, fp, total, lines))
+    return receipt(db, record(db, card, actor, key, fp, total, lines, gift=gift, external_paid=body.get("external_paid", 0)))
 
 
 def reason_text(value):
@@ -341,6 +362,8 @@ def request_change(db, actor, body):
     previous = original["amount"] + db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM debits WHERE root_id=?", (original["id"],)
     ).fetchone()[0]
+    if current["gift"]:
+        previous += current["gift"]["external_paid"]
     if current["pending_request_id"]:
         raise RuleError("此单已有待处理申请", 409)
     if current["revision"] != revision:
@@ -382,22 +405,33 @@ def pending_change(db, request_id):
     return request
 
 
-def supplement_details(db, change):
+def supplement_details(db, change, body):
     delta = change["proposed_total"] - change["previous_total"]
     card = db.execute("SELECT c.* FROM cards c JOIN debits d ON d.card_id=c.id WHERE d.id=?",
                       (change["debit_id"],)).fetchone()
     can_spend(db, card)
-    before = balance(db, card["id"])
+    prior = db.execute("SELECT request_key FROM debits WHERE id=?", (change["debit_id"],)).fetchone()
+    funding = gifts.tender(db, prior[0])
+    gift = gifts.source(db, card) if funding else None
+    if gift:
+        gifts.check(db, card, gift)
+        if body.get("manager_informed") is not True:
+            raise RuleError("赠送金补扣需勾选「店长知悉」")
+    before = gift["available"] if gift else balance(db, card["id"])
     check_dispute(db, card)
     if not 0 < delta <= before:
         raise RuleError("本次无需补扣或可扣余额不足", 409)
     order = f'review-{change["id"]}'
-    fp = hashlib.sha256(json.dumps([order, card["id"], before, delta, change["proposed"]]).encode()).hexdigest()
-    return card, order, fp, delta
+    details = [order, card["id"], before, delta, change["proposed"]]
+    if gift:
+        details.extend(["gift", gifts.NOTE])
+    fp = hashlib.sha256(json.dumps(details).encode()).hexdigest()
+    return card, order, fp, delta, before, gift
 
 
 def review_code(db, key_bytes, actor, body):
-    return sms.reserve(db, key_bytes, actor, *supplement_details(db, pending_change(db, body["id"])))
+    card, order, fp, delta, before, _ = supplement_details(db, pending_change(db, body["id"]), body)
+    return (*sms.reserve(db, key_bytes, actor, card, order, fp, delta), before)
 
 
 def review(db, key_bytes, actor, body):
@@ -415,10 +449,10 @@ def review(db, key_bytes, actor, body):
         if delta < 0:
             raise RuleError("此更正需调增余额，只可登记核查结果", 409)
         if delta:
-            card, order, fp, _ = supplement_details(db, request)
+            card, order, fp, _, _, gift = supplement_details(db, request, body)
             authorize_payment(db, key_bytes, actor, card, order, fp, delta, body)
             extra_id = record(db, card, actor, order, fp, delta,
-                              json.loads(request["proposed"]), request["debit_id"])
+                              json.loads(request["proposed"]), request["debit_id"], gift=gift)
     status = {"approve": "approved", "reject": "rejected", "record": "recorded"}[action]
     db.execute("UPDATE requests SET reviewer=?,decided=?,note=?,status=?,extra_debit=? WHERE id=?",
                (actor, now(), note, status, extra_id, request["id"]))

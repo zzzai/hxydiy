@@ -240,7 +240,13 @@
               <div id="basket"></div>
               <div id="totals" hidden>
                 <div class="total"><span>项目合计</span><strong id="sum"></strong></div>
-                <div class="stat"><span>预计扣后余额</span><strong id="after"></strong></div>
+                <fieldset id="gift-checkout" hidden>
+                  <legend>使用本卡赠送金</legend>
+                  <p id="gift-split" class="muted" aria-live="polite"></p>
+                  <label class="checkline"><input type="checkbox" id="gift-informed" />店长知悉</label>
+                  <label class="checkline" id="gift-other-row" hidden><input type="checkbox" id="gift-other" /><span id="gift-other-label"></span></label>
+                </fieldset>
+                <div class="stat"><span id="after-label">预计扣后余额</span><strong id="after"></strong></div>
                 <p id="shortfall" class="attention" hidden></p>
                 <div id="phone-required" hidden>
                   <p class="attention">
