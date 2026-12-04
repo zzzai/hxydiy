@@ -143,8 +143,10 @@ def find_card(db, lookup):
 
 
 def card_view(db, card):
-    contact = db.execute("SELECT tail FROM card_phones WHERE card_id=?", (card["id"],)).fetchone()
+    contact = db.execute("SELECT tail FROM payment_phones WHERE card_id=?", (card["id"],)).fetchone()
+    pin = db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND method='pin' AND status='active'", (card["id"],)).fetchone()
     return {"ref": card["id"], "tail": card["tail"], "holder": card["holder"], "sms_ready": bool(contact),
+            "pin_ready": bool(pin),
             "phone_tail": contact[0] if contact else card["phone_tail"],
             "expiry": card["expiry"], "balance": balance(db, card["id"])}
 
@@ -171,8 +173,9 @@ def record(db, card, actor, key, fingerprint, amount, lines, parent=None):
 
 
 def receipt(db, debit_id):
-    r = db.execute("SELECT d.*,s.username,c.tail,m.id AS manual_id,a.username AS approver "
+    r = db.execute("SELECT d.*,s.username,c.tail,m.id AS manual_id,a.username AS approver,p.claim_id AS pin_claim "
                    "FROM debits d JOIN staff s ON d.staff_id=s.id JOIN cards c ON d.card_id=c.id "
+                   "LEFT JOIN pin_authorizations p ON p.order_key=d.request_key "
                    "LEFT JOIN manual_sales m ON m.order_key=d.request_key LEFT JOIN staff a ON a.id=m.reviewer "
                    "WHERE d.id=?", (debit_id,)).fetchone()
     items = json.loads(r["lines"])
@@ -184,6 +187,7 @@ def receipt(db, debit_id):
     return {"id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
+            "verification": "人工核验" if r["manual_id"] else "消费密码" if r["pin_claim"] else "短信验证",
             "effective_items": json.loads(approved["proposed"]) if approved else items,
             "revision": approved["id"] if approved else 0, "last_request_id": latest["id"] if latest else None,
             "pending_request_id": latest["id"] if latest and latest["status"] == "pending" else None}
@@ -224,10 +228,17 @@ def sale_details(db, key_bytes, actor, body):
 
 def check_sale(db, card, before, total):
     can_spend(db, card)
+    check_dispute(db, card)
     if balance(db, card["id"]) != before:
         raise RuleError("余额已变动，请重新预览", 409)
     if total > before:
         raise RuleError("可用余额不足，整单未扣款", 409)
+
+
+def check_dispute(db, card):
+    if db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND basis='dispute' AND status='pending'",
+                  (card["id"],)).fetchone():
+        raise RuleError("本卡归属有争议，已暂停扣款，待管理员处理。", 409)
 
 
 def sale_code(db, key_bytes, actor, body):
@@ -239,6 +250,7 @@ def sale_code(db, key_bytes, actor, body):
 
 
 def debit(db, key_bytes, actor, body):
+    from member_claims import authorize_payment
     if body.get("verified") is not True:
         raise RuleError("请先核对本人主卡和扣款预览")
     card, key, fp, total, lines = sale_details(db, key_bytes, actor, body)
@@ -248,7 +260,7 @@ def debit(db, key_bytes, actor, body):
             raise RuleError("此收银单已用于其他扣款", 409)
         return receipt(db, existing["id"])
     check_sale(db, card, body["before"], total)
-    sms.consume(db, key_bytes, actor, card, key, fp, body)
+    authorize_payment(db, key_bytes, actor, card, key, fp, total, body)
     return receipt(db, record(db, card, actor, key, fp, total, lines))
 
 
@@ -329,6 +341,7 @@ def supplement_details(db, change):
                       (change["debit_id"],)).fetchone()
     can_spend(db, card)
     before = balance(db, card["id"])
+    check_dispute(db, card)
     if not 0 < delta <= before:
         raise RuleError("本次无需补扣或可扣余额不足", 409)
     order = f'review-{change["id"]}'
@@ -341,6 +354,7 @@ def review_code(db, key_bytes, actor, body):
 
 
 def review(db, key_bytes, actor, body):
+    from member_claims import authorize_payment
     note = reason_text(body.get("note"))
     request = pending_change(db, body.get("id"))
     action = body.get("decision")
@@ -353,7 +367,7 @@ def review(db, key_bytes, actor, body):
             raise RuleError("此更正需调增余额，只可登记核查结果", 409)
         if delta:
             card, order, fp, _ = supplement_details(db, request)
-            sms.consume(db, key_bytes, actor, card, order, fp, body)
+            authorize_payment(db, key_bytes, actor, card, order, fp, delta, body)
             extra_id = record(db, card, actor, order, fp, delta,
                               json.loads(request["proposed"]), request["debit_id"])
     status = {"approve": "approved", "reject": "rejected", "record": "recorded"}[action]

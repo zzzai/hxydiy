@@ -79,7 +79,9 @@ def sync(db, key, batch, expected_digest):
                                                     (index, card["id"])).fetchone():
                 raise ValueError("Reviewed SMS contact is not unique to the selected card")
         elif verified or card["phone_hash"] or (index and db.execute(
-                "SELECT 1 FROM card_phones WHERE phone_hash=?", (index,)).fetchone()):
+                "SELECT 1 FROM card_phones WHERE phone_hash=? UNION ALL "
+                "SELECT 1 FROM member_claims WHERE method='sms' AND status='active' AND phone_hash=?",
+                (index, index)).fetchone()):
             raise ValueError("An unverified contact conflicts with an SMS binding")
         if saved:
             if (saved["status"], saved["phone_hash"]) != (status, index):

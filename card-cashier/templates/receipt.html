@@ -9,7 +9,7 @@
   <dt>入账时间</dt><dd>{{ r.at[:19]|replace("T"," ") }}</dd>
   <dt>原卡尾号</dt><dd>{{ r.tail }}</dd>
   <dt>经手人</dt><dd>{{ r.staff }}</dd>
-  <dt>核验方式</dt><dd>{{ "人工核验" if r.manual_id else "短信验证" }}</dd>
+  <dt>核验方式</dt><dd>{{ r.verification }}</dd>
   {% if r.manual_id %}<dt>批准人</dt><dd>{{ r.approver }} · 申请 {{ r.manual_id }}</dd>{% endif %}
 </dl>
 <h2>{{ "更正后的完整项目" if r.parent else "本单原始项目" }}</h2>

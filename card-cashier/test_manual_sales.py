@@ -1,6 +1,7 @@
 import concurrent.futures
 import csv
 import io
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -17,7 +18,15 @@ from test_member_profile import open_fixture
 from webapp import create_app
 
 
-class ManualSaleTests(unittest.TestCase):
+def seed_legacy_sale(db, key, staff_id, body):
+    card, uid, fingerprint, amount, lines = cashier.sale_details(db, key, staff_id, body)
+    db.execute("INSERT INTO manual_sales(order_key,card_id,requester,created,fingerprint,lines,amount,"
+               "before_amount,evidence_type,evidence_ref) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(order_key) DO NOTHING",
+               ("manual-"+uid,card["id"],staff_id,cashier.now(),fingerprint,json.dumps(lines,ensure_ascii=False),
+                amount,body["before"],body["evidence_type"],body["evidence_ref"]))
+
+
+class CashierHttpCase(unittest.TestCase):
     origin = "https://store.test"
 
     def setUp(self):
@@ -48,8 +57,13 @@ class ManualSaleTests(unittest.TestCase):
     def get(self, who, path):
         return self.users[who][0].get("/card/api/"+path, base_url=self.origin)
 
+
+class ManualSaleTests(CashierHttpCase):
     def request(self, **overrides):
-        res = self.post("till","manual-sales",{**self.body, **overrides})
+        body = {**self.body, **overrides}
+        with cashier.write(self.state) as db:
+            seed_legacy_sale(db,self.key,db.execute("SELECT id FROM staff WHERE username='till'").fetchone()[0],body)
+        res = self.post("till","manual-sales",body)
         self.assertEqual(res.status_code,200,res.json)
         return res.json["id"]
 
@@ -58,6 +72,7 @@ class ManualSaleTests(unittest.TestCase):
                          "verified":True,"note":"Original receipt inspected",**extra})
 
     def test_application_eligibility_scope_and_single_posted_receipt(self):
+        self.assertEqual(self.post("till","manual-sales",self.body).status_code,409)
         for override in ({"card":"000010001"},{"no_phone":False},{"evidence_type":"phone_tail"},
                          {"evidence_ref":""},{"expected_total":1},{"before":60001}):
             self.assertGreaterEqual(self.post("till","manual-sales",{**self.body,**override}).status_code,400)
@@ -116,11 +131,11 @@ class ManualSaleTests(unittest.TestCase):
 
     def test_record_and_application_links_respect_exact_ids_and_roles(self):
         req = self.request()
-        self.assertEqual(self.get("till", "pending-counts").json, {"manual":1, "requests":0})
-        self.assertEqual(self.get("boss", "pending-counts").json, {"manual":1, "requests":0})
-        self.assertEqual(self.get("other", "pending-counts").json, {"manual":0, "requests":0})
+        self.assertEqual(self.get("till", "pending-counts").json, {"claims":0, "manual":1, "requests":0})
+        self.assertEqual(self.get("boss", "pending-counts").json, {"claims":0, "manual":1, "requests":0})
+        self.assertEqual(self.get("other", "pending-counts").json, {"claims":0, "manual":0, "requests":0})
         self.decide(req)
-        self.assertEqual(self.get("boss", "pending-counts").json, {"manual":0, "requests":0})
+        self.assertEqual(self.get("boss", "pending-counts").json, {"claims":0, "manual":0, "requests":0})
         for who in ("till", "boss"):
             self.assertEqual(self.get(who, "history?recent=1").json["items"][0]["manual_id"], req)
             self.assertEqual(self.get(who, "history?q=0002").json["items"][0]["id"], 1)
@@ -137,8 +152,8 @@ class ManualSaleTests(unittest.TestCase):
         debit = self.decide(self.request()).json["receipt_id"]
         body = dict(debit_id=debit, items=[], reason="核对原单", base_revision=0, key=str(uuid.uuid4()))
         first = self.post("till", "requests", body).json
-        self.assertEqual(self.get("boss", "pending-counts").json, {"manual":0, "requests":1})
-        self.assertEqual(self.get("other", "pending-counts").json, {"manual":0, "requests":0})
+        self.assertEqual(self.get("boss", "pending-counts").json, {"claims":0, "manual":0, "requests":1})
+        self.assertEqual(self.get("other", "pending-counts").json, {"claims":0, "manual":0, "requests":0})
         req = first["id"]
         self.assertEqual(self.post("till", "requests", body).json, first)
         self.assertEqual(self.post("till", "requests", {**body,"reason":"另一原因"}).status_code, 409)
@@ -191,7 +206,7 @@ class ManualSaleTests(unittest.TestCase):
             challenge = self.post("till","debit-code",body).json["challenge"]
             receipt = self.post("till","debits",{**body,"verified":True,"code":"654321","challenge":challenge}).json
         with cashier.write(self.state) as db:
-            db.execute("DROP TRIGGER debit_requires_authorization")
+            db.execute("DROP TRIGGER debit_requires_member_proof")
             db.execute("DROP TABLE manual_sales")
             db.execute("""CREATE TRIGGER debit_requires_sms BEFORE INSERT ON debits BEGIN
                 SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM sms_challenges WHERE debit_key=NEW.request_key

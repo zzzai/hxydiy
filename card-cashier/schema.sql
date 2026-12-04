@@ -50,6 +50,51 @@ CREATE TABLE IF NOT EXISTS card_phone_reviews (
           (status IN ('short','missing') AND phone_hash IS NULL AND encrypted IS NULL))
 );
 CREATE INDEX IF NOT EXISTS reviewed_phone_lookup ON card_phone_reviews(phone_hash);
+CREATE TABLE IF NOT EXISTS member_claims (
+    id INTEGER PRIMARY KEY, claim_key TEXT NOT NULL UNIQUE, card_id INTEGER NOT NULL REFERENCES cards(id),
+    requester INTEGER NOT NULL REFERENCES staff(id), created TEXT NOT NULL, basis TEXT NOT NULL, evidence TEXT NOT NULL,
+    method TEXT NOT NULL CHECK(method IN ('sms','pin','inquiry')),
+    phone_hash TEXT, tail TEXT, encrypted BLOB, pin_hash TEXT,
+    status TEXT NOT NULL CHECK(status IN ('pending','active','rejected','withdrawn','resolved','retired')),
+    reviewer INTEGER REFERENCES staff(id), decided TEXT, note TEXT,
+    CHECK((method='sms' AND phone_hash IS NOT NULL AND tail IS NOT NULL AND encrypted IS NOT NULL AND pin_hash IS NULL)
+       OR (method='pin' AND pin_hash IS NOT NULL AND phone_hash IS NULL AND encrypted IS NULL AND tail IS NULL)
+       OR (method='inquiry' AND pin_hash IS NULL AND phone_hash IS NULL AND encrypted IS NULL AND tail IS NULL AND status!='active'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS active_member_claim ON member_claims(card_id) WHERE status='active';
+CREATE UNIQUE INDEX IF NOT EXISTS active_claim_phone ON member_claims(phone_hash) WHERE status='active' AND method='sms';
+CREATE INDEX IF NOT EXISTS member_claim_queue ON member_claims(card_id,status,id);
+CREATE TABLE IF NOT EXISTS claim_revocations (
+    claim_id INTEGER PRIMARY KEY REFERENCES member_claims(id), dispute_id INTEGER NOT NULL UNIQUE REFERENCES member_claims(id),
+    actor INTEGER NOT NULL REFERENCES staff(id), decided TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS payment_phones AS
+    SELECT card_id,phone_hash,tail,encrypted FROM member_claims WHERE status='active' AND method='sms'
+    UNION ALL SELECT p.card_id,p.phone_hash,p.tail,p.encrypted FROM card_phones p
+    WHERE NOT EXISTS(SELECT 1 FROM member_claims c WHERE c.card_id=p.card_id AND c.status='active');
+CREATE TABLE IF NOT EXISTS pin_authorizations (
+    order_key TEXT PRIMARY KEY, claim_id INTEGER NOT NULL REFERENCES member_claims(id),
+    staff_id INTEGER NOT NULL REFERENCES staff(id), fingerprint TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0)
+);
+CREATE TRIGGER IF NOT EXISTS pin_proof_no_update BEFORE UPDATE ON pin_authorizations BEGIN SELECT RAISE(ABORT,'immutable payment proof'); END;
+CREATE TRIGGER IF NOT EXISTS pin_proof_no_delete BEFORE DELETE ON pin_authorizations BEGIN SELECT RAISE(ABORT,'immutable payment proof'); END;
+CREATE TRIGGER IF NOT EXISTS revocation_no_update BEFORE UPDATE ON claim_revocations BEGIN SELECT RAISE(ABORT,'immutable revocation'); END;
+CREATE TRIGGER IF NOT EXISTS revocation_no_delete BEFORE DELETE ON claim_revocations BEGIN SELECT RAISE(ABORT,'immutable revocation'); END;
+CREATE TRIGGER IF NOT EXISTS claim_identity_immutable BEFORE UPDATE ON member_claims
+WHEN NOT (OLD.status='pending' AND NEW.status IN ('active','rejected','withdrawn','resolved')
+          AND NEW.reviewer IS NOT NULL AND NEW.decided IS NOT NULL AND NEW.note IS NOT NULL
+       OR OLD.status='active' AND NEW.status='retired' AND NEW.reviewer IS OLD.reviewer
+          AND NEW.decided IS OLD.decided AND NEW.note IS OLD.note AND EXISTS (
+            SELECT 1 FROM claim_revocations v JOIN member_claims d ON d.id=v.dispute_id JOIN staff s ON s.id=v.actor
+            WHERE v.claim_id=OLD.id AND d.card_id=OLD.card_id AND d.status='pending' AND d.basis='dispute'
+            AND s.role='admin' AND s.active=1 AND d.requester!=s.id))
+    OR NEW.id!=OLD.id OR NEW.claim_key!=OLD.claim_key
+    OR NEW.requester!=OLD.requester OR NEW.card_id!=OLD.card_id OR NEW.created!=OLD.created
+    OR NEW.basis!=OLD.basis OR NEW.evidence!=OLD.evidence OR NEW.method!=OLD.method
+    OR NEW.phone_hash IS NOT OLD.phone_hash OR NEW.tail IS NOT OLD.tail OR NEW.encrypted IS NOT OLD.encrypted
+    OR NEW.pin_hash IS NOT OLD.pin_hash
+BEGIN SELECT RAISE(ABORT,'immutable member claim'); END;
+CREATE TRIGGER IF NOT EXISTS claim_no_delete BEFORE DELETE ON member_claims BEGIN SELECT RAISE(ABORT,'immutable member claim'); END;
 CREATE TABLE IF NOT EXISTS sms_challenges (
     id TEXT PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id), card_id INTEGER NOT NULL REFERENCES cards(id),
     phone_hash TEXT NOT NULL, debit_key TEXT NOT NULL, fingerprint TEXT NOT NULL, amount INTEGER NOT NULL,
@@ -81,16 +126,21 @@ WHEN OLD.status!='pending' OR NEW.status='pending' OR NEW.id!=OLD.id OR NEW.orde
 BEGIN SELECT RAISE(ABORT,'immutable manual request'); END;
 CREATE TRIGGER IF NOT EXISTS manual_no_delete BEFORE DELETE ON manual_sales BEGIN SELECT RAISE(ABORT,'immutable manual request'); END;
 DROP TRIGGER IF EXISTS debit_requires_sms;
-CREATE TRIGGER IF NOT EXISTS debit_requires_authorization BEFORE INSERT ON debits BEGIN
+DROP TRIGGER IF EXISTS debit_requires_authorization;
+CREATE TRIGGER IF NOT EXISTS debit_requires_member_proof BEFORE INSERT ON debits BEGIN
     SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM sms_challenges WHERE debit_key=NEW.request_key AND fingerprint=NEW.fingerprint
         AND staff_id=NEW.staff_id AND card_id=NEW.card_id AND amount=NEW.amount AND status='used')
+        AND NOT EXISTS (SELECT 1 FROM pin_authorizations p JOIN member_claims c ON c.id=p.claim_id
+            WHERE c.card_id=NEW.card_id AND c.status='active' AND c.method='pin' AND p.order_key=NEW.request_key
+            AND p.staff_id=NEW.staff_id AND p.fingerprint=NEW.fingerprint AND p.amount=NEW.amount)
         AND NOT EXISTS (SELECT 1 FROM manual_sales m JOIN staff a ON a.id=m.reviewer AND a.role='admin' AND a.active=1
             JOIN staff s ON s.id=m.requester AND s.role='cashier' AND s.active=1
             WHERE NEW.root_id IS NULL AND m.status='approved' AND m.order_key=NEW.request_key AND m.requester=NEW.staff_id
             AND m.card_id=NEW.card_id AND m.fingerprint=NEW.fingerprint AND m.lines=NEW.lines
             AND m.amount=NEW.amount AND m.before_amount=NEW.before_amount
-            AND NOT EXISTS (SELECT 1 FROM card_phones WHERE card_id=NEW.card_id))
-        THEN RAISE(ABORT,'verified SMS or reviewed manual sale required for debit') END;
+            AND NOT EXISTS (SELECT 1 FROM card_phones WHERE card_id=NEW.card_id)
+            AND NOT EXISTS (SELECT 1 FROM member_claims WHERE card_id=NEW.card_id AND status IN ('active','pending')))
+        THEN RAISE(ABORT,'verified SMS, PIN or reviewed legacy sale required for debit') END;
 END;
 CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY, debit_id INTEGER NOT NULL REFERENCES debits(id), requester INTEGER NOT NULL REFERENCES staff(id),

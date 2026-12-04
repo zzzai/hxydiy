@@ -38,6 +38,9 @@ def bind(db, key, contacts, lookup_hash):
         if not card or (card["phone_tail"] and card["phone_tail"] != phone[-4:]):
             raise ValueError("Verified source disagrees with the opening card or its phone suffix")
         index = phone_index(key, phone)
+        if db.execute("SELECT 1 FROM member_claims WHERE method='sms' AND status='active' "
+                      "AND phone_hash=? AND card_id!=?", (index, card["id"])).fetchone():
+            raise ValueError("Verified source conflicts with another member's claimed payment phone")
         if db.execute("SELECT 1 FROM card_phone_reviews WHERE (status='shared' AND (card_id=? OR phone_hash=?)) "
                       "OR (status='unique' AND phone_hash=? AND card_id!=?)",
                       (card["id"], index, index, card["id"])).fetchone():
@@ -73,18 +76,18 @@ def search(db, key, value, lookup_hash):
         clauses.extend(["p.phone_hash=?", "r.phone_hash=?"])
         params.extend([index, index])
     if re.fullmatch(r"[0-9]{4}", value):
-        clauses.append("COALESCE(p.tail,c.phone_tail)=?")
-        params.append(value)
+        clauses.append("(p.tail=? OR c.phone_tail=?)")
+        params.extend([value, value])
     if not clauses:
         raise RuleError("请输入完整卡号、完整手机号或手机后四位")
     rows = db.execute("SELECT c.lookup,c.tail,c.holder,COALESCE(p.tail,c.phone_tail) AS phone_tail "
-                      "FROM cards c LEFT JOIN card_phones p ON p.card_id=c.id "
+                      "FROM cards c LEFT JOIN payment_phones p ON p.card_id=c.id "
                       "LEFT JOIN card_phone_reviews r ON r.card_id=c.id WHERE " +
                       " OR ".join(clauses) + " ORDER BY c.tail,c.id LIMIT 51", params).fetchall()
     suffix_only = bool(phone and not rows)
     if suffix_only:
         rows = db.execute("SELECT c.lookup,c.tail,c.holder,c.phone_tail FROM cards c "
-                          "LEFT JOIN card_phones p ON p.card_id=c.id LEFT JOIN card_phone_reviews r ON r.card_id=c.id "
+                          "LEFT JOIN payment_phones p ON p.card_id=c.id LEFT JOIN card_phone_reviews r ON r.card_id=c.id "
                           "WHERE p.card_id IS NULL AND r.phone_hash IS NULL AND c.phone_tail=? "
                           "ORDER BY c.tail,c.id LIMIT 51", (phone[-4:],)).fetchall()
     if len(rows) > 50:

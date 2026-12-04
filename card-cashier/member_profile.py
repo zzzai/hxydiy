@@ -77,14 +77,13 @@ def detail(db, key, card, *, role):
                         for title, labels in GROUPS.items()] if fields else [])
     try:
         cashier.can_spend(db, card)
+        cashier.check_dispute(db, card)
     except RuleError as exc:
         reason = str(exc)
     else:
         reason = "本店可扣余额为零。" if view["balance"] == 0 else ""
     view["can_select_items"] = role == "cashier" and not reason
-    if not reason and not view["sms_ready"]:
-        reason = ("多份原店顾客档案登记了同一手机号。请凭原店凭证申请人工核验。"
-                  if review and review["status"] == "shared" else
-                  "原留手机号未核实。顾客无法提供手机号时，可凭原店凭证申请人工核验。")
+    if not reason and not (view["sms_ready"] or view["pin_ready"]):
+        reason = "首次消费前请认领本卡，可验证本人手机号或设置消费密码。"
     view["checkout_blocked"] = reason
     return view

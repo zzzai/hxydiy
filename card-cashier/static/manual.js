@@ -13,44 +13,6 @@ const manualStates = {
   stale: "需重新办理 · 未扣款",
 };
 
-async function submitManual() {
-  if (locked() || pending() || !ui.member?.can_select_items || ui.member.sms_ready) return;
-  if (!$("manual-form").reportValidity()) return;
-  const items = cartLines(),
-    amount = totalOf(items);
-  if (!items.length || amount > ui.member.balance) return;
-  ui.order ||= crypto.randomUUID();
-  ui.busy = true;
-  $("submit-manual").disabled = true;
-  updatePayment();
-  let result;
-  try {
-    result = await api("manual-sales", {
-      card: ui.number,
-      before: ui.member.balance,
-      expected_total: amount,
-      items,
-      key: ui.order,
-      no_phone: $("evidence-shown").checked,
-      evidence_type: $("evidence-type").value,
-      evidence_ref: $("evidence-ref").value.trim(),
-    });
-  } catch (err) {
-    saleStatus(err.message + " 可在「人工核验」核对申请记录。");
-    if (ui.user) $("checkout-status").append(button("查看人工核验申请", () => openTab("manual")));
-    return;
-  } finally {
-    ui.busy = false;
-    $("submit-manual").disabled = false;
-    updatePayment();
-  }
-  resetSale();
-  $("receipt").replaceChildren();
-  ui.manualPending = false;
-  await openTab("manual", result.id);
-  notify("人工核验申请 " + result.id + "，" + manualStates[result.status] + "。");
-}
-
 async function manualPage(append, target = null) {
   const seq = target ? ui.manualSeq : ++ui.manualSeq;
   const query = new URLSearchParams();
@@ -231,25 +193,6 @@ async function decideManual(row, x, decision, note, verified) {
   }
 }
 
-on("manual-form", "submit", submitManual);
-on("manual-start", "click", async () => {
-  if (!(await openTab("sale"))) return;
-  if (ui.member && !ui.member.sms_ready && ui.member.can_select_items) {
-    startSale();
-    if (ui.cart.size) menuView("checkout");
-    $("manual-evidence").open = true;
-  } else if (ui.member) {
-    showProfile();
-    notify(
-      ui.member.sms_ready
-        ? "这张卡已绑定手机号，请短信收银。办理其他会员可点「查其他会员」。"
-        : ui.member.checkout_blocked,
-    );
-  } else {
-    notify("先查询顾客主卡，再选择项目和填写原店凭证。");
-    $("card-no").focus();
-  }
-});
 for (const [id, pendingOnly] of [
   ["manual-pending", true],
   ["manual-all", false],

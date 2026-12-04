@@ -42,7 +42,7 @@ def submit(db, key, staff, body):
         raise RuleError("请确认本卡无可用于短信验证的号码，并选择顾客已出示的原店凭证")
     if not isinstance(ref, str) or not 2 <= len(ref.strip()) <= 160:
         raise RuleError("请填写可核对的原店凭证编号或日期、金额等线索（2 至 160 字）")
-    card, uid, fp, total, lines = cashier.sale_details(db, key, staff["id"], body)
+    _, uid, fp, total, _ = cashier.sale_details(db, key, staff["id"], body)
     if type(body["expected_total"]) is not int or total != body["expected_total"]:
         raise RuleError("项目金额已变动，请刷新价目并重新核对", 409)
     order = "manual-" + uid
@@ -52,17 +52,7 @@ def submit(db, key, staff, body):
                 staff["id"], fp, kind, ref.strip()):
             raise RuleError("本次申请内容已变化，请重新核对", 409)
         return {"id": previous["id"], "status": previous["status"]}
-    cashier.check_sale(db, card, body["before"], total)
-    if has_phone(db, card["id"]):
-        raise RuleError("这张卡已绑定核实手机号，请使用短信验证", 409)
-    if db.execute("SELECT 1 FROM manual_sales WHERE card_id=? AND status='pending'", (card["id"],)).fetchone():
-        raise RuleError("这张卡已有待核验申请，请先到「人工核验」查看或联系管理员", 409)
-    result = db.execute("""INSERT INTO manual_sales(order_key,card_id,requester,created,fingerprint,lines,
-        amount,before_amount,evidence_type,evidence_ref) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id""",
-        (order, card["id"], staff["id"], cashier.now(), fp, json.dumps(lines, ensure_ascii=False),
-         total, body["before"], kind, ref.strip())).fetchone()
-    cashier.audit(db, staff["id"], "manual_sale_requested", result["id"])
-    return {"id": result["id"], "status": "pending"}
+    raise RuleError("已改为首次认领，请刷新页面办理会员认领。此单尚未扣款。", 409)
 
 
 def decision(db, staff, body):
@@ -89,6 +79,9 @@ def decision(db, staff, body):
             cashier.check_sale(db, card, sale["before_amount"], sale["amount"])
             if has_phone(db, card["id"]):
                 raise RuleError("已补齐原留手机号，请改用短信验证")
+            if db.execute("SELECT 1 FROM member_claims WHERE card_id=? AND status IN ('active','pending')",
+                          (card["id"],)).fetchone():
+                raise RuleError("本卡已开始办理会员认领，请按最新认领状态收银")
             if not db.execute("SELECT 1 FROM staff WHERE id=? AND role='cashier' AND active=1",
                               (sale["requester"],)).fetchone():
                 raise RuleError("原经手收银员已停用")

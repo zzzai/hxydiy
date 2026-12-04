@@ -26,13 +26,21 @@ def proof(key, challenge, value):
 
 
 def reserve(db, key, actor, card, order, fingerprint, amount):
-    contact = db.execute("SELECT * FROM card_phones WHERE card_id=?", (card["id"],)).fetchone()
+    contact = db.execute("SELECT * FROM payment_phones WHERE card_id=?", (card["id"],)).fetchone()
     if not contact:
         raise RuleError("这张卡尚未核实原留手机号，请补齐后再发送验证码", 409)
+    return reserve_for_contact(db, key, actor, card, order, fingerprint, amount,
+                               contact["phone_hash"], cipher(key).decrypt(contact["encrypted"]).decode("ascii"))
+
+
+def reserve_for_contact(db, key, actor, card, order, fingerprint, amount, phone_hash, phone):
     now = int(time.time())
     db.execute("DELETE FROM sms_challenges WHERE created<? AND status!='used'", (now - 86400,))
-    count, last = db.execute("SELECT COUNT(*), MAX(created) FROM sms_challenges WHERE phone_hash=? AND created>?",
-                             (contact["phone_hash"], now - 3600)).fetchone()
+    count, last = db.execute(
+        "SELECT COUNT(*), MAX(CASE WHEN (debit_key LIKE 'claim-%')=? THEN created END) "
+        "FROM sms_challenges WHERE phone_hash=? AND created>?",
+        (order.startswith("claim-"), phone_hash, now - 3600),
+    ).fetchone()
     if (last is not None and now-last < RESEND) or count >= 5:
         raise RuleError("短信发送过于频繁，请稍后再试", 429)
     if db.execute("SELECT count(*) FROM sms_challenges WHERE staff_id=? AND created>?",
@@ -44,8 +52,8 @@ def reserve(db, key, actor, card, order, fingerprint, amount):
                (order,))
     db.execute("INSERT INTO sms_challenges(id,staff_id,card_id,phone_hash,debit_key,fingerprint,amount,proof,created,status) "
                "VALUES(?,?,?,?,?,?,?,?,?,'sending')",
-               (challenge, actor, card["id"], contact["phone_hash"], order, fingerprint, amount, proof(key, challenge, code), now))
-    return challenge, cipher(key).decrypt(contact["encrypted"]).decode("ascii"), code
+               (challenge, actor, card["id"], phone_hash, order, fingerprint, amount, proof(key, challenge, code), now))
+    return challenge, phone, code
 
 
 def consume(db, key, actor, card, order, fingerprint, body):

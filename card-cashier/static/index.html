@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/card/assets/style.css" />
     <script src="/card/assets/app.js" defer></script>
     <script src="/card/assets/manual.js" defer></script>
+    <script src="/card/assets/claims.js" defer></script>
   </head>
   <body>
     <header>
@@ -110,7 +111,7 @@
         </section>
         <nav id="workspace-nav" aria-label="工作台">
           <button id="tab-sale">收银</button><button id="tab-history">扣款记录</button
-          ><button id="tab-manual">人工核验</button><button id="tab-requests">更正申请</button>
+          ><button id="tab-manual">会员认领</button><button id="tab-requests">更正申请</button>
         </nav>
         <section id="sale">
           <div id="receipt" aria-live="polite"></div>
@@ -162,6 +163,41 @@
               <button type="button" class="primary" id="start-sale" hidden>选项目收银</button>
             </div>
             <p id="profile-status" role="status" hidden></p>
+            <details id="claim-panel" hidden>
+              <summary id="claim-title">首次认领会员卡</summary>
+              <form id="claim-form">
+                <label>核对依据<select id="claim-basis">
+                  <option value="named_card">顾客出示原记名卡或本人留存的电子卡</option>
+                  <option value="records">顾客提供的记录与已导入资料相符</option>
+                  <option value="exception">资料不足，交管理员核对</option>
+                  <option value="dispute">有人对本卡归属提出异议</option>
+                </select></label>
+                <label id="claim-number-field">顾客出示的完整原卡号<input id="claim-number" inputmode="numeric" maxlength="32" autocomplete="off" /></label>
+                <div id="claim-record-fields" hidden>
+                  <label>开卡日期或最后消费日期<input id="claim-date" type="date" /></label>
+                  <label>原店累计充值金额（元）<input id="claim-total" inputmode="decimal" maxlength="14" /></label>
+                </div>
+                <label id="claim-note-field" hidden>待核对的情况及跟进线索<textarea id="claim-note" maxlength="160" placeholder="请勿填写完整手机号、身份证号、密码或验证码"></textarea></label>
+                <p id="claim-dispute-warning" class="attention" hidden>归属争议登记后，这张卡会暂停扣款，直到管理员处理。</p>
+                <label>顾客今后如何确认消费<select id="claim-method">
+                  <option value="sms">本人手机号，每笔短信确认</option>
+                  <option value="pin">没有可用手机号，使用消费密码</option>
+                  <option value="inquiry">仅登记线索，暂不开通</option>
+                </select></label>
+                <label class="manual-check"><input id="claim-present" type="checkbox" required />已与到店顾客核对本次办理的主卡和资料</label>
+                <div id="claim-phone-fields">
+                  <label>顾客本人的手机号<input id="claim-phone" type="tel" maxlength="20" autocomplete="off" /></label>
+                  <button type="button" class="soft" id="claim-code-send">发送绑号验证码</button>
+                  <label>绑号验证码<input id="claim-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
+                </div>
+                <div id="claim-pin-fields" hidden>
+                  <label>顾客自设六位消费密码<input id="claim-pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" /></label>
+                  <label>请顾客再输一次<input id="claim-pin-again" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" /></label>
+                </div>
+                <button id="claim-submit" class="primary" type="submit">确认认领</button>
+              </form>
+            </details>
+            <p id="claim-status" role="status" hidden></p>
             <button type="button" class="soft" id="profile-recover" hidden>
               核对上一笔收银结果
             </button>
@@ -199,42 +235,16 @@
                 <p id="shortfall" class="attention" hidden></p>
                 <div id="phone-required" hidden>
                   <p class="attention">
-                    本单尚未扣款。本卡暂无可用于短信验证的号码，可凭原店凭证申请人工核验。
+                    本单尚未扣款。首次认领后，顾客可用本人短信或消费密码确认。已选项目会保留。
                   </p>
-                  <details id="manual-evidence">
-                    <summary>凭原店凭证申请扣款</summary>
-                    <form id="manual-form">
-                      <label
-                        >原店凭证<select id="evidence-type" required>
-                          <option value="">选择凭证类型</option>
-                          <option value="enrollment">原店办卡凭据</option>
-                          <option value="topup">原店充值凭据</option>
-                          <option value="named_card">原店记名主卡</option>
-                        </select></label
-                      >
-                      <label
-                        >凭证核对线索<input
-                          id="evidence-ref"
-                          required
-                          minlength="2"
-                          maxlength="160"
-                          placeholder="如票据编号、办卡日期或原充值日期和金额"
-                          autocomplete="off"
-                      /></label>
-                      <label class="manual-check"
-                        ><input type="checkbox" id="evidence-shown" required />
-                        本卡无可用于短信验证的号码，顾客已出示与本卡相符的原店凭证</label
-                      >
-                      <button class="primary wide" id="submit-manual">提交管理员核验</button>
-                    </form>
-                  </details>
-                  <button type="button" class="soft wide" id="recheck-phone">重新检查手机号</button>
+                  <button type="button" class="primary wide" id="checkout-claim">办理会员认领</button>
+                  <button type="button" class="quiet wide" id="recheck-phone">刷新本卡核验状态</button>
                 </div>
                 <div id="payment">
                   <p id="sms-instruction"></p>
                   <button type="button" class="primary wide" id="send-code">发送验证码</button>
                   <form id="confirmation" hidden>
-                    <label for="sms-code">顾客短信验证码</label>
+                    <label id="payment-proof-label" for="sms-code">顾客短信验证码</label>
                     <input
                       id="sms-code"
                       type="text"
@@ -295,9 +305,16 @@
           <button id="history-more" class="soft" hidden>加载更多</button>
         </section>
         <section id="manual" class="panel" hidden>
-          <h1>人工核验扣款</h1>
+          <h1>会员认领</h1>
           <p class="muted" id="manual-guide"></p>
-          <button class="primary" type="button" id="manual-start" hidden>发起人工核验</button>
+          <button class="primary" type="button" id="manual-start" hidden>查卡办理认领</button>
+          <div class="actions">
+            <button class="soft" id="claims-pending">待处理</button><button class="soft" id="claims-all">全部认领</button>
+            <button class="quiet" id="claims-refresh">刷新认领记录</button>
+          </div>
+          <p id="claims-status" role="status" hidden></p>
+          <div id="claims-rows"></div><button id="claims-more" class="soft" hidden>加载更多认领</button>
+          <details id="legacy-manual"><summary>历史逐单核验记录</summary>
           <div class="actions">
             <button class="soft" id="manual-pending">待核验</button>
             <button class="soft" id="manual-all">全部申请</button
@@ -308,6 +325,7 @@
           <button type="button" class="soft" id="manual-retry" hidden>重新加载</button>
           <div id="manual-rows"></div>
           <button id="manual-more" class="soft" hidden>加载更多</button>
+          </details>
         </section>
         <section id="requests" class="panel" hidden>
           <h1>更正申请</h1>
