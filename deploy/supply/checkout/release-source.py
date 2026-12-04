@@ -43,6 +43,19 @@ def atomic_file(path, data, mode=0o644, user=0, group=0):
     os.replace(temp, path)
 
 
+def verify_adapter_read_access(adapter, user):
+    files = [adapter / name for name in ("package.json", "tsconfig.json", "source-cli.ts", "original.sha256")]
+    files.extend(sorted((adapter / "src/lib").rglob("*.ts")))
+    for path in files:
+        if path.resolve(strict=True) != path or not path.is_file():
+            raise RuntimeError("Unexpected staged adapter file")
+        meta = path.stat()
+        if meta.st_uid == 0 and meta.st_mode & 0o444 == 0o400:
+            os.chown(path, -1, user.pw_gid)
+            path.chmod((meta.st_mode & 0o777) | 0o040)
+        run("sudo", "-n", "-u", user.pw_name, "--", "test", "-r", str(path))
+
+
 def exchange(first, second):
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.renameat2(-100, os.fsencode(first), -100, os.fsencode(second), 2) != 0:
@@ -166,12 +179,13 @@ def main():
     if not args.keys or not args.from_address or os.getuid() != 0:
         raise SystemExit("Activation requires root, two public keys and the approved DIY address")
     keys = authkeys(args.keys, args.from_address)
+    ubuntu = pwd.getpwnam("ubuntu")
+    verify_adapter_read_access(stage / "adapter", ubuntu)
     backup = run("python3", str(BUNDLE / "backup-check.py"), "--database", str(APP / "prisma/dev.db"),
                  "--vault", "/var/backups/hxy-diy-purchase", "--receipt-sql", str(BUNDLE / "receipt.sql"), capture_output=True, text=True).stdout.strip()
     keyfile = register_user()
     if keyfile.exists() and keyfile.read_bytes():
         raise SystemExit("Gateway already has active keys")
-    ubuntu = pwd.getpwnam("ubuntu")
     for name in ("login", "source"):
         atomic_file(Path("/usr/local/libexec/hxy-diy-purchase-" + name), (BUNDLE / ("gateway-" + name + ".sh")).read_bytes(), 0o755)
     sudo = stage / "sudoers.check"

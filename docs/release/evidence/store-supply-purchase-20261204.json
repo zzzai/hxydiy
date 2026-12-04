@@ -1,0 +1,94 @@
+{
+  "release": "server-e1dae6b40b6a-1796390785",
+  "source_sha": "e1dae6b40b6aafd276d230362ae3684059d3e099",
+  "previous": "server-92a95c619598-1796379441",
+  "supplier_native_build": "ziesK1_mdy7cCSWrYiNXt",
+  "manager_entry": "企微 → 门店管理中心 → 现场 → 货架",
+  "stores": [
+    {
+      "store": "hxy-anyang-ziwei-001",
+      "upstream_store": "KH-001",
+      "catalog_skus": 48,
+      "quoted_rows": 1,
+      "quoted_total_milli": 5000
+    },
+    {
+      "store": "hxy-anyang-huafu-002",
+      "upstream_store": "KH-002",
+      "catalog_skus": 48,
+      "quoted_rows": 1,
+      "quoted_total_milli": 5000
+    }
+  ],
+  "source_of_orders_and_prices": "Original supplier storefront",
+  "store_inventory_source": "Branch stocktakes and confirmed movements",
+  "backend_tests": {
+    "passed": 1656,
+    "skipped": 58,
+    "additional_subtests_passed": 105
+  },
+  "release_contract_tests": 42,
+  "admin_node_tests": 339,
+  "phone_browser_flow_cases": 6,
+  "phone_browser_http_calls": 73,
+  "database_and_supplier_isolated_tests": "7 passed, 1 warning in 33.22s",
+  "two_scope_ssh_contract": true,
+  "independent_phone_browser_test_data": true,
+  "editable_counts_survive_late_refresh": true,
+  "supply_backup_restore_old_rows": {
+    "original_tables": 31,
+    "original_rows": 1163,
+    "old_fingerprints_identical": true,
+    "new_receipts": 0
+  },
+  "supply_verified_backup_sha256": "9860542a785b1ff374b0d7fe4f5c2b810d1444319069ebac057c7ef273eebb80",
+  "supply_native_activation_receipt_sha256": "c07efc7deaaba59154182ce0b2595135d840c2b0bc61b2040e5930502c936e94",
+  "supply_activation_old_order_count": 11,
+  "supply_activation_old_order_lines": 81,
+  "diy_verified_backup_sha256": "80eca412e7d723200c530d69b0eaad15bc09c18fcdc064d611bd4d34cbc44b3d",
+  "diy_protected_business_tables": 90,
+  "diy_protected_business_rows": 13518,
+  "diy_old_schema_and_grants_identical": true,
+  "diy_new_counts_at_activation": {
+    "manager_purchase_requests": 0,
+    "store_stock_events": 0,
+    "store_stock_rules": 0,
+    "store_traffic_days": 0
+  },
+  "production_app_assets": {
+    "/": [
+      "index-B4-XVoWc.js"
+    ],
+    "/admin/": [
+      "index-DKNDyGAh.js"
+    ],
+    "/technician/": [
+      "index-DKNDyGAh.js"
+    ]
+  },
+  "verified_source_prices_while_creating_zero_orders": true,
+  "production_orders_created_for_testing": 0,
+  "physical_wecom_order_and_delivery_observed": false,
+  "timers": {
+    "hxy-manager-stock-daily.timer": [
+      "TimersCalendar={ OnCalendar=*-*-* 09:20:00 Asia/Shanghai ; next_elapse=Sat 2026-12-05 09:20:00 CST }",
+      "NextElapseUSecRealtime=Sat 2026-12-05 09:20:00 CST"
+    ],
+    "hxy-manager-shelf.timer": [
+      "TimersCalendar={ OnCalendar=*-*-* 06:00:00 Asia/Shanghai ; next_elapse=Sat 2026-12-05 06:00:00 CST }",
+      "NextElapseUSecRealtime=Sat 2026-12-05 06:00:00 CST"
+    ]
+  },
+  "first_physical_count_and_verified_usage_needed": true,
+  "branch_return_to_original_return_note_auto_settlement": false,
+  "receipt_sha256": {
+    "acceptance.json": "00642e4a424244e122ee04a3995841b15a59085c56c6d9fe6f9359a2324fa868",
+    "frozen-gate-result.json": "8a87c1463c8906a0f3c2449397a995e5441c894d042ceb63933ec9cd7b10b9ff",
+    "stock-browser-receipt.json": "41002cee3d3073ad8bded696723331b5ddfc4438fce3e9e00ab05e4eecebaa81",
+    "source-and-bridge.json": "d5689679a62c64b575b8e1d85ebd34561aba2ab00c2b9c52bea1f8b1d47f478e",
+    "production-readonly.json": "5eda7159ecadf14201a47d381cadac4e1ced4cd29aec185b6558d5ccd6a44c0c",
+    "source-final.json": "d1b044f6a980cc699cc652a5fc83f7d3805ed265dd164ce59eec9820d1f54e56",
+    "production-timers.json": "27092641dec43dfc96005ad3a3ed73df96f0073670f9e43f501342e8d6fe7fab",
+    "future-supplier-staging-access.json": "5cbff88f903ebb328976a4e3d354cccbd8c1119ea3ac193ed08052af1f1db135"
+  }
+}
