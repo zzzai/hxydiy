@@ -86,6 +86,29 @@ async function main() {
       await noOverflow(); await shot('ops-' + width);
     });
 
+    await check('historical-original-available-without-todays-report', async () => {
+      await start('history-without-today', 320); await loaded();
+      await page.getByRole('button', { name: /区域巡检/ }).click();
+      const link = page.getByRole('button', { name: '历史巡检', exact: true });
+      const box = await link.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= 740 && box.height >= 44);
+      await page.getByText('今日巡检暂时不可用').waitFor();
+      await link.click();
+      const history = page.getByRole('region', { name: '历史巡检照片' });
+      const day = history.getByLabel('巡检日期');
+      const value = await day.inputValue();
+      assert.match(value, /^\d{4}-\d{2}-\d{2}$/);
+      await history.getByRole('img', { name: '打水房照片 1' }).click();
+      await page.locator('.ant-image-preview-img').waitFor();
+      await page.keyboard.press('Escape');
+      await history.getByRole('button', { name: '前一天' }).click();
+      assert.notEqual(await day.inputValue(), value);
+      await history.getByRole('button', { name: '后一天' }).click();
+      assert.equal(await day.inputValue(), value);
+      assert.equal(await history.getByRole('button', { name: /拍照|更换|送审/ }).count(), 0);
+      await noOverflow(); await shot('inspection-history-320');
+    });
+
     await check('independent-recording-page-save-replay-history', async () => {
       await start('recording'); await loaded();
       await page.getByRole('button', { name: /晨会录音/ }).click();
@@ -229,8 +252,14 @@ async function main() {
       assert.equal(await tasks.count(), 0);
       await area.getByText('AI 审核 · 需整改').waitFor();
       await noOverflow(); await shot('inspection-original-and-verified-recapture');
-      await page.getByRole('button', { name: '查看过往巡检照片' }).click();
-      const history = page.locator('.inspection-history');
+      await page.getByRole('button', { name: '历史巡检', exact: true }).click();
+      const history = page.getByRole('region', { name: '历史巡检照片' });
+      const day = history.getByLabel('巡检日期');
+      assert.equal(await day.inputValue(), '2026-11-08');
+      assert.equal(await history.getByRole('button', { name: '后一天' }).isDisabled(), true);
+      await history.getByRole('button', { name: '前一天' }).click();
+      assert.equal(await day.inputValue(), '2026-11-07');
+      await history.getByRole('button', { name: '后一天' }).click();
       await history.getByText('等待自动审核').waitFor();
       assert.equal(await history.getByRole('button', { name: /拍照|更换|送审|审核这张照片/ }).count(), 0);
       await history.getByText('AI 审核 · 通过').waitFor({ timeout: 20000 });

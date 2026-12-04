@@ -182,6 +182,10 @@ client.defaults.adapter = async config => {
       return ok({ business_date: config.params.date, meetings: config.params.date === '2026-11-09' ? meetings : [], areas: [], completion: {} });
     }
   }
+  if (scenario === 'history-without-today' && method === 'get' && path === '/admin/v2/manager/daily') {
+    if (!config.params?.date) return fail(503, '合成今日巡检暂不可用');
+    return ok({ business_date: config.params.date, inspection_ai_enabled: false, areas: [pastArea] });
+  }
   if (inspectionAI && method === 'get' && path === '/admin/v2/manager/daily' && config.params?.date) {
     return ok({ business_date: config.params.date, inspection_ai_enabled: true,
       areas: [{ ...pastArea, photos: pastArea.photos.map(inspectionSnapshot) }], meetings: [], completion: { submitted: true } });

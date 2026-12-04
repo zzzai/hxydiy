@@ -9,6 +9,7 @@ type Daily = Awaited<ReturnType<typeof getManagerDaily>>['data'];
 export default function ManagerDailyOpsView({ daily, loading, onRefresh, onOpenRecordings, focusIssue }: {
   focusIssue?: number | null; daily: Daily | null; loading: boolean; onRefresh: () => Promise<void>; onOpenRecordings: () => void;
 }) {
+  const [history, setHistory] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -25,16 +26,29 @@ export default function ManagerDailyOpsView({ daily, loading, onRefresh, onOpenR
     } finally { setSubmitting(false); }
   };
 
-  if (loading && !daily) return <div className="manager-p0-loading"><Spin /> 正在加载今日经营…</div>;
-  if (!daily) return <div className="manager-p0-loading">今日经营暂时不可用</div>;
+  const period = <div className="inspection-period" role="group" aria-label="巡检时间">
+    <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>今日巡检</button>
+    <button type="button" aria-pressed={history} disabled={uploading || submitting} onClick={() => setHistory(true)}>历史巡检</button>
+  </div>;
+  if (history || !daily) {
+    const today = daily?.business_date ?? new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+    return <div className="manager-p0-stack inspection-workspace">
+      {period}
+      {history ? <InspectionHistory key={today} today={today} /> : <div className="manager-p0-loading" role="status">
+        {loading ? <><Spin /> 正在加载今日巡检…</> : '今日巡检暂时不可用'}
+      </div>}
+    </div>;
+  }
 
   const done = daily.completion.areas_done;
   const total = daily.completion.areas_total;
   const remaining = (daily.areas as InspectionArea[]).filter(area => !area.done);
   const canSubmit = total > 0 && done === total && !uploading && !submitting && daily.completion.has_meeting && daily.status !== 'submitted';
   return <div className="manager-p0-stack inspection-workspace">
+    {period}
     <section className="inspection-summary manager-p0-progress-card">
-      <div className="inspection-progress-label"><h2>拍摄进度</h2><strong>{done}<small> / {total}</small></strong></div>
+      <div className="inspection-progress-label"><div><h2>拍摄进度</h2>
+        <time className="inspection-business-date" dateTime={daily.business_date}>{daily.business_date}</time></div><strong>{done}<small> / {total}</small></strong></div>
       <progress className="inspection-progress" value={done} max={total || 1} aria-label="已完成拍摄点" />
       {remaining.length > 0 && remaining.length <= 3 && <p className="inspection-camera-note">
         待拍：{remaining.map(area => area.group === 'spa_rooms' ? 'SPA 房·' + area.label : area.label).join('、')}
@@ -56,6 +70,5 @@ export default function ManagerDailyOpsView({ daily, loading, onRefresh, onOpenR
         daily.completion.has_meeting ? '' : '晨会录音待上传',
       ].filter(Boolean).join('，')}</p>}
     </section>
-    <InspectionHistory key={daily.business_date} today={daily.business_date} />
   </div>;
 }

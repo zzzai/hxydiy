@@ -76,9 +76,15 @@
 .inspection-photo-row { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .inspection-thumb { flex: none; width: 64px; text-align: center; }
 .inspection-camera-note { margin: 6px 0 0; font-size: 12px; color: #52685c; }
-.inspection-history { margin-top: 8px; }
+.inspection-period { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #e7f0eb; border-radius: 12px; }
+.inspection-period button { min-height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #40594b; font: inherit; cursor: pointer; }
+.inspection-period button[aria-pressed="true"] { background: #fff; color: #18563e; font-weight: 650; box-shadow: 0 1px 3px rgba(20, 45, 35, .1); }
+.inspection-history-head { display: flex; justify-content: space-between; align-items: center; }
+.inspection-history-dates { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; margin-bottom: 12px; }
+.inspection-history-dates button, .inspection-history-dates input { min-width: 0; min-height: 44px; border: 1px solid #d7e3da; border-radius: 8px; background: #fff; color: #1c513b; padding: 4px 8px; font: inherit; }
+.inspection-history-dates input { box-sizing: border-box; width: 100%; }
+.inspection-history-dates button:disabled { color: #64736b; background: #f4f6f4; }
 .inspection-history label { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; }
-.inspection-history input { max-width: 100%; min-height: 36px; font: inherit; }
 .inspection-review { flex: 1; min-width: 0; font-size: 13px; color: #254638; overflow-wrap: anywhere; }
 .inspection-review p { margin: 3px 0; line-height: 1.5; }
 .inspection-review-status { color: #607369; }
