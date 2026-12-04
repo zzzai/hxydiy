@@ -2240,6 +2240,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/v2/manager/supply/purchases/{purchase_id}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Returns */
+        get: operations["get_returns_api_v1_admin_v2_manager_supply_purchases__purchase_id__returns_get"];
+        put?: never;
+        /** Handoff Return */
+        post: operations["handoff_return_api_v1_admin_v2_manager_supply_purchases__purchase_id__returns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/v2/manager/supply/purchases/{request_id}": {
         parameters: {
             query?: never;
@@ -7530,6 +7548,37 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HandoffInput */
+        HandoffInput: {
+            /** Code */
+            code: string;
+            /** Packs */
+            packs: number | string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Shipment Id */
+            shipment_id: string;
+            /** Store Id */
+            store_id: number;
+            /** Unit */
+            unit: string;
+        };
+        /** HandoffResult */
+        HandoffResult: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "recorded" | "already_recorded";
+        };
         /** Issue */
         Issue: {
             /** Occupancy Id */
@@ -8856,6 +8905,26 @@ export interface components {
             template: "herbal_signature_v1" | "general_v1";
             water?: components["schemas"]["WaterRecord"] | null;
         };
+        /** PurchaseReturns */
+        PurchaseReturns: {
+            /** As Of */
+            as_of: string | null;
+            /** Order Number */
+            order_number: string;
+            /**
+             * Purchase Id
+             * Format: uuid
+             */
+            purchase_id: string;
+            /** Shipments */
+            shipments: components["schemas"]["ReturnedShipment"][];
+            /** Source Ready */
+            source_ready: boolean;
+            /** Store Id */
+            store_id: number;
+            /** Unmatched */
+            unmatched: components["schemas"]["UnmatchedDocument"][];
+        };
         /** ReceiptLine */
         ReceiptLine: {
             /** Code */
@@ -8973,6 +9042,51 @@ export interface components {
             reason: string;
             /** Version */
             version: number;
+        };
+        /** ReturnActivity */
+        ReturnActivity: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Document */
+            document: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "handoff" | "warehouse";
+            /** Packs */
+            packs: string;
+        };
+        /** ReturnLineView */
+        ReturnLineView: {
+            /** Blocked Reason */
+            blocked_reason: string | null;
+            /** Code */
+            code: string;
+            /** Events */
+            events: components["schemas"]["ReturnActivity"][];
+            /** Handed Packs */
+            handed_packs: string;
+            /** In Transit Packs */
+            in_transit_packs: string;
+            /** Received Packs */
+            received_packs: string;
+            /** Remaining Packs */
+            remaining_packs: string;
+            /** Unit */
+            unit: string;
+            /** Warehouse Packs */
+            warehouse_packs: string;
+        };
+        /** ReturnedShipment */
+        ReturnedShipment: {
+            /** Lines */
+            lines: components["schemas"]["ReturnLineView"][];
+            /** Shipment Id */
+            shipment_id: string;
         };
         /** ReviewRequestIn */
         ReviewRequestIn: {
@@ -10000,6 +10114,17 @@ export interface components {
         TrustedDeviceRevokeIn: {
             /** Reason */
             reason: string;
+        };
+        /** UnmatchedDocument */
+        UnmatchedDocument: {
+            /** Code */
+            code: string;
+            /** Document */
+            document: string;
+            /** Reason */
+            reason: string;
+            /** Shipment Id */
+            shipment_id: string;
         };
         /** UserOut */
         UserOut: {
@@ -14913,6 +15038,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_returns_api_v1_admin_v2_manager_supply_purchases__purchase_id__returns_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                purchase_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseReturns"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    handoff_return_api_v1_admin_v2_manager_supply_purchases__purchase_id__returns_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                purchase_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoffInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoffResult"];
                 };
             };
             /** @description Validation Error */

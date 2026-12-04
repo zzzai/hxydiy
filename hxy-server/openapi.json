@@ -2884,6 +2884,85 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HandoffInput": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "packs": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,17}0*$)\\d{0,12}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Packs"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "shipment_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Shipment Id",
+            "type": "string"
+          },
+          "store_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Store Id",
+            "type": "integer"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "store_id",
+          "request_id",
+          "shipment_id",
+          "code",
+          "unit",
+          "packs"
+        ],
+        "title": "HandoffInput",
+        "type": "object"
+      },
+      "HandoffResult": {
+        "properties": {
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "recorded",
+              "already_recorded"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "request_id"
+        ],
+        "title": "HandoffResult",
+        "type": "object"
+      },
       "Issue": {
         "additionalProperties": false,
         "properties": {
@@ -6559,6 +6638,64 @@
         "title": "ProjectServiceRecord",
         "type": "object"
       },
+      "PurchaseReturns": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "order_number": {
+            "title": "Order Number",
+            "type": "string"
+          },
+          "purchase_id": {
+            "format": "uuid",
+            "title": "Purchase Id",
+            "type": "string"
+          },
+          "shipments": {
+            "items": {
+              "$ref": "#/components/schemas/ReturnedShipment"
+            },
+            "title": "Shipments",
+            "type": "array"
+          },
+          "source_ready": {
+            "title": "Source Ready",
+            "type": "boolean"
+          },
+          "store_id": {
+            "title": "Store Id",
+            "type": "integer"
+          },
+          "unmatched": {
+            "items": {
+              "$ref": "#/components/schemas/UnmatchedDocument"
+            },
+            "title": "Unmatched",
+            "type": "array"
+          }
+        },
+        "required": [
+          "store_id",
+          "purchase_id",
+          "order_number",
+          "as_of",
+          "source_ready",
+          "shipments",
+          "unmatched"
+        ],
+        "title": "PurchaseReturns",
+        "type": "object"
+      },
       "ReceiptLine": {
         "additionalProperties": false,
         "properties": {
@@ -6864,6 +7001,130 @@
           "reason"
         ],
         "title": "RetainOccupancyIn",
+        "type": "object"
+      },
+      "ReturnActivity": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "kind": {
+            "enum": [
+              "handoff",
+              "warehouse"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "packs": {
+            "title": "Packs",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "packs",
+          "document"
+        ],
+        "title": "ReturnActivity",
+        "type": "object"
+      },
+      "ReturnLineView": {
+        "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ReturnActivity"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "handed_packs": {
+            "title": "Handed Packs",
+            "type": "string"
+          },
+          "in_transit_packs": {
+            "title": "In Transit Packs",
+            "type": "string"
+          },
+          "received_packs": {
+            "title": "Received Packs",
+            "type": "string"
+          },
+          "remaining_packs": {
+            "title": "Remaining Packs",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "warehouse_packs": {
+            "title": "Warehouse Packs",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "unit",
+          "received_packs",
+          "handed_packs",
+          "warehouse_packs",
+          "in_transit_packs",
+          "remaining_packs",
+          "blocked_reason",
+          "events"
+        ],
+        "title": "ReturnLineView",
+        "type": "object"
+      },
+      "ReturnedShipment": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReturnLineView"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "shipment_id": {
+            "title": "Shipment Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shipment_id",
+          "lines"
+        ],
+        "title": "ReturnedShipment",
         "type": "object"
       },
       "ReviewRequestIn": {
@@ -9718,6 +9979,34 @@
           "reason"
         ],
         "title": "TrustedDeviceRevokeIn",
+        "type": "object"
+      },
+      "UnmatchedDocument": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "shipment_id": {
+            "title": "Shipment Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "shipment_id",
+          "code",
+          "reason"
+        ],
+        "title": "UnmatchedDocument",
         "type": "object"
       },
       "UserOut": {
@@ -19436,6 +19725,132 @@
           }
         },
         "summary": "Preview",
+        "tags": [
+          "manager-purchase"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/purchases/{purchase_id}/returns": {
+      "get": {
+        "operationId": "get_returns_api_v1_admin_v2_manager_supply_purchases__purchase_id__returns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchase_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Purchase Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseReturns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Returns",
+        "tags": [
+          "manager-purchase"
+        ]
+      },
+      "post": {
+        "operationId": "handoff_return_api_v1_admin_v2_manager_supply_purchases__purchase_id__returns_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchase_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Purchase Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoffInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoffResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Handoff Return",
         "tags": [
           "manager-purchase"
         ]

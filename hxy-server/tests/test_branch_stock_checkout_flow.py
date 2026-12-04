@@ -22,7 +22,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 
-from app.api import manager_purchase, manager_supply, store_inventory
+from app.api import manager_purchase, manager_supply, store_inventory, store_returns
+from app.models.store_return import StoreReturnEvent
 from app.models import Store
 from app.models.manager_purchase import ManagerPurchaseRequest
 from app.models.store_inventory import StoreStockEvent, StoreStockRule, StoreTrafficDay
@@ -103,6 +104,13 @@ WIRE = r"""
       await savePicking(pick.id, Object.fromEntries(pick.items.map(i=>[i.id,cmd.quantity])));
       const result = await shipPickLists(order.id,[pick.id],{});
       return {shipment:result.shipment.id};
+    }
+    if (cmd.verb === "return") {
+      const pick = await prisma.pickList.findFirstOrThrow({
+        where: {orderId: order.id, shipmentId: cmd.shipment}, include: {items: true}
+      });
+      await returnPickList(pick.id, Object.fromEntries(pick.items.map(i => [i.id, cmd.quantity])), {});
+      return {};
     }
     if (cmd.verb === "receive") {
       const response = await receiveOriginal(originalRequest(cmd.shop,"POST"), {params:Promise.resolve({id:order.id})});
@@ -198,7 +206,7 @@ def source(monkeypatch):
             'import {createServer} from "node:https"; import {readFileSync} from "node:fs";\n'
             'import {createInterface} from "node:readline"; import {rename} from "node:fs/promises";\n'
             'import type {AddressInfo} from "node:net";\n'
-            'import {createReplenishmentPickList} from "@/lib/fulfillment";\n'
+            'import {createReplenishmentPickList, returnPickList} from "@/lib/fulfillment";\n'
         )
         (path / "source-wire.ts").write_text(prefix + seed + WIRE)
         variables = {
@@ -274,11 +282,12 @@ def source(monkeypatch):
 def flow(env, source, tmp_path, monkeypatch):
     client, sessions, _ = env
     client.app.include_router(manager_purchase.router, prefix="/api/v1")
+    client.app.include_router(store_returns.router, prefix="/api/v1")
     client.app.include_router(store_inventory.router, prefix="/api/v1")
     client.app.include_router(manager_supply.router, prefix="/api/v1")
     tables = [
         model.__table__
-        for model in (ManagerPurchaseRequest, StoreStockRule, StoreStockEvent, StoreTrafficDay)
+        for model in (ManagerPurchaseRequest, StoreStockRule, StoreStockEvent, StoreTrafficDay, StoreReturnEvent)
     ]
     with sessions.begin() as db:
         Store.metadata.create_all(db.get_bind(), tables=tables)
@@ -624,3 +633,52 @@ def test_daily_recovery_only_posts_existing_physical_decision_and_source_signatu
     assert recover_receipts(sessions, 2) == {}
     assert sum(row[0] == "receive" for row in source.run("transport")["transactions"]) == writes_before
     assert recorded(sessions, 2) == 1 and Decimal(stock(client, 2)["estimate"]) == 19
+
+
+@pytest.mark.parametrize("shop", [1, 2], ids=["ziwei", "huafu"])
+def test_physical_return_and_two_original_warehouse_receipts(flow, shop):
+    from scripts.manager_stock_daily import run_store
+
+    client, sessions, source, refresh = flow
+    initialize_stock(client, shop)
+    key, quote = cart(client, shop, 4)
+    order = confirm(client, shop, key, quote)["receipt"]["order_no"]
+    shipment = source.run("ship", number=order, quantity=4)["shipment"]
+    refresh()
+    assert receipt(client, shop, key, shipment, 4).json()["state"] == "stocked"
+    path = PURCHASE + "/" + key + "/returns"
+    get = lambda: client.get(path, headers=header(shop))
+    other = 3 - shop
+    assert client.get(path, headers=header(other)).status_code == 404
+    assert client.get(path, headers=header(11)).status_code == 403
+    assert client.get(path + "?store_id=2", headers=header(shop)).status_code == 422
+    assert get().json()["source_ready"] is True
+    payload = dict(request_id=str(uuid4()), store_id=shop, shipment_id=shipment, code=SKU, unit="盒", packs="3")
+    post = lambda body: client.post(path, headers=header(shop), json=body)
+    assert post({**payload, "store_id": other}).status_code == 403
+    assert post({**payload, "unit": "瓶"}).status_code == 409
+    assert post({**payload, "packs": "4.0001"}).status_code == 409
+    assert post({**payload, "packs": "0.00001"}).status_code == 422
+    assert post(payload).json()["state"] == "recorded"
+    assert post(payload).json()["state"] == "already_recorded"
+    assert post({**payload, "packs": "1"}).status_code == 409
+    assert Decimal(stock(client, shop)["estimate"]) == 11
+    for quantity, waiting, accepted in ((1, "2", "1"), (2, "0", "3")):
+        source.run("return", number=order, shipment=shipment, quantity=quantity)
+        refresh()
+        line = get().json()["shipments"][0]["lines"][0]
+        assert (line["handed_packs"], line["warehouse_packs"], line["in_transit_packs"],
+                line["remaining_packs"]) == ("3", accepted, waiting, "1")
+        assert all(e["document"] for e in line["events"] if e["kind"] == "warehouse")
+        assert Decimal(stock(client, shop)["estimate"]) == 11
+        with sessions() as db:
+            old_rows = db.scalar(select(func.count()).select_from(StoreReturnEvent))
+        assert old_rows == (1 if quantity == 1 else 2)
+        run_store(sessions, shop, recover=True)
+        run_store(sessions, shop, recover=True)
+        with sessions() as db:
+            assert db.scalar(select(func.count()).select_from(StoreReturnEvent)) == old_rows + 1
+            assert db.scalar(select(func.count()).select_from(StoreReturnEvent)
+                             .where(StoreReturnEvent.store_id == other)) == 0
+    assert post(payload).json()["state"] == "already_recorded"
+    assert Decimal(stock(client, shop)["returned"]) == 12

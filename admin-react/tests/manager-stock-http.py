@@ -18,12 +18,12 @@ def serve():
                           JWT_SECRET=secrets.token_hex(40), ENVIRONMENT="test")
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hxy-server"))
         from fastapi import FastAPI
-        from app.api import manager_purchase, manager_supply, store_inventory
+        from app.api import manager_purchase, manager_supply, store_inventory, store_returns
         from app.api.admin import create_staff_token
         from app.db.session import Base, SessionLocal, engine
         from app.models import Staff, StaffScopeAssignment, Store
         from app.models.store_inventory import StoreStockEvent, StoreStockRule
-        from app.services.manager_supply_snapshot import FORMAT, STORE_MAP
+        from app.services.manager_supply_snapshot import FORMAT_V2, STORE_MAP
 
         assert engine.url.drivername == "sqlite" and engine.url.database.startswith(temporary)
         Base.metadata.create_all(engine)
@@ -80,12 +80,16 @@ def serve():
             raise manager_purchase.supply.Unavailable()
         manager_purchase.supply.exchange = fixture_exchange
         manager_supply.SNAPSHOT = Path(temporary, "shelf.json")
-        manager_supply.SNAPSHOT.write_text(json.dumps(dict(format=FORMAT, as_of=now.isoformat(), products=products,
-            stores={code: dict(source_code=STORE_MAP[code][0], orders=orders if i == 0 else []) for i, code in enumerate(codes)})))
+        manager_supply.SNAPSHOT.write_text(json.dumps(dict(format=FORMAT_V2, as_of=now.isoformat(), products=products,
+            stores={code: dict(source_code=STORE_MAP[code][0], orders=orders if i == 0 else [], warehouse_returns=[]) for i, code in enumerate(codes)})))
         app = FastAPI()
         app.include_router(manager_purchase.router)
         app.include_router(manager_supply.router)
         app.include_router(store_inventory.router)
+        app.include_router(store_returns.router)
+        if os.environ.get('MANAGER_RETURN_DIST'):
+            from manager_return_fixture import install_return_scenario
+            install_return_scenario(app, manager_supply.SNAPSHOT, Path(os.environ['MANAGER_RETURN_DIST']), now)
 
         @app.get("/fixture/session")
         def session():

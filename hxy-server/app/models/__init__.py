@@ -94,4 +94,5 @@ __all__.extend(["DailyMeetingPart", "DailyMeetingSession"])
 
 from app.models.store_inventory import StoreStockEvent, StoreStockRule, StoreTrafficDay
 from app.models.manager_purchase import ManagerPurchaseRequest
+from app.models.store_return import StoreReturnEvent
 __all__.extend(["StoreStockEvent", "StoreStockRule", "StoreTrafficDay", "ManagerPurchaseRequest"])

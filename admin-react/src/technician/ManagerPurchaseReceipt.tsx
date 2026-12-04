@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { client } from '../api';
 
 export type Shipment = {
@@ -10,12 +10,12 @@ export type LocalReceiving = { state: 'stocked' | 'included_in_count' | 'quantit
   request_id: string; lines: { code: string; unit: string; actual: string; expected: string }[];
   covered_lines: string[]; stocked_lines: string[] };
 type ReceiptProps = {
-  shipment: Shipment; progress?: LocalReceiving; storeId: number; purchaseId: string; storageKey: string; onStocked: () => void;
+  shipment: Shipment; progress?: LocalReceiving; storeId: number; purchaseId: string; storageKey: string; onStocked: () => void; children?: ReactNode;
 };
 type SavedCount = { request: string; lines: { code: string; unit: string; quantity: string }[] };
 const url = '/admin/v2/manager/supply/inventory/receipts';
 
-export default function ManagerPurchaseReceipt({ shipment, progress, storeId, purchaseId, storageKey, onStocked }: ReceiptProps) {
+export default function ManagerPurchaseReceipt({ shipment, progress, storeId, purchaseId, storageKey, onStocked, children }: ReceiptProps) {
   const groups = new Map<string, { code: string; unit: string; name: string; qty: number }>();
   for (const line of shipment.lines) {
     const key = JSON.stringify([line.code, line.unit]);
@@ -105,5 +105,6 @@ export default function ManagerPurchaseReceipt({ shipment, progress, storeId, pu
       progress.state === 'included_in_count' ? '这批已包含在最近实盘，无需再次增加库存' : '本批实收已经入库'}</p>}
     {progress?.state === 'quantity_mismatch' && progress.lines.map(row => <small key={row.code}>
       {row.code}：上次实点 {Number(row.actual)} {row.unit}，实发 {Number(row.expected)} {row.unit} </small>)}
+    {stocked && children}
   </details>;
 }

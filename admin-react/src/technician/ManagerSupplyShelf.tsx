@@ -105,7 +105,7 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
   const close = () => { setMode(undefined); setSelected(''); setError(''); };
   return <div className="manager-stock">
     <div className="stock-switch" role="group" aria-label="货架业务">{([['stock','本店库存'],['purchase','采购下单'],['orders','供货单']] as const).map(([value,label]) =>
-      <button key={value} aria-pressed={panel === value} onClick={() => { close(); setPurchaseOrder(undefined); setPanel(value); }}>{label}</button>)}</div>
+      <button key={value} aria-pressed={panel === value} onClick={() => { close(); setPurchaseOrder(undefined); setPanel(value); if (value === 'stock' && panel !== 'stock') void refreshStock(); }}>{label}</button>)}</div>
     {shelfError && <div className="stock-notice" role="alert">供货资料加载失败<button onClick={() => retry(n => n + 1)}>重试</button></div>}
     {!shelf && !shelfError && <p role="status">正在读取本店供货资料…</p>}
     {shelf && !shelf.available && <p>本店暂未接入供货资料。</p>}
@@ -128,7 +128,7 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
     </>}
       {panel === 'purchase' && <><h2>{getStaff()?.store_name || '本店'}采购</h2><p className="stock-caption">提交前按本店当前报价核对单价和总额。</p><ManagerPurchase storeId={storeId}
         items={(shelf?.available ? shelf.products : []).map(item => ({...item, area: rows.get(item.code)?.rule?.area || rows.get(item.code)?.last_rule?.area || ''}))}
-        suggestedCodes={shelf?.available && !shelf.stale ? Object.keys(suggestions) : []} suggestedQuantities={suggestions} orderNumber={purchaseOrder} onStocked={() => void refreshStock()} onOpenOrder={number => { setFocusOrder(number); setPanel('orders'); retry(n => n + 1); }} /></>}
+        suggestedCodes={shelf?.available && !shelf.stale ? Object.keys(suggestions) : []} suggestedQuantities={suggestions} orderNumber={purchaseOrder} onSelectPurchase={setPurchaseOrder} onStocked={() => void refreshStock()} onOpenOrder={number => { setFocusOrder(number); setPanel('orders'); retry(n => n + 1); }} /></>}
   </div>;
 }
 

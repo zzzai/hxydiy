@@ -3,12 +3,15 @@
 import base64
 import binascii
 import math
+import re
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 STORE_MAP = {"hxy-anyang-ziwei-001": ("KH-001", "紫薇壹号店"), "hxy-anyang-huafu-002": ("KH-002", "华富世家店")}
 STATES = {"PENDING", "CONFIRMED", "PARTIALLY_SHIPPED", "SHIPPED", "RECEIVED", "COMPLETED", "CANCELLED"}
 FORMAT = "hxy.manager.supply/1"
+FORMAT_V2 = "hxy.manager.supply/2"
+PACKS = re.compile(r"(?:0|[1-9][0-9]{0,11})(?:\.(?:[1-9]|[0-9][1-9]))?")
 MAX_BYTES = 14 * 1024 * 1024
 
 
@@ -53,11 +56,37 @@ def _unique(rows, key):
         raise ValueError("Duplicate source identifier")
 
 
+def _validate_returns(returns, seen_ids, seen_numbers, as_of):
+    if not isinstance(returns, list):
+        raise ValueError("Invalid warehouse return history")
+    for doc in returns:
+        _shape(doc, "id number order shipment recorded_at lines")
+        for key in ("id", "number", "order", "shipment"):
+            _text(doc[key], 120, True)
+        if doc["id"] in seen_ids or doc["number"] in seen_numbers:
+            raise ValueError("Duplicate warehouse return")
+        seen_ids.add(doc["id"])
+        seen_numbers.add(doc["number"])
+        if timestamp(doc["recorded_at"]) > as_of:
+            raise ValueError("Warehouse return postdates snapshot")
+        if not isinstance(doc["lines"], list) or not doc["lines"]:
+            raise ValueError("Missing warehouse return lines")
+        seen_lines = set()
+        for line in doc["lines"]:
+            _shape(line, "code unit packs")
+            key = (_text(line["code"], 100, True), _text(line["unit"], 50, True))
+            packs = line["packs"]
+            if (key in seen_lines or not isinstance(packs, str) or packs == "0"
+                    or not PACKS.fullmatch(packs)):
+                raise ValueError("Invalid warehouse return quantity or duplicate line")
+            seen_lines.add(key)
+
+
 def validate_snapshot(data):
     _shape(data, "format as_of products stores")
-    if data["format"] != FORMAT or not isinstance(data["stores"], dict) or data["stores"].keys() != STORE_MAP.keys():
+    if data["format"] not in (FORMAT, FORMAT_V2) or not isinstance(data["stores"], dict) or data["stores"].keys() != STORE_MAP.keys():
         raise ValueError("Invalid scope")
-    timestamp(data["as_of"])
+    as_of = timestamp(data["as_of"])
     products = _rows(data["products"], 3000)
     for row in products:
         _shape(row, "code name unit spec category image")
@@ -78,8 +107,13 @@ def validate_snapshot(data):
             if len(content) < 16 or content[:4] != b"RIFF" or content[8:12] != b"WEBP":
                 raise ValueError("Invalid thumbnail type")
     _unique(products, "code")
+    seen_ids, seen_numbers = set(), set()
     for store_code, source in data["stores"].items():
-        _shape(source, "source_code orders")
+        if data["format"] == FORMAT_V2:
+            _shape(source, "source_code orders warehouse_returns")
+            _validate_returns(source["warehouse_returns"], seen_ids, seen_numbers, as_of)
+        else:
+            _shape(source, "source_code orders")
         if source["source_code"] != STORE_MAP[store_code][0]:
             raise ValueError("Store mapping conflict")
         orders = _rows(source["orders"], 3000)

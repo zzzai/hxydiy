@@ -3,7 +3,8 @@ import { client } from '../api';
 import { requestErrorMessage } from '../requestError';
 import { readActiveStaff } from '../staffSession';
 import './manager-purchase.css';
-import ManagerPurchaseReceipt, { type LocalReceiving, type Shipment } from './ManagerPurchaseReceipt';
+import type { LocalReceiving, Shipment } from './ManagerPurchaseReceipt';
+import ManagerPurchaseReturns from './ManagerPurchaseReturns';
 
 type Product = { code: string; name: string; unit: string; spec?: string };
 type Props = {
@@ -11,6 +12,7 @@ type Props = {
   items: readonly Product[];
   orderNumber?: string;
   onOpenOrder?: (number: string) => void;
+  onSelectPurchase?: (number: string) => void;
   onStocked?: () => void;
   suggestedCodes?: readonly string[];
   suggestedQuantities?: Readonly<Record<string, number>>;
@@ -58,7 +60,7 @@ function quantity(value: string) {
   return /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 && Number(value) <= 9999.99;
 }
 
-function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {}, orderNumber, onOpenOrder, onStocked, storageKey }: Props & { storageKey: string }) {
+function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {}, orderNumber, onOpenOrder, onSelectPurchase, onStocked, storageKey, staffId }: Props & { storageKey: string; staffId: number }) {
   const [cart, setCart] = useState<Cart>(() => restore(storageKey));
   const initial = useRef(cart);
   const [purchase, setPurchase] = useState<Purchase | null>(null);
@@ -67,6 +69,8 @@ function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState('');
   const [recent, setRecent] = useState<{ request_id: string; order_no: string; source_status: string }[]>([]);
+  const [moreOrders, setMoreOrders] = useState(false);
+  const [orderQuery, setOrderQuery] = useState('');
   const running = useRef(false);
   const mounted = useRef(true);
   const storeCart = (next: Cart) => {
@@ -90,8 +94,8 @@ function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {
       try {
         if (orderNumber) {
           const { data } = await client.get<{ purchase: Purchase | null }>(path + '/orders/' + encodeURIComponent(orderNumber));
-          if (active && data.purchase) accept(data.purchase);
-          else if (active) setMessage('此单由原商城登记，可在供货单详情查看');
+          if (active && data.purchase && data.purchase.receipt?.order_no === orderNumber) accept(data.purchase);
+          else if (active) setMessage('未找到本店关联的采购申请，可在供货单中核对原单。');
         } else if (prior.saved || prior.confirming) {
           const { data } = await client.get<Purchase>(path + '/' + prior.id);
           if (active) accept(data);
@@ -111,8 +115,8 @@ function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {
 
   useEffect(() => {
     let active = true;
-    void client.get<{ orders: typeof recent }>(path + '/orders').then(({ data }) => {
-      if (active) setRecent(data.orders || []);
+    void client.get<{ orders: typeof recent; more?: boolean }>(path + '/orders').then(({ data }) => {
+      if (active) { setRecent(data.orders || []); setMoreOrders(data.more === true); }
     }).catch(() => {});
     return () => { active = false; };
   }, [storeId, purchase?.status]);
@@ -171,8 +175,12 @@ function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {
   const rejected = purchase?.status === 'rejected';
   return <section className="manager-purchase" aria-label="本店采购车">
     <h2>本店采购车</h2>
-    {recent.length > 0 && !pending && <details><summary>本店最近采购单</summary>
-      {recent.map(row => <button key={row.request_id} disabled={busy} onClick={() => onOpenOrder ? onOpenOrder(row.order_no) :
+    {recent.length > 0 && !pending && <details><summary>本店已订采购单</summary>
+      {moreOrders && onSelectPurchase && <div className="purchase-order-lookup">
+        <label>查更早的供货单<input value={orderQuery} placeholder="输入完整供货单号" maxLength={16} onChange={e => setOrderQuery(e.target.value.trim().toUpperCase())} /></label>
+        <button type="button" disabled={busy || !/^HXY\d{8}-\d{4}$/.test(orderQuery)} onClick={() => onSelectPurchase(orderQuery)}>按单号查询</button>
+      </div>}
+      {recent.map(row => <button key={row.request_id} disabled={busy} onClick={() => onSelectPurchase && row.order_no !== orderNumber ? onSelectPurchase(row.order_no) :
         void client.get<Purchase>(path + '/' + row.request_id).then(({ data }) => { if (mounted.current) accept(data); })
           .catch(error => setMessage(requestErrorMessage(error)))}>
         {row.order_no} · {statusLabels[row.source_status] || '待核对'}</button>)}</details>}
@@ -228,8 +236,10 @@ function CartView({ storeId, items, suggestedCodes = [], suggestedQuantities = {
     {ordered && purchase?.receipt?.source_status && <p>供货进度 · {statusLabels[purchase.receipt.source_status] || '待核对'}
       {purchase.receipt.source_updated_at && <small> · {new Date(purchase.receipt.source_updated_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</small>}</p>}
     {ordered && purchase?.receipt?.order_no && onOpenOrder && <button onClick={() => onOpenOrder(purchase.receipt!.order_no!)}>查看供货单详情</button>}
-    {ordered && purchase?.receipt?.shipments?.map(shipment => <ManagerPurchaseReceipt key={shipment.shipment_id} shipment={shipment}
-      storeId={storeId} purchaseId={purchase.request_id} storageKey={storageKey} progress={purchase.local_receiving?.[shipment.shipment_id]} onStocked={() => { onStocked?.(); void operate('lookup'); }} />)}
+    {ordered && purchase?.receipt?.order_no && <ManagerPurchaseReturns key={purchase.request_id} storeId={storeId} staffId={staffId}
+      purchaseId={purchase.request_id} orderNumber={purchase.receipt.order_no} shipments={purchase.receipt.shipments || []}
+      receiving={purchase.local_receiving} storageKey={storageKey} onHandoff={() => onStocked?.()}
+      onStocked={() => { onStocked?.(); void operate('lookup'); }} />}
     {ordered && <button disabled={busy} onClick={() => void operate('lookup')}>更新供货进度</button>}
     {ordered && <button disabled={busy} onClick={() => { storeCart(emptyCart()); setPurchase(null); setMessage(''); }}>新建采购车</button>}
   </section>;
@@ -240,5 +250,5 @@ export default function ManagerPurchase(props: Props) {
   try { staffId = readActiveStaff(localStorage)?.id; } catch { /* Server context remains authoritative. */ }
   const key = 'hxy.manager.purchase.v1.' + props.storeId + '.' + (staffId || 'session');
   const storageKey = props.orderNumber ? key + '.order.' + props.orderNumber : key;
-  return <CartView key={storageKey} {...props} storageKey={storageKey} />;
+  return <CartView key={storageKey} {...props} staffId={staffId || 0} storageKey={storageKey} />;
 }

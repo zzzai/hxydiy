@@ -7,8 +7,10 @@ from decimal import Decimal, ROUND_CEILING
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models import Store
 from app.models.manager_purchase import ManagerPurchaseRequest
 from app.services.manager_supply_snapshot import timestamp
+from app.services.store_returns import load_book, utc
 from app.models.store_inventory import StoreStockEvent, StoreStockRule, StoreTrafficDay
 
 
@@ -92,7 +94,7 @@ def project_item(product, rules, events, traffic, orders, today, stale=False):
             "request_id", "basis", "area", "stock_unit", "purchase_unit", "pack_size", "per_guest", "safety", "target", "effective_on")}
     row = dict(code=product["code"], rule=rule_view(current), last_rule=rule_view(rules[-1] if rules else None), state="needs_rule" if not current else "needs_count",
                estimate=None, recommended_packs=None, estimated_used=None, missing_days=0,
-               received=ZERO, issued=ZERO, loss=ZERO, in_transit_packs=transit, ordered_packs=pending,
+               received=ZERO, issued=ZERO, loss=ZERO, returned=ZERO, in_transit_packs=transit, ordered_packs=pending,
                receivable=receivable, counted_on=anchor.business_day if anchor else None,
                counted=anchor.quantity if anchor else None, count_id=anchor.request_id if anchor else None, through=through, order_units_verified=comparable)
     if not anchor:
@@ -114,18 +116,22 @@ def project_item(product, rules, events, traffic, orders, today, stale=False):
         return (when if when.tzinfo else when.replace(tzinfo=UTC)) > (
             anchor_time if anchor_time.tzinfo else anchor_time.replace(tzinfo=UTC))
 
-    since_count = [e for e in events if e.kind in {"receipt", "issue", "loss"}
+    since_count = [e for e in events if e.kind in {"receipt", "issue", "loss", "return"}
                    and e.business_day <= today and after_count(e)]
+    if any(e.kind == "return" and e.earliest_outbound is not None and e.earliest_outbound <= utc(anchor.created_at)
+           for e in since_count):
+        return {**row, "state": "return_check", "return_reason": "实盘与仓库退货记账之间缺少交接时间，请重新盘点。"}
     if any(e.stock_unit != current.stock_unit for e in since_count):
         return {**row, "state": "unit_changed"}
     received = sum((e.quantity for e in since_count if e.kind == "receipt"), ZERO)
     issued = sum((e.quantity for e in since_count if e.kind == "issue"), ZERO)
     loss = sum((e.quantity for e in since_count if e.kind == "loss"), ZERO)
     used, missing = rate_usage(anchor.business_day, through, rules, traffic)
-    row.update(received=received, issued=issued, loss=loss, estimated_used=used, missing_days=missing)
+    returned = sum((e.quantity for e in since_count if e.kind == "return"), ZERO)
+    row.update(received=received, issued=issued, loss=loss, returned=returned, estimated_used=used, missing_days=missing)
     if missing:
         return {**row, "state": "missing_days"}
-    balance = anchor.quantity + received - issued - loss - used
+    balance = anchor.quantity + received - issued - loss - returned - used
     row.update(estimate=balance, state="ok")
     if balance < 0:
         return {**row, "state": "recount"}
@@ -182,10 +188,18 @@ def inventory_view(db: Session, store_id: int, shelf: dict, today: date):
         events[e.sku].append(e)
     traffic = ClosedTraffic(db.scalars(select(StoreTrafficDay).where(StoreTrafficDay.store_id == store_id,
                                 StoreTrafficDay.business_day <= today).order_by(StoreTrafficDay.business_day, StoreTrafficDay.revision)))
+    store = db.get(Store, store_id)
+    movements, return_checks = load_book(db, store, shelf).stock_movements(store.store_code)
+    for sku, items in movements.items():
+        events[sku].extend(items)
     orders, unresolved = purchase_positions(db, store_id, shelf["orders"])
     rows = [project_item(p, rules[p["code"]], events[p["code"]], traffic, orders, today,
                          shelf["stale"] or p["code"] in unresolved)
             for p in shelf["products"]]
+    for row in rows:
+        if row["code"] in return_checks:
+            row.update(state="return_check", estimate=None, recommended_packs=None,
+                       return_reason="仓库退货记录尚未对齐，请在原采购单查看。")
     recent = [traffic.rows[d] for d in reversed(traffic.days[-14:])]
     return dict(store_id=store_id, business_day=today, as_of=shelf["as_of"], rows=rows,
                 recent_guests=[dict(day=r.business_day, guests=r.guests, revision=r.revision, source=r.source) for r in recent])

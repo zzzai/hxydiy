@@ -16,6 +16,7 @@ from app.models.store_inventory import StoreStockEvent
 from app.services.manager_supply_snapshot import STORE_MAP
 from app.services.store_digest_delivery import deliver_store_digest
 from app.services.store_inventory import inventory_view
+from app.services.store_returns import load_book
 from app.services.store_receiving import business_day, confirm_delivery
 
 
@@ -50,6 +51,11 @@ def run_store(factory, store_id, *, dispatch=False, recover=False):
         shelf = shelf_for_store(store)
         if not shelf["available"] or shelf["stale"]:
             return dict(store_id=store_id, state="awaiting_feed", recovery=repaired)
+        if recover and shelf.get("warehouse_returns"):
+            db.execute(select(Store.id).where(Store.id == store_id).with_for_update()).scalar_one()
+            book = load_book(db, store, shelf)
+            book.save_documents(db)
+            db.commit()
         day = business_day(store.store_code, datetime.now(UTC))
         snapshot = inventory_view(db, store_id, shelf, day)
         names = {p["code"]: p["name"] for p in shelf["products"]}

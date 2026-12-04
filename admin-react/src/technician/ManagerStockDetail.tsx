@@ -27,11 +27,13 @@ export default function ManagerStockDetail({ product, row, day, editable, close,
       {row.counted_on && <dl className="stock-facts">
         <dt>客量估用至 {row.through}</dt><dd>{qty(row.estimated_used)} {unit}</dd>
         <dt>盘后实收 / 领用 / 报损</dt><dd>{qty(row.received)} / {qty(row.issued)} / {qty(row.loss)} {unit}</dd>
+        {row.returned != null && <><dt>盘后实际退货</dt><dd>{row.state === 'return_check' ? '待核对' : qty(row.returned) + ' ' + unit}</dd></>}
       </dl>}
       <dl className="stock-facts">
         <dt>已订未发 / 在途</dt><dd>{qty(row.ordered_packs)} / {qty(row.in_transit_packs)} {product.unit}</dd>
-        {row.recommended_packs != null && <><dt>建议采购</dt><dd>{qty(row.recommended_packs)} {product.unit}</dd></>}
+        {row.state !== 'return_check' && row.recommended_packs != null && <><dt>建议采购</dt><dd>{qty(row.recommended_packs)} {product.unit}</dd></>}
       </dl>
+      {row.state === 'return_check' && row.return_reason && <p>{row.return_reason}</p>}
       {row.state === 'missing_days' && <p>还有 {row.missing_days} 个营业日缺少全店客量，补齐后重新计算。</p>}
       {row.state === 'recount' && <p>登记数量推算为负，请核对收发并重新实盘。</p>}
       {row.order_units_verified === false && <p>供货单单位与当前单位不一致，需核对单据。</p>}

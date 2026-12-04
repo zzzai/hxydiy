@@ -12,7 +12,7 @@ export default function ManagerStockBoard({busy, products, data, stale, open, tr
   const areas = [...new Set(data?.rows.map(getArea).filter(Boolean))];
   const categories = [...new Set(products.map(item => item.category).filter(Boolean))];
   const low = data?.rows.filter(row => row.state === 'low') || [];
-  const unsettled = new Set(['needs_rule','needs_count','missing_days','unit_changed','check_supply','recount']);
+  const unsettled = new Set(['needs_rule','needs_count','missing_days','unit_changed','check_supply','recount','return_check']);
   const visible = products.filter(item => {
     const row = rows.get(item.code);
     return (!area || (area === '__unset__' ? !getArea(row) : getArea(row) === area))
@@ -42,7 +42,7 @@ export default function ManagerStockBoard({busy, products, data, stale, open, tr
           {row?.state === 'low' && <small>需补货</small>}</div>
         <span className="stock-tile-body"><small>{getArea(row) || item.category || '未设区域'}</small>
           <strong>{item.name}</strong><span>{item.spec || item.unit}</span>
-          <b>{row?.estimate != null ? '估余 ' + qty(row.estimate) + ' ' + row.rule?.stock_unit : row ? stateNames[row.state] || '待核对' : '库存待读取'}</b>
+          <b>{row?.state === 'return_check' ? stateNames.return_check : row?.estimate != null ? '估余 ' + qty(row.estimate) + ' ' + row.rule?.stock_unit : row ? stateNames[row.state] || '待核对' : '库存待读取'}</b>
           {row?.state === 'low' && <em>建议补 {qty(row.recommended_packs)} {item.unit}</em>}
         </span></button>;
     })}</div>

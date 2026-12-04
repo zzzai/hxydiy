@@ -42,7 +42,7 @@ def manager_shelf(summary: bool = False, authorization: str | None = Header(None
 
 def shelf_for_store(store: Store, summary: bool = False):
     result = {"store_id":store.id, "store_code":store.store_code, "available":False,
-              "as_of":None, "stale":False, "products":[], "orders":[]}
+              "as_of":None, "stale":False, "products":[], "orders":[], "warehouse_returns":None}
     if store.store_code not in STORE_MAP:
         return result
     try:
@@ -55,7 +55,10 @@ def shelf_for_store(store: Store, summary: bool = False):
             raise ValueError("Invalid collection time")
     except (OSError, ValueError, TypeError, OverflowError, RecursionError):
         return result
-    orders = data["stores"][store.store_code]["orders"]
-    return {**result, "available":True,"as_of":data["as_of"],"stale":snapshot_stale(observed, now),
+    branch = data["stores"][store.store_code]
+    orders = branch["orders"]
+    stale = snapshot_stale(observed, now)
+    return {**result, "available":True,"as_of":data["as_of"],"stale":stale,
+            "warehouse_returns":None if summary or stale else branch.get("warehouse_returns"),
             "products":[] if summary else data["products"],
             "orders":[{**row, "lines":[]} for row in orders if row["status"] in {"SHIPPED","PARTIALLY_SHIPPED"}] if summary else orders}
