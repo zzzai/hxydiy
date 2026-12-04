@@ -1,10 +1,8 @@
-"""Administrator-verified gift balance debits for receipt-backed offline adjustments.
+"""Receipt-backed manual debits for offline settlement.
 
-This is intentionally narrower than the retired per-sale approval workflow:
-only an active administrator may post it, the card must carry a signed offline
-receipt reference, and the ledger row is immutable and separately audited.
-It never bypasses a card's bank-card authorization; the gift balance is an
-internal promotional liability.
+Principal is always consumed before promotional gift balance. The manual path
+only bypasses the customer verification step; it never bypasses the ledger
+ordering rule. Both are internal balances, never a bank-card charge.
 """
 import json
 
@@ -43,19 +41,36 @@ def existing(db, order_key, admin_id):
 
 
 def post(db, admin, card, order_key, fingerprint, amount, lines,
-         evidence_type, evidence_ref, reason):
-    """Post one administrator-verified gift debit inside the caller's transaction."""
+         evidence_type, evidence_ref, reason, funding=None):
+    """Post one receipt-backed debit inside the caller's transaction.
+
+    ``funding`` is auto-selected when omitted: principal first, gift only when
+    the principal balance is zero.
+    """
     if db.execute("SELECT 1 FROM staff WHERE id=? AND role IN ('admin','cashier') AND active=1",
                   (admin["id"],)).fetchone() is None:
-        raise RuleError("当前账号不能执行赠送金手工扣减", 403)
+        raise RuleError("当前账号不能执行手工扣减", 403)
     evidence_type, evidence_ref, reason = evidence(evidence_type, evidence_ref, reason)
     previous = existing(db, order_key, admin["id"])
     if previous:
         return previous
-    gift = gifts.source(db, card)
-    before = gift["available"]
+    principal = cashier.balance(db, card["id"])
+    if funding not in (None, "principal", "gift"):
+        raise RuleError("扣款来源无效")
+    if funding is None:
+        funding = "principal" if principal > 0 else "gift"
+    if funding == "principal":
+        if principal <= 0:
+            raise RuleError("主卡本金已用完，请使用本卡赠送金", 409)
+        gift = None
+        before = principal
+    else:
+        if principal > 0:
+            raise RuleError("请先使用主卡本金，本金用完后才可使用赠送金", 409)
+        gift = gifts.source(db, card)
+        before = gift["available"]
     if amount <= 0 or amount > before:
-        raise RuleError("赠送金余额不足，整单未扣款", 409)
+        raise RuleError(("主卡本金不足，整单未扣款" if funding == "principal" else "赠送金余额不足，整单未扣款"), 409)
     db.execute(
         "INSERT INTO manual_debits(order_key,card_id,admin_id,created,fingerprint,lines,amount,"
         "before_amount,evidence_type,evidence_ref,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -66,7 +81,8 @@ def post(db, admin, card, order_key, fingerprint, amount, lines,
                               gift=gift, external_paid=0)
     cashier.audit(db, admin["id"], "manual_gift_debit", json.dumps(
         {"order_key": order_key, "card_id": card["id"], "amount": amount,
-         "evidence_type": evidence_type, "evidence_ref": evidence_ref, "reason": reason},
+         "funding": funding, "evidence_type": evidence_type, "evidence_ref": evidence_ref,
+         "reason": reason},
         ensure_ascii=False,
     ))
     return debit_id

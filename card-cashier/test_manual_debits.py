@@ -12,7 +12,7 @@ class ManualGiftDebitTests(CashierHttpCase):
             card_id = db.execute(
                 "INSERT INTO cards(lookup,tail,holder,phone_tail,expiry,opening,tier,card_type,is_primary) "
                 "VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
-                (lookup, "9999", "零本金测试", "9999", "", 0, "尊享卡", "储值消费卡", 1),
+                (lookup, "9999", "有本金测试", "9999", "", 60000, "尊享卡", "储值消费卡", 1),
             ).fetchone()[0]
             db.execute("INSERT INTO card_profiles(card_id,encrypted) VALUES(?,?)", (card_id, b"synthetic"))
             db.execute("INSERT INTO gift_openings(card_id,opening) VALUES(?,?)", (card_id, 7000))
@@ -33,19 +33,20 @@ class ManualGiftDebitTests(CashierHttpCase):
         response = self.post("till", "manual-debits", self.debit)
         self.assertEqual(response.status_code, 200, response.json)
         receipt = response.json
-        self.assertEqual((receipt["amount"], receipt["before"], receipt["after"]), (6998, 7000, 2))
+        self.assertEqual((receipt["amount"], receipt["before"], receipt["after"]), (6998, 60000, 53002))
         self.assertEqual(receipt["verification"], "收银员凭证核销")
-        self.assertEqual(receipt["gift"], {"external_paid": 0, "note": "店长知悉"})
+        self.assertIsNone(receipt["gift"])
         self.assertEqual(self.messages, [])
         with cashier.read(self.state) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM manual_debits").fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT available FROM gift_balances WHERE card_id=(SELECT id FROM cards WHERE tail='9999')").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT available FROM gift_balances WHERE card_id=(SELECT id FROM cards WHERE tail='9999')").fetchone()[0], 7000)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM audit WHERE action='manual_gift_debit'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT available FROM principal_balances WHERE id=(SELECT id FROM cards WHERE tail='9999')").fetchone()[0], 53002)
         again = self.post("till", "manual-debits", self.debit)
         self.assertEqual((again.status_code, again.json["id"]), (200, receipt["id"]))
         self.assertEqual(self.post("till", "manual-debits", {**self.debit, "key": str(uuid.uuid4()),
-                                                              "evidence_ref": ""}).status_code, 409)
+                                                              "evidence_ref": ""}).status_code, 400)
         for who in ("till", "boss"):
             history = self.get(who, "history").json["items"]
             self.assertEqual(history[0]["verification"], "收银员凭证核销")

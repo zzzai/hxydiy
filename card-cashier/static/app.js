@@ -696,12 +696,13 @@ function drawBasket() {
 }
 function updateAdminManual() {
   const total = totalOf(cartLines());
+  const available = ui.member?.balance > 0 ? ui.member.balance : ui.member?.gift_balance;
   const ready =
     ["admin", "cashier"].includes(ui.user?.role) &&
     Boolean(ui.member) &&
     ui.cart.size > 0 &&
     total > 0 &&
-    ui.member.gift_balance >= total &&
+    available >= total &&
     !ui.busy &&
     !ui.sending;
   $("admin-manual-open").hidden = !ready;
@@ -1018,20 +1019,31 @@ async function submitAdminManual() {
   const status = (message) => {
     $("admin-manual-status").textContent = message;
     $("admin-manual-status").hidden = !message;
+    if (message) {
+      $("admin-manual-status").scrollIntoView({ block: "nearest" });
+      notify(message);
+    }
   };
-  if (total <= 0 || total > ui.member.gift_balance) return status("本单金额超过可用赠送金。");
+  const funding = ui.member.balance > 0 ? "principal" : "gift";
+  const available = funding === "principal" ? ui.member.balance : ui.member.gift_balance;
+  if (total <= 0 || total > available) {
+    return status(funding === "principal" ? "本单金额超过主卡本金余额。" : "本单金额超过可用赠送金。");
+  }
   if (ref.length < 2 || ref.length > 160) return status("请填写可核对的凭证编号或线索。");
   if (reason.length < 2 || reason.length > 240) return status("请填写核销说明。");
-  if (!window.confirm("确认不发送验证码，直接从本卡赠送金扣减 " + money(total) + "？")) return;
+  const source = funding === "principal" ? "主卡本金" : "赠送金";
+  if (!window.confirm("确认不发送验证码，直接从本卡" + source + "扣减 " + money(total) + "？")) return;
   ui.busy = true;
-  status("正在核销…");
+  $("admin-manual-submit").textContent = "正在核销…";
+  status("正在核销，请稍候…");
   try {
     ui.order = ui.order || crypto.randomUUID();
     const receipt = await api("manual-debits", {
       card: ui.number,
       items: lines,
-      before: ui.member.gift_balance,
+      before: available,
       expected_total: total,
+      funding,
       key: ui.order,
       evidence_type: "signed_receipt",
       evidence_ref: ref,
@@ -1046,6 +1058,7 @@ async function submitAdminManual() {
     status(err.message);
   } finally {
     ui.busy = false;
+    $("admin-manual-submit").textContent = "确认无验证码结算";
     updatePayment();
   }
 }
@@ -1957,7 +1970,10 @@ for (const id of ["gift-informed", "gift-other"])
 on("send-code", "click", sendSaleCode);
 on("admin-manual-open", "click", () => {
   $("admin-manual").hidden = !$("admin-manual").hidden;
-  if (!$("admin-manual").hidden) $("admin-evidence-ref").focus();
+  if (!$("admin-manual").hidden) {
+    $("admin-manual").scrollIntoView({ block: "nearest" });
+    $("admin-evidence-ref").focus();
+  }
 });
 on("admin-manual-submit", "click", submitAdminManual);
 $("sms-code").addEventListener("input", updatePayment);
