@@ -30,7 +30,9 @@ def scope(staff, conditions, args):
 def entries(db, staff, query, exact=False):
     where, args = scope(staff, *search_filter(query, exact))
     rows = db.execute("""SELECT d.id,d.root_id,d.created,s.username,c.tail,d.before_amount,d.amount,d.after_amount,
-        d.lines,m.id AS manual_id,a.username AS approver FROM debits d JOIN cards c ON c.id=d.card_id
+        d.lines,m.id AS manual_id,a.username AS approver,
+        CASE WHEN m.id IS NOT NULL THEN '人工核验' WHEN p.order_key IS NOT NULL THEN '消费密码' ELSE '短信验证' END AS verification
+        FROM debits d JOIN cards c ON c.id=d.card_id LEFT JOIN pin_authorizations p ON p.order_key=d.request_key
         JOIN staff s ON s.id=d.staff_id LEFT JOIN manual_sales m ON m.order_key=d.request_key
         LEFT JOIN staff a ON a.id=m.reviewer WHERE """ + where + " ORDER BY d.id DESC", args)
     for row in rows:
@@ -68,7 +70,7 @@ def export_csv(db, staff, query, exact=False):
         for r in rows:
             writer.writerow([r["id"], "补扣" if r["root_id"] else "消费", r["root_id"] or "",
                              r["created"], "尾号 " + r["tail"], sheet_text(r["username"]),
-                             "人工核验" if r["manual_id"] else "短信验证", sheet_text(r["approver"]),
+                             r["verification"], sheet_text(r["approver"]),
                              yuan(r["before_amount"]), yuan(r["amount"]), yuan(r["after_amount"]), line_summary(r["items"])])
         text.flush()
     except BaseException:

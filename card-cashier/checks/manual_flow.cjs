@@ -62,88 +62,125 @@ async function run(origin, width) {
         });
     }
     await till.locator("#recent-rows").getByText("暂无扣款记录").waitFor();
-    await till.getByRole("button", { name: "人工核验", exact: true }).click();
-    await till.getByRole("button", { name: "发起人工核验" }).click();
+    await till.locator("#tab-manual").click();
+    await till.locator("#manual-start").click();
     await till.locator("#card-no").fill("000010002");
     await till.locator("#card-no").press("Enter");
     await till.locator("#start-sale").click();
-    await till.getByRole("button", { name: "添加初级专业70分钟", exact: true }).click();
+    const phoneClaim = process.argv[4] === "claim_phone_flow";
+    if (!phoneClaim)
+      await till.getByRole("button", { name: "添加初级专业70分钟", exact: true }).click();
     await till.getByRole("button", { name: "添加修脚30分钟", exact: true }).click();
     if (width <= 760) await till.locator("#mobile-cart").click();
-    await till.getByRole("button", { name: "增加初级专业70分钟加钟次数" }).click();
-    assert(await till.locator("#manual-evidence").evaluate((node) => node.open));
-    async function provideEvidence() {
-      await till.locator("#evidence-type").selectOption("topup");
-      await till.locator("#evidence-ref").fill("Synthetic receipt 73");
-      await till.locator("#evidence-shown").check();
-      await till.locator("#submit-manual").click();
+    if (!phoneClaim) await till.getByRole("button", { name: "增加初级专业70分钟加钟次数" }).click();
+    await till.locator("#checkout-claim").click();
+    if (phoneClaim) {
+      await till.locator("#claim-basis").selectOption("records");
+      await till.locator("#claim-date").fill("2023-01-03");
+      await till.locator("#claim-total").fill("800.00");
+      await till.locator("#claim-phone").fill("13955556666");
+      await till.locator("#claim-present").check();
+      await till.locator("#claim-code-send").click();
+      await till
+        .locator("#claim-status")
+        .getByText(/已发至尾号 6666/)
+        .waitFor();
+      await till.locator("#claim-code").fill("654321");
+      await till.locator("#claim-submit").click();
+      await till
+        .locator("#claim-status")
+        .getByText(/已认领/)
+        .waitFor();
+      await till.locator("#start-sale").click();
+      if (width <= 760) await till.locator("#mobile-cart").click();
+      assert.equal(await till.locator("#sum").innerText(), "¥79.90");
+      await till.locator("#send-code").click();
+      await till
+        .locator("#sms-instruction")
+        .getByText(/已发至尾号 6666/)
+        .waitFor();
+      await till.locator("#sms-code").fill("654321");
+      await till.locator("#charge").click();
+      await till.locator("#receipt").getByText("已扣款 ¥79.90").waitFor();
+      await till.locator("#card-no").fill("13955556666");
+      await till.locator("#card-no").press("Enter");
+      await till
+        .locator("#member")
+        .getByText(/520.10/)
+        .waitFor();
+      await checkLayout(till, "claimed-mobile");
+      console.log(
+        width + "px PASS: new phone enrollment, independent sale SMS and new phone lookup.",
+      );
+      return;
     }
+    await till.locator("#claim-basis").selectOption("exception");
+    await till.locator("#claim-method").selectOption("inquiry");
+    await till.locator("#claim-note").fill("到店顾客希望核对旧卡记录");
+    await till.locator("#claim-present").check();
+    await till.locator("#claim-submit").click();
+    await till
+      .locator("#claim-status")
+      .getByText(/认领单 1 · 待管理员核对/)
+      .waitFor();
+    await admin.locator("#tab-manual").click();
+    const first = admin.locator("[data-claim-id='1']");
+    await first.getByRole("button", { name: "查看新店保存的原卡资料" }).click();
+    await first.getByText("乙方测试", { exact: true }).waitFor();
+    await first.locator("textarea").fill("已和到店顾客核对，回来时可办理认领");
+    await first.getByRole("button", { name: "完成跟进" }).click();
+    await first.getByText("认领单 1 · 已处理").waitFor();
+    await till.locator("#tab-manual").click();
+    await till.locator("[data-claim-id='1']").getByRole("button", { name: "回到本卡办理" }).click();
+    await till.locator("#claim-basis").selectOption("exception");
+    await till.locator("#claim-note").fill("顾客到店核对，请管理员复核");
+    await till.locator("#claim-method").selectOption("pin");
+    await till.locator("#claim-present").check();
+    await till.locator("#claim-pin").fill("846203");
+    await till.locator("#claim-pin-again").fill("846203");
+    await checkLayout(till, "claim-enrollment");
     await till.route(
-      "**/api/manual-sales",
+      "**/api/claims",
       async (route) => {
         await route.fetch();
         await route.abort();
       },
       { times: 1 },
     );
-    await provideEvidence();
-    await till.getByRole("button", { name: "查看人工核验申请" }).waitFor();
-    await till.locator("#submit-manual").click();
-    await till.locator("#manual-rows").getByText("申请 1 · 待核验 · 尚未扣款").waitFor();
-    assert.equal(await till.locator("#manual-rows").getByRole("link").count(), 0);
-    await admin.locator("#tab-manual").click();
-    const first = admin.locator("[data-manual-id='1']");
-    assert(await first.getByRole("button", { name: "驳回申请" }).isDisabled());
-    await first.locator("textarea").fill("凭证日期需重新核对");
-    await first.getByRole("button", { name: "驳回申请" }).click();
-    await first.getByText("申请 1 · 已驳回 · 未扣款").waitFor();
-    await till.locator("#manual-refresh").click();
+    await till.locator("#claim-submit").click();
     await till
-      .locator("#manual-rows")
-      .getByText(/凭证日期需重新核对/)
+      .locator("#claim-status")
+      .getByText(/网络中断/)
       .waitFor();
-    async function reopen() {
-      await till.getByRole("button", { name: "重新办理本单" }).click();
-      await till.locator("#sale-layout").waitFor();
-      if (width <= 760) await till.locator("#mobile-cart").click();
-      assert.equal(await till.locator("#sum").innerText(), "¥379.70");
-      if ((await till.locator("#manual-evidence").getAttribute("open")) === null)
-        await till.locator("#manual-evidence summary").click();
-      assert.equal(await till.locator("#evidence-ref").inputValue(), "");
-      assert.equal(await till.locator("#evidence-shown").isChecked(), false);
-      await provideEvidence();
-    }
-    await reopen();
-    const second = till.locator("[data-manual-id='2']");
-    till.once("dialog", (dialog) => dialog.accept());
-    await second.getByRole("button", { name: "撤回申请" }).click();
-    await second.getByText(/已撤回/).waitFor();
-    await reopen();
-    await till.locator("[data-manual-id='3']").getByText(/待核验 · 尚未扣款/).waitFor();
-    await admin.locator("#manual-refresh").click();
-    const row = admin.locator("[data-manual-id='3']");
-    await row.getByRole("button", { name: "查看原店档案" }).click();
+    await till.locator("#claim-submit").click();
+    await till
+      .locator("#claim-status")
+      .getByText(/认领单 2 · 待管理员核对/)
+      .waitFor();
+    await admin.locator("#claims-refresh").click();
+    const row = admin.locator("[data-claim-id='2']");
+    const approve = row.getByRole("button", { name: "确认归属并开通" });
+    assert(await approve.isDisabled());
+    await row.getByRole("button", { name: "查看新店保存的原卡资料" }).click();
     await row.getByText("乙方测试", { exact: true }).waitFor();
-    await checkLayout(admin, "manual-review");
-    await row.locator("textarea").fill("Matched synthetic original charge slip");
-    await row.getByRole("checkbox").check();
-    await row.getByRole("button", { name: "批准并扣款 ¥379.70" }).click();
-    await row.getByText("申请 3 · 已批准并扣款").waitFor();
-    await printed(admin, row.getByRole("link", { name: "打印小票" }), "¥220.30");
-    await till.locator("#manual-refresh").click();
-    await till.locator("#manual-rows").getByText("已入账 · 收银单 1").waitFor();
-    assert(await till.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await till.locator("#manual-rows").getByRole("button", { name: "查看扣款记录" }).click();
-    await till.locator('#history-print[href$="id=1"]').waitFor();
-    await till
-      .locator("#history-rows")
-      .getByText(/初级专业 70分钟/)
-      .waitFor();
-    await till.locator("#history-rows").getByRole("button", { name: "查看人工核验 3" }).click();
-    await till
-      .locator("#manual-rows")
-      .getByText(/已批准并扣款/)
-      .waitFor();
+    await checkLayout(admin, "claim-review");
+    await row.locator("textarea").fill("已独立核对到店顾客与新店保存的原卡资料");
+    await approve.click();
+    await row.getByText("认领单 2 · 已认领").waitFor();
+    await till.locator("#tab-manual").click();
+    await till.locator("[data-claim-id='2']").getByRole("button", { name: "回到本卡收银" }).click();
+    if (width <= 760) await till.locator("#mobile-cart").click();
+    assert.equal(await till.locator("#sum").innerText(), "¥379.70");
+    await till.locator("#send-code").click();
+    assert.equal(await till.locator("#sms-code").getAttribute("type"), "password");
+    await till.locator("#sms-code").fill("846203");
+    await till.locator("#charge").click();
+    await till.locator("#receipt").getByText("已扣款 ¥379.70").waitFor();
+    await printed(
+      till,
+      till.locator("#receipt").getByRole("link", { name: "打印小票" }),
+      "消费密码",
+    );
     await till.locator("#tab-sale").click();
     await till.locator("#recent-rows").getByText("扣款 ¥379.70").waitFor();
     await checkLayout(till, "recent-records");
@@ -158,7 +195,7 @@ async function run(origin, width) {
       chunks = [];
     for await (const chunk of await download.createReadStream()) chunks.push(chunk);
     const csv = Buffer.concat(chunks).toString("utf8");
-    assert(csv.includes("人工核验") && csv.includes("379.70") && csv.includes("220.30"));
+    assert(csv.includes("消费密码") && csv.includes("379.70") && csv.includes("220.30"));
     assert(!csv.includes("Synthetic receipt 73"));
     async function startCorrection() {
       await till.locator("#tab-requests").click();
@@ -189,22 +226,25 @@ async function run(origin, width) {
     await change.getByText(/申请 1 · 已撤回/).waitFor();
     await startCorrection();
     await till.locator("#send-change").click();
-    await till.locator('[data-request-id="2"]').getByText(/等待管理员审核/).waitFor();
+    await till
+      .locator('[data-request-id="2"]')
+      .getByText(/等待管理员审核/)
+      .waitFor();
     await admin.locator("#tab-requests").click();
     const pending = admin.locator('[data-request-id="2"]');
-    await pending.getByText(/暂不能短信补扣/).waitFor();
-    assert.equal(await pending.getByText(/申请金额低于已扣金额/).count(), 0);
-    await checkLayout(admin, "manual-correction");
-    assert.equal(
-      await pending.getByRole("button", { name: /发送补扣验证码|批准并补扣/ }).count(),
-      0,
-    );
-    await pending.locator("textarea").fill("已核对凭证，本单登记核查");
-    await pending.getByRole("button", { name: "登记核查结果" }).click();
+    await pending.locator("textarea").fill("已核对遗漏的小项和顾客确认的补扣金额");
+    await checkLayout(admin, "pin-correction");
+    const pin = pending.locator('input[type="password"]');
+    const topup = pending.getByRole("button", { name: "批准并补扣 ¥79.90" });
+    await pin.fill("000000");
+    await topup.click();
+    await pending.getByText(/消费密码不正确/).waitFor();
+    await pin.fill("846203");
+    await topup.click();
     await pending.waitFor({ state: "detached" });
     await till.locator("#request-refresh").click();
     const decided = till.locator('[data-request-id="2"]');
-    await decided.getByText(/已登记核查结果/).waitFor();
+    await decided.getByText(/补扣单 2/).waitFor();
     await decided.getByRole("button", { name: "查看原单 1" }).click();
     await till
       .locator("#history-rows")
@@ -212,7 +252,7 @@ async function run(origin, width) {
       .waitFor();
     console.log(
       width +
-        "px PASS: manual request, independent approval, receipt PDF, filtered report PDF and CSV.",
+        "px PASS: claim review, customer PIN sale, receipt and statement print, CSV and approved supplement.",
     );
   } finally {
     await browser.close();

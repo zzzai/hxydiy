@@ -105,7 +105,7 @@ async function run(origin, width) {
     assert.equal(await id("send-code").isVisible(), false);
     assert.equal(await id("charge").isEnabled(), false);
     await id("recheck-phone").click();
-    await id("checkout-status").getByText("手机号仍待核实，本单项目已保留。").waitFor();
+    await id("checkout-status").getByText("本卡待认领，本单项目已保留。").waitFor();
     assert.equal(await id("sum").innerText(), "¥379.70");
     assert.deepEqual(writes, []);
 

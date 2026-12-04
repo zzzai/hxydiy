@@ -16,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import cashier
 import ledger_reports
 import manual_sales
+import member_claims
 import member_profile
 import phonebook
 import sms
@@ -106,7 +107,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @app.get("/card/assets/<name>")
     def asset(name):
-        if name not in ("app.js", "manual.js", "style.css", "print.css", "print.js"):
+        if name not in ("app.js", "manual.js", "claims.js", "style.css", "print.css", "print.js"):
             return "", 404
         return send_from_directory(cashier.BASE / "static", name)
 
@@ -261,7 +262,30 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @api("debits", post=True, roles=("cashier",), mutation=True)
     def debit(db, staff):
-        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code")))
+        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code","pin")))
+
+    def claim_data(*extra):
+        return payload("card", "key", "basis", "evidence", "present", "method",
+                       optional=("original_number","original_date","original_total","phone",*extra))
+
+    @api("claim-code", post=True, roles=("cashier",))
+    def claim_code(db, staff):
+        return send_challenge(staff, member_claims.enrollment_code, claim_data())
+
+    @api("claims", post=True, roles=("cashier",), mutation=True)
+    def create_claim(db, staff):
+        return member_claims.submit(db, key, staff, claim_data("pin","pin_confirm","challenge","code"))
+
+    @api("claims")
+    def claim_list(db, staff):
+        before = request.args.get("before", 2**63 - 1, type=int)
+        if not 0 < before < 2**63:
+            raise RuleError("分页位置无效")
+        return member_claims.list_page(db, staff, before, request.args.get("pending")=="1")
+
+    @api("claims/decision", post=True, mutation=True)
+    def decide_claim(db, staff):
+        return member_claims.decide(db, key, staff, payload("id","decision",optional=("note","active_id")))
 
     @api("manual-sales", post=True, roles=("cashier",), mutation=True)
     def apply_manual(db, staff):
@@ -280,9 +304,10 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         own = " AND requester=?" if staff["role"] != "admin" else ""
         args = [staff["id"]] if own else []
         counts = db.execute("SELECT (SELECT COUNT(*) FROM manual_sales WHERE status='pending'" + own + "),"
-                            "(SELECT COUNT(*) FROM requests WHERE status='pending'" + own + ")",
-                            args + args).fetchone()
-        return {"manual": counts[0], "requests": counts[1]}
+                            "(SELECT COUNT(*) FROM requests WHERE status='pending'" + own + "),"
+                            "(SELECT COUNT(*) FROM member_claims WHERE status='pending'" + own + ")",
+                            args + args + args).fetchone()
+        return {"manual": counts[0], "requests": counts[1], "claims": counts[2]}
 
     def selected_request():
         if "id" not in request.args:
@@ -352,7 +377,8 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             raise RuleError("分页位置无效")
         pending = request.args.get("pending") == "1"
         sql = ("SELECT r.*,s.username,c.tail,d.lines AS original,v.username AS reviewer_name,x.withdrawn_at,"
-               "EXISTS(SELECT 1 FROM card_phones p WHERE p.card_id=c.id) AS sms_ready,"
+               "EXISTS(SELECT 1 FROM payment_phones p WHERE p.card_id=c.id) AS sms_ready,"
+               "EXISTS(SELECT 1 FROM member_claims m WHERE m.card_id=c.id AND m.method='pin' AND m.status='active') AS pin_ready,"
                "COALESCE((SELECT p.proposed FROM requests p WHERE p.debit_id=r.debit_id AND p.id<r.id "
                "AND p.status='approved' ORDER BY p.id DESC LIMIT 1),d.lines) AS previous_items "
                "FROM requests r JOIN staff s ON s.id=r.requester LEFT JOIN staff v ON v.id=r.reviewer "
@@ -376,6 +402,6 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @api("review", post=True, roles=("admin",), mutation=True)
     def review(db, staff):
-        return cashier.review(db, key, staff["id"], payload("id", "decision", "note", optional=("challenge","code")))
+        return cashier.review(db, key, staff["id"], payload("id", "decision", "note", optional=("challenge","code","pin")))
 
     return app
