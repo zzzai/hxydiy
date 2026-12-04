@@ -362,6 +362,10 @@ summary {
 .active-card {
   border-left: 4px solid var(--green);
 }
+#switch-card {
+  min-height: 44px;
+  white-space: nowrap;
+}
 .active-card #member {
   flex: 1;
   display: flex;
@@ -836,6 +840,16 @@ details {
 #requests {
   max-width: 920px;
   margin-inline: auto;
+}
+@media (max-width: 365px) {
+  .active-card {
+    column-gap: 6px;
+  }
+  #switch-card,
+  #view-profile {
+    padding-inline: 8px;
+    font-size: 14px;
+  }
 }
 .profile-heading {
   display: flex;
