@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS debits (
     lines TEXT NOT NULL, created TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS debit_card ON debits(card_id,id);
+CREATE TABLE IF NOT EXISTS closed_orders (
+    staff_id INTEGER NOT NULL REFERENCES staff(id), request_key TEXT NOT NULL, closed_at TEXT NOT NULL,
+    PRIMARY KEY(staff_id,request_key)
+);
 CREATE TABLE IF NOT EXISTS card_profiles (
     card_id INTEGER PRIMARY KEY REFERENCES cards(id), encrypted BLOB NOT NULL
 );

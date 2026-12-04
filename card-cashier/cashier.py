@@ -154,6 +154,8 @@ def can_spend(db, card):
         raise RuleError("本店尚未启用扣款", 409)
     if card["expiry"] and card["expiry"] < datetime.now(LOCAL).date().isoformat():
         raise RuleError("这张卡已到期，请联系管理员", 409)
+    if not db.execute("SELECT 1 FROM card_profiles WHERE card_id=?", (card["id"],)).fetchone():
+        raise RuleError("原卡资料尚未导入，请联系管理员核对。", 409)
 
 
 def record(db, card, actor, key, fingerprint, amount, lines, parent=None):
@@ -173,12 +175,32 @@ def receipt(db, debit_id):
                    "JOIN cards c ON d.card_id=c.id WHERE d.id=?", (debit_id,)).fetchone()
     items = json.loads(r["lines"])
     approved = None if r["root_id"] else db.execute(
-        "SELECT proposed FROM requests WHERE debit_id=? AND status='approved' ORDER BY id DESC LIMIT 1", (r["id"],)
+        "SELECT id,proposed FROM requests WHERE debit_id=? AND status='approved' ORDER BY id DESC LIMIT 1", (r["id"],)
     ).fetchone()
+    pending = None if r["root_id"] else db.execute(
+        "SELECT id FROM requests WHERE debit_id=? AND status='pending'", (r["id"],)).fetchone()
     return {"id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items,
-            "effective_items": json.loads(approved[0]) if approved else items}
+            "effective_items": json.loads(approved["proposed"]) if approved else items,
+            "revision": approved["id"] if approved else 0, "pending_request_id": pending[0] if pending else None}
+
+
+def order_result(db, actor, key):
+    sale = db.execute("SELECT id FROM debits WHERE request_key=? AND staff_id=?", (key, actor)).fetchone()
+    closed = db.execute("SELECT 1 FROM closed_orders WHERE staff_id=? AND request_key=?", (actor, key)).fetchone()
+    return {"receipt": receipt(db, sale[0]) if sale else None, "closed": bool(closed)}
+
+
+def close_order(db, actor, key):
+    result = order_result(db, actor, key)
+    if not result["receipt"] and not result["closed"]:
+        db.execute("INSERT INTO closed_orders VALUES(?,?,?)", (actor, key, now()))
+        db.execute("UPDATE sms_challenges SET status='replaced',proof='' WHERE staff_id=? AND debit_key=? "
+                   "AND status IN ('sending','sent')", (actor, key))
+        audit(db, actor, "unposted_order_closed", key)
+        result["closed"] = True
+    return result
 
 
 def sale_details(db, key_bytes, actor, body):
@@ -192,6 +214,8 @@ def sale_details(db, key_bytes, actor, body):
     lines, total = calculate(body.get("items"))
     fp = hashlib.sha256(json.dumps([lookup, actor, body["before"], lines], sort_keys=True).encode()).hexdigest()
     card = find_card(db, lookup)
+    if db.execute("SELECT 1 FROM closed_orders WHERE staff_id=? AND request_key=?", (actor, key)).fetchone():
+        raise RuleError("这笔未入账单已结束，请重新查卡开单", 409, code="ORDER_CLOSED")
     return card, key, fp, total, lines
 
 
@@ -232,7 +256,7 @@ def reason_text(value):
 
 
 def request_change(db, actor, body):
-    lines, total = calculate(body.get("items"))
+    lines, total = ([], 0) if body.get("items") == [] else calculate(body.get("items"))
     reason = reason_text(body.get("reason"))
     original = db.execute("SELECT * FROM debits WHERE id=? AND root_id IS NULL AND staff_id=?",
                           (body.get("debit_id"), actor)).fetchone()
@@ -241,8 +265,14 @@ def request_change(db, actor, body):
     previous = original["amount"] + db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM debits WHERE root_id=?", (original["id"],)
     ).fetchone()[0]
-    if db.execute("SELECT 1 FROM requests WHERE debit_id=? AND status='pending'", (original["id"],)).fetchone():
+    current = receipt(db, original["id"])
+    if current["pending_request_id"]:
         raise RuleError("此单已有待处理申请", 409)
+    revision = body.get("base_revision", 0)
+    if type(revision) is not int or current["revision"] != revision:
+        raise RuleError("该单已经更正，请返回流水核对最新项目后再申请", 409)
+    if lines == current["effective_items"]:
+        raise RuleError("项目与当前记录相同，请先修改项目、份数或加钟")
     row = db.execute("INSERT INTO requests(debit_id,requester,reason,proposed,proposed_total,previous_total,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
                      (original["id"], actor, reason, json.dumps(lines, ensure_ascii=False), total, previous, now())).fetchone()

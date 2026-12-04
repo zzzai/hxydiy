@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import cashier
+import member_profile
 import phonebook
+from test_member_profile import sample_member
 from catalog import calculate
 from webapp import create_app
 
@@ -27,6 +29,8 @@ class CashierTests(unittest.TestCase):
         self.key = (self.state / "lookup.key").read_bytes()
         with cashier.write(self.state) as db:
             phonebook.bind(db, self.key, [{"number": self.raw, "phone": self.phone}], cashier.card_hash)
+            member_profile.attach(db, self.key, {"sha256": self.batch["sha256"],
+                                  "profiles": [sample_member(self.raw, "张测试", self.phone)]})
         cashier.set_mode(self.state, "exclusive")
         cashier.add_staff(self.state, "till", "strong-test-password-1", "cashier")
         cashier.add_staff(self.state, "manager", "strong-test-password-2", "admin")
@@ -129,7 +133,7 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.json)
         self.assertEqual(result.json["delta"], 7990)
         self.assertIn(self.post(self.manager, "review", decision, self.mt).status_code, (200, 409))
-        lower = self.post(self.client, "requests", {**payload, "items": self.lines}, self.ct).json
+        lower = self.post(self.client, "requests", {**payload, "base_revision": decision["id"], "items": self.lines}, self.ct).json
         self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower["id"]}, self.mt).status_code, 409)
         recorded = self.post(self.manager, "review", {**decision, "id": lower["id"], "decision": "record"}, self.mt)
         self.assertEqual(recorded.json, {"status": "recorded", "delta": 0})
@@ -207,6 +211,83 @@ class CashierTests(unittest.TestCase):
         with cashier.read(self.state) as db:
             self.assertEqual(tuple(db.execute("SELECT status,proof FROM sms_challenges").fetchone()), ("failed",""))
         self.assertEqual(self.post(offline, "debits", body, token).status_code, 422)
+
+    def test_successful_shifts_leave_only_actual_failed_logins_in_the_peer_bucket(self):
+        from webapp import digest
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT failures FROM login_limits WHERE bucket=?",
+                                        (digest("127.0.0.1"),)).fetchone()[0], 0)
+        self.assertEqual(self.post(self.client, "login", {"username":"till", "password":"typo"}).status_code, 401)
+        self.login(self.client, "till", "strong-test-password-1")
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT failures FROM login_limits WHERE bucket=?",
+                                        (digest("127.0.0.1"),)).fetchone()[0], 1)
+
+    def test_an_uncertain_order_closes_or_returns_its_one_posted_receipt(self):
+        def close(sale):
+            return self.post(self.client, "my-receipt/" + sale["key"] + "/close", {}, self.ct)
+        first = self.authorized()
+        self.assertEqual(close(first).json, {"closed": True, "receipt": None})
+        self.assertTrue(close(first).json["closed"])
+        self.assertEqual(self.post(self.client, "debits", first, self.ct).json["code"], "ORDER_CLOSED")
+        request = {k:first[k] for k in ("card","items","before","key")}
+        self.assertEqual(self.post(self.client, "debit-code", request, self.ct).json["code"], "ORDER_CLOSED")
+        with patch("sms.RESEND", 0):
+            second = self.authorized()
+        receipt = self.post(self.client, "debits", second, self.ct).json
+        self.assertEqual(close(second).json, {"closed": False, "receipt": receipt})
+        self.assertFalse(self.manager.get("/card/api/my-receipt/" + first["key"],
+                                          base_url="https://store.test").json["closed"])
+        with cashier.read(self.state) as db:
+            self.assertEqual((db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], cashier.balance(db, 1)), (1, 22030))
+
+    def test_close_and_charge_race_has_one_terminal_outcome(self):
+        import threading
+        other = create_app(self.state, "https://store.test").test_client()
+        token = self.login(other, "till", "strong-test-password-1")
+        sale = self.authorized()
+        barrier = threading.Barrier(2)
+        path = "my-receipt/" + sale["key"]
+        def close():
+            barrier.wait(timeout=5)
+            return self.post(other, path + "/close", {}, token).json
+        def pay():
+            barrier.wait(timeout=5)
+            return self.post(self.client, "debits", sale, self.ct)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            close_job, pay_job = pool.submit(close), pool.submit(pay)
+            outcome, payment = close_job.result(), pay_job.result()
+        self.assertEqual(outcome, other.get("/card/api/"+path, base_url="https://store.test").json)
+        self.assertEqual(payment.status_code, 409 if outcome["closed"] else 200)
+        with cashier.read(self.state) as db:
+            self.assertEqual(cashier.balance(db, 1), 60000 if outcome["closed"] else 22030)
+
+    def test_same_value_replacement_stale_revision_and_whole_order_inquiry(self):
+        def item(sku):
+            return [{"sku":sku,"qty":1,"extra":0}]
+        sale = self.authorized({**self.charge_body(), "items":item("basic90")})
+        receipt = self.post(self.client, "debits", sale, self.ct).json
+        def change(items, revision=0):
+            return self.post(self.client, "requests", {"debit_id":receipt["id"], "items":items,
+                             "base_revision":revision, "reason":"合成项目核对"}, self.ct)
+        def decide(rid, decision):
+            return self.post(self.manager, "review", {"id":rid,"decision":decision,"note":"合成审核记录"}, self.mt)
+        self.assertEqual(change(item("basic90")).status_code, 400)
+        rid = change(item("advanced70")).json["id"]
+        history = self.client.get("/card/api/history", base_url="https://store.test").json["items"]
+        self.assertEqual(history[0]["pending_request_id"], rid)
+        self.assertEqual(decide(rid, "approve").json, {"status":"approved","delta":0})
+        self.assertEqual(change([], 0).status_code, 409)
+        correction = change([], rid).json["id"]
+        self.assertEqual(decide(correction, "approve").status_code, 409)
+        self.assertEqual(decide(correction, "record").json, {"status":"recorded","delta":0})
+        latest = self.client.get("/card/api/requests", base_url="https://store.test").json["items"][0]
+        self.assertEqual((latest["previous_items"][0]["sku"],latest["reviewer_name"],latest["proposed"]),
+                         ("advanced70","manager",[]))
+        filtered = self.manager.get("/card/api/requests", query_string={"id":rid}, base_url="https://store.test")
+        self.assertEqual([row["id"] for row in filtered.json["items"]], [rid])
+        with cashier.read(self.state) as db:
+            self.assertEqual(cashier.balance(db, 1), 34010)
 
     def test_database_rejects_legacy_writer_without_sms_proof(self):
         import sqlite3

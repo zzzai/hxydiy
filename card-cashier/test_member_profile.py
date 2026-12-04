@@ -110,6 +110,8 @@ class MemberProfileTests(unittest.TestCase):
                 missing = post(client, "member", card, token).json
                 self.assertEqual(missing["groups"], [])
                 self.assertTrue(missing["checkout_blocked"])
+                quote = {"card": card["card"], "items": [{"sku":"feet","qty":1,"extra":0}]}
+                self.assertEqual(post(client, "quote", quote, token).status_code, 409)
                 self.attach(self.batch)
             for original, match in zip(self.batch["profiles"], matches):
                 res = post(client, "member", {"card": match["selection"]}, token)

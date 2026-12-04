@@ -63,7 +63,10 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @app.errorhandler(RuleError)
     def rule_error(exc):
-        return jsonify(error=str(exc)), exc.status
+        info = {"error": str(exc)}
+        if exc.code:
+            info["code"] = exc.code
+        return jsonify(info), exc.status
 
     @app.errorhandler(sqlite3.OperationalError)
     def database_error(exc):
@@ -82,10 +85,11 @@ def create_app(state=None, origin=None, *, sms_sender=None):
                     ).fetchone()
                     if not staff:
                         raise RuleError("请登录收银系统", 401)
+                    supplied = request.headers.get("X-Card-CSRF")
+                    if (post or supplied is not None) and not hmac.compare_digest(staff["csrf"], supplied or ""):
+                        raise RuleError("登录账号已更新，请重新登录", 403, code="SESSION_CHANGED")
                     if roles and staff["role"] not in roles:
                         raise RuleError("当前账号没有此权限", 403)
-                    if post and not hmac.compare_digest(staff["csrf"], request.headers.get("X-Card-CSRF", "")):
-                        raise RuleError("登录状态已更新，请刷新页面", 403)
                     try:
                         return fn(db, staff, **route_values)
                     except sms.WrongCode as exc:
@@ -129,6 +133,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
                 db.execute("INSERT INTO login_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET "
                            "failures=failures+1", (bucket, now + 600))
             account = db.execute("SELECT * FROM staff WHERE username=? AND active=1", (name,)).fetchone()
+            peer_window = db.execute("SELECT until_time FROM login_limits WHERE bucket=?", (peer,)).fetchone()[0]
         if not check_password_hash(account["password"] if account else dummy, password) or not account:
             raise RuleError("账号或密码有误", 401)
         raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
@@ -137,6 +142,8 @@ def create_app(state=None, origin=None, *, sms_sender=None):
                               (account["id"], account["password"])).fetchone():
                 raise RuleError("账号状态已更新，请重新登录", 401)
             db.execute("DELETE FROM login_limits WHERE bucket=?", (buckets[1][0],))
+            db.execute("UPDATE login_limits SET failures=MAX(0,failures-1) WHERE bucket=? AND until_time=?",
+                       (peer, peer_window))
             db.execute("DELETE FROM sessions WHERE expires<=? OR token=?", (now, digest(request.cookies.get(COOKIE, ""))))
             db.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(raw), account["id"], csrf, now + LIFETIME))
         response = jsonify(role=account["role"], username=account["username"], csrf=csrf)
@@ -227,6 +234,8 @@ def create_app(state=None, origin=None, *, sms_sender=None):
     def send_challenge(staff, reserve, body):
         with cashier.write(state) as tx:
             challenge, phone, code = reserve(tx, key, staff["id"], body)
+            reserved = tx.execute("SELECT amount,card_id FROM sms_challenges WHERE id=?", (challenge,)).fetchone()
+            before = cashier.balance(tx, reserved["card_id"])
         try:
             (sms_sender or sms.send_code)(phone, code)
         except Exception:
@@ -237,7 +246,8 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             sent = tx.execute("UPDATE sms_challenges SET status='sent' WHERE id=? AND status='sending'", (challenge,))
             if not sent.rowcount:
                 raise RuleError("短信请求已过期，请重新获取", 409)
-        return {"challenge": challenge, "phone_tail": phone[-4:], "ttl": sms.TTL, "resend_after": sms.RESEND}
+        return {"challenge": challenge, "phone_tail": phone[-4:], "ttl": sms.TTL, "resend_after": sms.RESEND,
+                "amount": reserved["amount"], "before": before, "after": before - reserved["amount"]}
 
     @api("debit-code", post=True, roles=("cashier",))
     def debit_code(db, staff):
@@ -279,13 +289,16 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @api("my-receipt/<uuid:order_key>")
     def my_receipt(db, staff, order_key):
-        row = db.execute("SELECT id FROM debits WHERE request_key=? AND staff_id=?",
-                         (str(order_key), staff["id"])).fetchone()
-        return {"receipt": cashier.receipt(db, row[0]) if row else None}
+        return cashier.order_result(db, staff["id"], str(order_key))
+
+    @api("my-receipt/<uuid:order_key>/close", post=True, roles=("cashier",), mutation=True)
+    def close_unposted(db, staff, order_key):
+        payload()
+        return cashier.close_order(db, staff["id"], str(order_key))
 
     @api("requests", post=True, roles=("cashier",), mutation=True)
     def request_change(db, staff):
-        return cashier.request_change(db, staff["id"], payload("debit_id", "reason", "items"))
+        return cashier.request_change(db, staff["id"], payload("debit_id", "reason", "items", optional=("base_revision",)))
 
     @api("requests")
     def requests_list(db, staff):
@@ -293,16 +306,26 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
         pending = request.args.get("pending") == "1"
-        sql = ("SELECT r.*,s.username,c.tail,d.lines AS original FROM requests r JOIN staff s ON s.id=r.requester "
+        sql = ("SELECT r.*,s.username,c.tail,d.lines AS original,v.username AS reviewer_name,"
+               "COALESCE((SELECT p.proposed FROM requests p WHERE p.debit_id=r.debit_id AND p.id<r.id "
+               "AND p.status='approved' ORDER BY p.id DESC LIMIT 1),d.lines) AS previous_items "
+               "FROM requests r JOIN staff s ON s.id=r.requester LEFT JOIN staff v ON v.id=r.reviewer "
                "JOIN debits d ON d.id=r.debit_id JOIN cards c ON c.id=d.card_id WHERE r.id<?")
         args = [before]
+        if "id" in request.args:
+            request_id = request.args.get("id", type=int)
+            if request_id is None or not 0 < request_id < 2**63:
+                raise RuleError("申请号无效")
+            sql += " AND r.id=?"
+            args.append(request_id)
         if pending:
             sql += " AND r.status='pending'"
         if staff["role"] != "admin":
             sql += " AND r.requester=?"
             args.append(staff["id"])
         rows = db.execute(sql + " ORDER BY r.id DESC LIMIT 31", args).fetchall()
-        return {"items": [{**dict(r), "proposed": json.loads(r["proposed"]), "original": json.loads(r["original"])}
+        return {"items": [{**dict(r), "proposed": json.loads(r["proposed"]), "original": json.loads(r["original"]),
+                           "previous_items": json.loads(r["previous_items"])}
                           for r in rows[:30]], "more": len(rows) > 30}
 
     @api("review", post=True, roles=("admin",), mutation=True)

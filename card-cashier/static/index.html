@@ -57,6 +57,7 @@
           >
           <p id="login-status" class="attention" role="status" hidden></p>
           <button class="primary" type="submit">登录</button>
+          <button class="soft" id="retry-session" type="button" hidden>重新加载工作台</button>
         </form>
       </section>
       <section id="workspace" hidden>
@@ -91,6 +92,14 @@
                 </button></span
               ></label
             >
+            <label
+              >再次输入新密码<input
+                id="confirm-pass"
+                type="password"
+                autocomplete="new-password"
+                required
+                maxlength="128"
+            /></label>
             <p id="password-status" class="attention" role="status" hidden></p>
             <div class="actions">
               <button class="primary" type="submit">保存并重新登录</button
@@ -105,8 +114,14 @@
         <section id="sale">
           <div id="receipt" aria-live="polite"></div>
           <section class="panel lookup-panel" id="lookup-panel">
+            <div id="pending-banner" hidden>
+              <p id="pending-message" role="status"></p>
+              <button class="soft" type="button" id="pending-recover">查询上笔结果</button>
+              <button class="quiet" type="button" id="pending-close">结束未入账单</button>
+            </div>
             <form id="lookup" class="search">
               <label for="card-no">查询顾客主卡</label>
+              <small id="lookup-hint">可输原卡号、手机号或手机后四位</small>
               <div class="search-controls">
                 <input
                   id="card-no"
@@ -115,7 +130,8 @@
                   autocomplete="off"
                   enterkeyhint="search"
                   aria-label="手机号后四位、完整手机号或原卡号"
-                  placeholder="输入手机后四位、完整手机号或原卡号"
+                  aria-describedby="lookup-hint"
+                  placeholder="请输入号码"
                   required
                   maxlength="32"
                 />
@@ -134,15 +150,21 @@
           <section class="panel" id="member-profile" aria-labelledby="profile-title" hidden>
             <div class="profile-heading">
               <h2 id="profile-title" tabindex="-1">会员详情</h2>
+              <button type="button" class="soft" id="refresh-member">刷新资料</button>
               <button type="button" class="primary" id="start-sale" hidden>为该会员收银</button>
             </div>
             <p id="profile-status" role="status" hidden></p>
-            <button type="button" class="soft" id="profile-recover" hidden>核对上一笔收银结果</button>
+            <button type="button" class="soft" id="profile-recover" hidden>
+              核对上一笔收银结果
+            </button>
+            <button type="button" class="quiet" id="profile-close" hidden>结束未入账单</button>
             <div id="profile-fields"></div>
             <section class="profile-group" aria-labelledby="member-history-title">
               <h3 id="member-history-title">本卡消费明细</h3>
               <div id="member-receipts"></div>
-              <button class="soft" id="more-member-receipts" type="button" hidden>查看更多明细</button>
+              <button class="soft" id="more-member-receipts" type="button" hidden>
+                查看更多明细
+              </button>
             </section>
           </section>
           <div class="layout" id="sale-layout" data-view="menu" hidden>
@@ -190,6 +212,9 @@
                 <button type="button" class="soft wide" id="recover" hidden>
                   查询本笔扣款结果
                 </button>
+                <button type="button" class="quiet wide" id="close-order" hidden>
+                  结束未入账单
+                </button>
               </div>
             </aside>
             <button type="button" id="mobile-cart" hidden>
@@ -210,6 +235,8 @@
             <button class="soft">查询流水</button
             ><button type="button" class="quiet" id="history-reset" hidden>清除</button>
           </form>
+          <p id="history-status" role="status" hidden></p>
+          <button class="soft" type="button" id="history-retry" hidden>重新加载流水</button>
           <div id="history-rows"></div>
           <button id="history-more" class="soft" hidden>加载更多</button>
         </section>
@@ -219,6 +246,8 @@
             <button class="soft" id="pending-only">待处理</button>
             <button class="quiet" id="all-requests">全部申请</button>
           </div>
+          <p id="request-status" role="status" hidden></p>
+          <button class="soft" type="button" id="request-retry" hidden>重新加载申请</button>
           <div id="request-rows"></div>
           <button id="request-more" class="soft" hidden>加载更多</button>
         </section>

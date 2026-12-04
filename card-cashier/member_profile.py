@@ -74,9 +74,7 @@ def detail(db, key, card):
     except RuleError as exc:
         reason = str(exc)
     else:
-        if not fields:
-            reason = "原卡资料尚未导入，请联系管理员核对。"
-        elif not view["sms_ready"]:
+        if not view["sms_ready"]:
             reason = "缺少经核实的原留手机号。请管理员补齐后再收银。"
         elif view["balance"] == 0:
             reason = "本店可扣余额为零。"

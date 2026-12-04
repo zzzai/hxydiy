@@ -55,10 +55,12 @@ def consume(db, key, actor, card, order, fingerprint, body):
     row = db.execute("SELECT * FROM sms_challenges WHERE id=? AND card_id=? AND staff_id=? AND debit_key=? "
                      "AND fingerprint=? AND status='sent'", (cid, card["id"], actor, order, fingerprint)).fetchone()
     if not row or row["created"] + TTL <= int(time.time()) or row["attempts"] >= MAX_ATTEMPTS:
-        raise RuleError("验证码已失效或不属于本笔消费，请重新获取", 422)
+        raise RuleError("验证码已失效或不属于本笔消费，请重新获取", 422, code="SMS_UNUSABLE")
     if not hmac.compare_digest(row["proof"], proof(key, cid, code)):
         db.execute("UPDATE sms_challenges SET attempts=attempts+1 WHERE id=?", (cid,))
-        raise WrongCode("短信验证码有误" if row["attempts"] + 1 < MAX_ATTEMPTS else "验证码已锁定，请重新获取", 422)
+        if row["attempts"] + 1 >= MAX_ATTEMPTS:
+            raise WrongCode("验证码已锁定，请重新获取", 422, code="SMS_UNUSABLE")
+        raise WrongCode("短信验证码有误，请核对后重新输入", 422)
     db.execute("UPDATE sms_challenges SET status='used',proof='' WHERE id=?", (cid,))
 
 

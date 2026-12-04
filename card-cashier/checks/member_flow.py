@@ -21,7 +21,7 @@ class Quiet(WSGIRequestHandler):
         pass
 
 
-def run(width):
+def run(width, scenario):
     with TemporaryDirectory() as tmp:
         state = Path(tmp)
         batch, key = open_fixture(state)
@@ -36,12 +36,13 @@ def run(width):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch("sms.secrets.randbelow", return_value=654321):
-                subprocess.run(["node", str(Path(__file__).with_suffix(".cjs")), origin, str(width)],
-                               env=os.environ, check=True, timeout=100)
+            with patch("sms.secrets.randbelow", return_value=654321), patch("sms.RESEND", 0 if scenario == "operations_flow" else 60):
+                script = Path(__file__).with_name(scenario + ".cjs")
+                subprocess.run(["node", str(script), origin, str(width)], env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
-                assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == (1, 19990)
-                assert messages == [("13900001234", "654321")]
+                expected = (2, 33980) if scenario == "operations_flow" else (1, 19990)
+                assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
+                assert messages == [("13900001234", "654321")] * (3 if scenario == "operations_flow" else 1)
         finally:
             server.shutdown()
             server.server_close()
@@ -49,5 +50,11 @@ def run(width):
 
 
 if __name__ == "__main__":
-    for width in (1280, 390, 320):
-        run(width)
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scenario", choices=("member_flow", "operations_flow"))
+    parser.add_argument("--width", type=int, choices=(1280, 390, 320))
+    args = parser.parse_args()
+    for scenario in ([args.scenario] if args.scenario else ["member_flow", "operations_flow"]):
+        for width in ([args.width] if args.width else [1280, 390, 320]):
+            run(width, scenario)

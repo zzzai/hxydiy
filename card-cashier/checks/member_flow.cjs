@@ -86,6 +86,8 @@ async function run(origin, width) {
     await id("switch-card").click();
     assert.equal(await id("profile-fields").textContent(), "");
     await exactCard();
+    assert((await id("member").innerText()).includes("原卡号 000010001"));
+    assert((await id("member").innerText()).includes("原留手机号 13900001234"));
     assert.equal(await pair("性别").innerText(), "原表未填");
     assert.equal(await pair("卡号").innerText(), "000010001");
     assert.equal(await pair("赠送金余额").innerText(), "70.00");
@@ -93,6 +95,7 @@ async function run(origin, width) {
     assert.equal(await pair("总充值金额").innerText(), "800.00");
     assert.deepEqual(writes, []);
     await id("start-sale").click();
+    assert(!(await id("member").innerText()).includes("13900001234"));
     await page.getByRole("button", { name: "添加初级专业70分钟" }).click();
     await id("view-profile").click();
     await check("甲方测试");

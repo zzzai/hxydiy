@@ -19,9 +19,10 @@ CATALOG = {sku: dict(sku=sku, name=name, minutes=minutes, price=price, extra_pri
 
 
 class RuleError(ValueError):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, *, code=None):
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 def calculate(items):

@@ -1,6 +1,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const money = (n) => "¥" + (n / 100).toFixed(2);
+const sessionChannel =
+  typeof BroadcastChannel === "function" ? new BroadcastChannel("hetang-card-session") : null;
 const ui = {
   user: null,
   csrf: "",
@@ -10,6 +12,8 @@ const ui = {
   quote: null,
   order: "",
   challenge: "",
+  expiresAt: 0,
+  submitting: false,
   sending: false,
   busy: false,
   historyBefore: null,
@@ -51,11 +55,13 @@ function on(id, event, fn) {
   });
 }
 async function api(path, data) {
+  const session = ui.user;
   const opts = {
     credentials: "same-origin",
     cache: "no-store",
     headers: { Accept: "application/json" },
   };
+  if (ui.csrf && path !== "session" && path !== "login") opts.headers["X-Card-CSRF"] = ui.csrf;
   if (data !== undefined) {
     opts.method = "POST";
     opts.headers["Content-Type"] = "application/json";
@@ -66,13 +72,21 @@ async function api(path, data) {
   try {
     response = await fetch("/card/api/" + path, opts);
   } catch {
-    throw new Error("网络中断，请恢复连接后重试。待确认的扣款会使用同一单号。");
+    throw new Error("网络中断，请检查连接后重试。");
   }
   const result = await response.json().catch(() => ({ error: "暂时无法确认结果，请稍后重试" }));
+  if (session && session !== ui.user && path !== "login")
+    throw new Error("登录账号已更新，请重新登录。");
   if (!response.ok || result.error) {
-    if (response.status === 401 && path !== "login") signedOut();
+    if (
+      (response.status === 401 || result.code === "SESSION_CHANGED") &&
+      path !== "login" &&
+      session === ui.user
+    )
+      signedOut();
     const err = new Error(result.error || "请求失败");
     err.status = response.status;
+    err.code = result.code;
     throw err;
   }
   return result;
@@ -86,6 +100,7 @@ function signedOut() {
   ui.menu = [];
   ui.sending = false;
   ui.busy = false;
+  ui.submitting = false;
   ui.historySeq++;
   ui.requestsSeq++;
   ui.historyQuery = "";
@@ -93,6 +108,10 @@ function signedOut() {
   for (const id of ["history-rows", "request-rows", "change-menu", "receipt"])
     $(id).replaceChildren();
   $("password-form").reset();
+  $("change-reason").value = "";
+  $("change-origin").textContent = "";
+  $("change-totals").replaceChildren();
+  $("retry-session").hidden = true;
   $("history-query").value = "";
   $("history-reset").hidden = true;
   $("workspace-nav").hidden = false;
@@ -104,7 +123,15 @@ function signedOut() {
 function pendingKey() {
   return "hetang.pending." + ui.user.username;
 }
+if (sessionChannel)
+  sessionChannel.onmessage = () => {
+    if (ui.user) {
+      signedOut();
+      inlineStatus("login-status", "另一窗口已切换登录状态，请重新登录。");
+    }
+  };
 function pending() {
+  if (!ui.user) return null;
   const saved = sessionStorage.getItem(pendingKey());
   return saved ? JSON.parse(saved) : null;
 }
@@ -150,9 +177,13 @@ function resetProof() {
   ui.quote = null;
   ui.order = "";
   ui.challenge = "";
+  ui.expiresAt = 0;
   $("sms-code").value = "";
   $("confirmation").hidden = true;
   $("recover").hidden = true;
+  $("close-order").hidden = true;
+  if (ui.member)
+    $("sms-instruction").textContent = "验证码将发至原留手机尾号 " + ui.member.phone_tail;
   saleStatus();
 }
 function resetSale(focus = false) {
@@ -175,6 +206,11 @@ function resetSale(focus = false) {
   $("view-profile").hidden = true;
   $("start-sale").hidden = true;
   $("profile-recover").hidden = true;
+  $("profile-close").hidden = true;
+  $("pending-banner").hidden = true;
+  $("pending-message").textContent = "";
+  $("start-sale").disabled = false;
+  $("refresh-member").disabled = false;
   $("sale-menu").replaceChildren();
   $("basket").replaceChildren();
   $("sms-instruction").textContent = "";
@@ -187,14 +223,21 @@ function resetSale(focus = false) {
   $("card-no").value = "";
   if (focus) $("card-no").focus({ preventScroll: true });
 }
-function showMember() {
+function showMember(full = false) {
   const c = ui.member,
     box = $("member");
   const heading = el("div", undefined, "member-identity");
   const identifiers = el("div", undefined, "member-identifiers");
+  const original =
+    full && c.groups.length ? Object.fromEntries(c.groups.flatMap((group) => group.fields)) : null;
   identifiers.append(
-    el("small", "卡尾号 " + c.tail),
-    el("small", "手机尾号 " + (c.phone_tail || "未登记")),
+    el("small", original ? "原卡号 " + original["卡号"] : "卡尾号 " + c.tail),
+    el(
+      "small",
+      original
+        ? "原留手机号 " + (original["手机号"] || "原表未填")
+        : "手机尾号 " + (c.phone_tail || "未登记"),
+    ),
   );
   heading.append(el("strong", c.name || c.holder), identifiers);
   const amount = el("div", undefined, "member-balance");
@@ -213,15 +256,18 @@ function profileGroup(title, rows) {
   section.append(el("h3", title), list);
   return section;
 }
-function showProfile() {
+function showProfile(focus = true) {
   const c = ui.member;
+  showMember(true);
   $("sale-layout").hidden = true;
   $("view-profile").hidden = true;
   $("member-profile").hidden = false;
   $("start-sale").hidden = ui.user.role !== "cashier" || Boolean(c.checkout_blocked);
   $("start-sale").textContent = ui.cart.size ? "继续本单收银" : "为该会员收银";
   const unresolved = Boolean(pending());
+  if (unresolved) $("start-sale").textContent = "继续原单验证";
   $("profile-recover").hidden = !unresolved;
+  $("profile-close").hidden = !unresolved;
   inlineStatus(
     "profile-status",
     [c.checkout_blocked, unresolved ? "上一笔收银结果待确认，请先核对。" : ""]
@@ -251,8 +297,30 @@ function showProfile() {
     groups.append(el("p", "原店会员资料尚未导入。", "attention"));
   }
   drawMemberReceipts(c.history);
-  $("profile-title").focus({ preventScroll: true });
-  $("selected-card").scrollIntoView({ block: "nearest" });
+  if (focus) {
+    $("profile-title").focus({ preventScroll: true });
+    $("selected-card").scrollIntoView({ block: "nearest" });
+  }
+}
+async function refreshProfile() {
+  const member = ui.member;
+  if (!member || ui.busy || ui.sending || ui.submitting || $("refresh-member").disabled) return;
+  if ($("member-profile").hidden) showProfile();
+  $("refresh-member").disabled = true;
+  $("start-sale").disabled = true;
+  inlineStatus("profile-status", "正在核对最新余额和原留手机号…");
+  try {
+    const current = await api("member", { card: ui.number });
+    if (ui.member !== member) return;
+    if (current.balance !== member.balance && !pending()) resetProof();
+    ui.member = current;
+    showProfile(false);
+    $("start-sale").disabled = false;
+  } catch (err) {
+    if (ui.member === member) inlineStatus("profile-status", err.message + " 请刷新资料后再收银。");
+  } finally {
+    if (ui.member?.ref === member.ref) $("refresh-member").disabled = false;
+  }
 }
 function drawMemberReceipts(history) {
   const box = $("member-receipts");
@@ -303,12 +371,15 @@ function startSale() {
     ui.user?.role !== "cashier" ||
     ui.member.checkout_blocked ||
     ui.sending ||
-    ui.busy
+    ui.busy ||
+    ui.submitting ||
+    $("start-sale").disabled
   )
     return;
   $("member-profile").hidden = true;
   $("view-profile").hidden = false;
   $("sale-layout").hidden = false;
+  showMember();
   menuView("menu");
   drawMenu();
   drawBasket();
@@ -365,6 +436,7 @@ function changeLine(sku, field, step) {
   resetProof();
   updateMenu();
   drawBasket();
+  if (!ui.cart.size && $("sale-layout").dataset.view === "checkout") menuView("menu");
   if (hadCode) saleStatus("消费项目已变更，请重新获取本单验证码。");
 }
 function stepper(s, field, value, adjust) {
@@ -441,9 +513,11 @@ function drawBasket() {
   updatePayment();
 }
 function updatePayment() {
+  if (ui.challenge && ui.expiresAt && Date.now() >= ui.expiresAt && !ui.busy && !ui.sending)
+    expireProof("验证码已过期，请重新发送。");
   const wait = Math.max(0, Math.ceil((ui.resendAt - Date.now()) / 1000));
   const send = $("send-code");
-  if (!wait) clearInterval(ui.tick);
+  if (!wait && !ui.challenge) clearInterval(ui.tick);
   send.textContent = ui.sending
     ? "正在发送…"
     : wait
@@ -457,6 +531,14 @@ function updatePayment() {
     ui.busy || ui.sending || !ui.challenge || !/^[0-9]{6}$/.test($("sms-code").value);
   $("switch-card").disabled = ui.busy || ui.sending;
   $("view-profile").disabled = ui.busy || ui.sending;
+}
+function expireProof(message) {
+  ui.challenge = "";
+  ui.expiresAt = 0;
+  $("confirmation").hidden = true;
+  $("sms-code").value = "";
+  $("sms-instruction").textContent = "验证码将发至原留手机尾号 " + (ui.member?.phone_tail || "");
+  saleStatus(message);
 }
 async function searchCards(automatic = false) {
   clearTimeout(ui.lookupTimer);
@@ -515,12 +597,16 @@ async function selectMember(selection, seq) {
   try {
     c = await api("member", { card: selection });
   } catch (err) {
-    if (seq === ui.lookupSeq && ui.user) notify(err.message);
+    if (seq === ui.lookupSeq && ui.user) {
+      if (!$("matches").querySelector("button")) $("matches").replaceChildren();
+      notify(err.message + " 可重新查卡。");
+    }
     return;
   }
   if (seq !== ui.lookupSeq || !ui.user) return;
   const order = pending();
   if (order && order.ref !== c.ref) {
+    if (!$("matches").querySelector("button")) $("matches").replaceChildren();
     notify("上一笔结果待确认，请先查询卡尾号 " + order.tail + "。");
     return;
   }
@@ -531,12 +617,12 @@ async function selectMember(selection, seq) {
   $("lookup-panel").hidden = true;
   $("selected-card").hidden = false;
   $("switch-card").textContent = "查其他会员";
-  showMember();
   ui.cart = new Map((order?.items || []).map((l) => [l.sku, { qty: l.qty, extra: l.extra }]));
   resetProof();
   if (order) {
     ui.order = order.key;
     $("recover").hidden = false;
+    $("close-order").hidden = false;
   }
   $("sms-instruction").textContent = "验证码将发至原留手机尾号 " + c.phone_tail;
   showProfile();
@@ -548,33 +634,54 @@ function receiptView(r) {
   box.append(
     el("strong", "已扣款 " + money(r.amount)),
     el("span", "卡尾号 " + r.tail + "　·　余额 " + money(r.after)),
-    el("small", "收银单 " + r.id),
+    el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ")),
+    details("本单项目与金额", r.items),
   );
   $("receipt").replaceChildren(box);
+}
+function finishPending(owner, order, result) {
+  if (!ui.user || pendingKey() !== owner || pending()?.key !== order.key) return true;
+  if (!result.receipt && !result.closed) return false;
+  sessionStorage.removeItem(owner);
+  if (result.receipt) receiptView(result.receipt);
+  else {
+    resetSale(true);
+    notify("未入账单已结束，可以接待下一位。");
+  }
+  return true;
+}
+async function closePending() {
+  const order = pending();
+  if (!order || locked() || !window.confirm("结束这笔未入账单？如果已扣款，将显示原收据。")) return;
+  const owner = pendingKey();
+  ui.submitting = true;
+  try {
+    const result = await api("my-receipt/" + order.key + "/close", {});
+    finishPending(owner, order, result);
+  } finally {
+    ui.submitting = false;
+  }
 }
 async function recoverReceipt() {
   const order = pending();
   if (!order) return;
   const owner = pendingKey();
   const result = await api("my-receipt/" + order.key);
-  if (!ui.user || owner !== pendingKey()) return;
-  if (result.receipt) {
-    sessionStorage.removeItem(owner);
-    receiptView(result.receipt);
-    return;
-  }
+  if (finishPending(owner, order, result)) return;
   if (ui.member && ui.member.ref === order.ref) {
     const card = await api("member", { card: ui.number });
-    if (!ui.user || owner !== pendingKey() || ui.member?.ref !== card.ref) return;
+    if (
+      !ui.user ||
+      owner !== pendingKey() ||
+      pending()?.key !== order.key ||
+      ui.member?.ref !== card.ref
+    )
+      return;
     if (card.balance !== order.quote.before) {
       // The balance only decreases. Once it has changed the old order can no longer be charged.
       const latest = await api("my-receipt/" + order.key);
-      if (!ui.user || owner !== pendingKey()) return;
+      if (finishPending(owner, order, latest)) return;
       sessionStorage.removeItem(owner);
-      if (latest.receipt) {
-        receiptView(latest.receipt);
-        return;
-      }
       ui.member = card;
       resetProof();
       showMember();
@@ -588,9 +695,12 @@ async function recoverReceipt() {
   if (!$("member-profile").hidden)
     inlineStatus(
       "profile-status",
-      [ui.member?.checkout_blocked, "上一笔尚未扣款，请在原单继续核对。"].filter(Boolean).join(" "),
+      [ui.member?.checkout_blocked, "暂未查到成功流水。可以继续原单，或结束未入账单。"]
+        .filter(Boolean)
+        .join(" "),
     );
-  saleStatus("暂未查到成功流水，请在原单继续短信验证。");
+  if (!ui.member) inlineStatus("pending-message", "暂未查到成功流水，请核对原单或结束未入账单。");
+  saleStatus("暂未查到成功流水。可以继续原单，或结束未入账单。");
 }
 async function sendSaleCode() {
   if (
@@ -603,7 +713,8 @@ async function sendSaleCode() {
     return;
   const lines = cartLines(),
     selection = ui.number,
-    rev = ui.revision;
+    rev = ui.revision,
+    operator = ui.user;
   ui.sending = true;
   saleStatus();
   updatePayment();
@@ -620,6 +731,7 @@ async function sendSaleCode() {
       const current = await api("member", { card: selection });
       if (rev !== ui.revision || !ui.user) return;
       ui.member = current;
+      expireProof("");
       showMember();
       if (current.checkout_blocked) showProfile();
       drawBasket();
@@ -640,28 +752,35 @@ async function sendSaleCode() {
     if (rev !== ui.revision || !ui.user) return;
     ui.quote = q;
     ui.challenge = sent.challenge;
+    ui.expiresAt = Date.now() + sent.ttl * 1000;
     ui.resendAt = Date.now() + sent.resend_after * 1000;
     $("sms-instruction").textContent = "验证码已发至尾号 " + sent.phone_tail + "，5 分钟内有效。";
     $("confirmation").hidden = false;
     $("sms-code").value = "";
     $("sms-code").focus();
+    if (window.matchMedia("(max-width: 760px)").matches)
+      $("confirmation").scrollIntoView({ block: "nearest" });
     clearInterval(ui.tick);
     ui.tick = setInterval(updatePayment, 1000);
   } catch (err) {
-    if (rev === ui.revision) saleStatus(err.message);
-  } finally {
     if (rev === ui.revision) {
+      if (err.code === "ORDER_CLOSED" && pending()) await recoverReceipt();
+      else saleStatus(err.message);
+    }
+  } finally {
+    if (ui.user === operator) {
       ui.sending = false;
       updatePayment();
     }
   }
 }
 async function debit() {
-  if (!ui.quote || ui.busy || $("sale-layout").hidden || $("charge").disabled) return;
+  if (!ui.quote || locked() || $("sale-layout").hidden || $("charge").disabled) return;
   const owner = pendingKey(),
     lines = cartLines(),
     current = ui.member;
-  const p = pending() || {
+  const uncertain = pending();
+  const p = uncertain || {
     key: ui.order,
     ref: current.ref,
     tail: current.tail,
@@ -696,14 +815,25 @@ async function debit() {
     receiptView(r);
   } catch (err) {
     if (err.status === 422) {
-      sessionStorage.removeItem(owner);
+      if (!uncertain) sessionStorage.removeItem(owner);
       $("sms-code").value = "";
-      $("sms-code").focus();
+      $("recover").hidden = !uncertain;
+      $("close-order").hidden = !uncertain;
+      if (err.code === "SMS_UNUSABLE") expireProof(err.message);
+      else $("sms-code").focus();
+    } else if (err.code === "ORDER_CLOSED") {
+      await recoverReceipt();
+      return;
     } else if ([400, 403, 404, 409].includes(err.status)) {
-      sessionStorage.removeItem(owner);
+      if (!uncertain) sessionStorage.removeItem(owner);
       resetProof();
+      $("recover").hidden = !uncertain;
+      $("close-order").hidden = !uncertain;
     } else {
       $("recover").hidden = false;
+      $("close-order").hidden = false;
+      saleStatus("扣款结果待确认，请查询本笔结果。");
+      return;
     }
     saleStatus(err.message);
   } finally {
@@ -711,22 +841,51 @@ async function debit() {
     updatePayment();
   }
 }
+function locked() {
+  return ui.busy || ui.sending || ui.submitting;
+}
+function changedItems() {
+  if (!ui.correction) return false;
+  const lines = ui.correction.effective_items;
+  return (
+    lines.length !== ui.changeLines.size ||
+    lines.some((line) => {
+      const next = ui.changeLines.get(line.sku);
+      return !next || next.qty !== line.qty || next.extra !== line.extra;
+    })
+  );
+}
+function reviewDraft() {
+  return (
+    ui.tab === "requests" &&
+    Array.from($("request-rows").querySelectorAll("textarea,input")).some(
+      (field) => field.value.trim() || Number(field.dataset.expires || 0) > Date.now(),
+    )
+  );
+}
+function hasDraft() {
+  return (
+    Boolean(ui.correction && (changedItems() || $("change-reason").value.trim())) ||
+    reviewDraft() ||
+    Boolean(ui.cart.size && !pending())
+  );
+}
+window.addEventListener("beforeunload", (event) => {
+  if (ui.user && hasDraft()) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 async function openTab(id) {
-  if (ui.busy || ui.sending) return;
+  if (locked()) return;
   if (ui.correction) {
-    const original = ui.correction.effective_items;
-    const edited =
-      original.length !== ui.changeLines.size ||
-      original.some((line) => {
-        const next = ui.changeLines.get(line.sku);
-        return !next || next.qty !== line.qty || next.extra !== line.extra;
-      });
     if (
-      (edited || $("change-reason").value.trim()) &&
+      (changedItems() || $("change-reason").value.trim()) &&
       !window.confirm("离开会放弃未提交的更正，确定离开？")
     )
       return;
   }
+  if (reviewDraft() && !window.confirm("离开会清除未提交的审核意见和验证码，确定离开？")) return;
   ui.tab = id;
   ui.historySeq++;
   ui.requestsSeq++;
@@ -761,8 +920,34 @@ function button(text, fn, cls = "soft") {
 function details(title, lines) {
   const d = el("details");
   d.append(el("summary", title));
+  if (!lines.length) d.append(el("div", "整单误记，申请核查全部已扣金额。"));
   for (const l of lines) d.append(el("div", lineText(l) + "　" + money(l.subtotal)));
   return d;
+}
+async function readList(prefix, path, append, current) {
+  const rows = $(prefix + "-rows"),
+    more = $(prefix + "-more"),
+    retry = $(prefix + "-retry");
+  if (!append) rows.replaceChildren();
+  more.hidden = true;
+  more.disabled = true;
+  retry.hidden = true;
+  inlineStatus(prefix + "-status", "正在加载…");
+  try {
+    const data = await api(path);
+    if (!current() || !ui.user) return null;
+    inlineStatus(prefix + "-status");
+    return data;
+  } catch (err) {
+    if (current() && ui.user) {
+      inlineStatus(prefix + "-status", err.message);
+      retry.dataset.append = String(append);
+      retry.hidden = false;
+    }
+    return null;
+  } finally {
+    if (current()) more.disabled = false;
+  }
 }
 async function historyPage(append) {
   const seq = ++ui.historySeq,
@@ -770,15 +955,8 @@ async function historyPage(append) {
   if (ui.historyQuery) query.set("q", ui.historyQuery);
   if (append) query.set("before", ui.historyBefore);
   const box = $("history-rows");
-  $("history-more").disabled = true;
-  let r;
-  try {
-    r = await api("history?" + query);
-  } finally {
-    if (seq === ui.historySeq) $("history-more").disabled = false;
-  }
-  if (seq !== ui.historySeq || !ui.user) return;
-  if (!append) box.replaceChildren();
+  const r = await readList("history", "history?" + query, append, () => seq === ui.historySeq);
+  if (!r) return;
   if (!r.items.length && !append)
     box.append(
       el(
@@ -805,7 +983,9 @@ async function historyPage(append) {
     );
     if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items))
       row.append(details("更正后项目", x.effective_items));
-    if (!x.parent && ui.user.role === "cashier")
+    if (x.pending_request_id)
+      row.append(el("span", "更正申请 " + x.pending_request_id + " 待审核"));
+    else if (!x.parent && ui.user.role === "cashier")
       row.append(
         button(
           "申请更正",
@@ -840,6 +1020,7 @@ function startChange(receipt) {
   $("correction").scrollIntoView({ block: "start" });
 }
 function adjustChange(sku, field, step) {
+  if (locked()) return;
   const state = { ...(ui.changeLines.get(sku) || { qty: 0, extra: 0 }) };
   state[field] = Math.min(99, Math.max(0, state[field] + step));
   if (state.qty) ui.changeLines.set(sku, state);
@@ -865,7 +1046,7 @@ function drawChange() {
       ),
     ),
   );
-  if (!lines.length) box.append(el("p", "请添加更正后的消费项目。", "muted"));
+  if (!lines.length) box.append(el("p", "已移除全部项目。可作为整单误记提交管理员核查。", "muted"));
   const next = Array.from(box.querySelectorAll("[data-control]")).find(
     (b) => b.dataset.control === focus,
   );
@@ -881,7 +1062,8 @@ function drawChange() {
           : "金额不变",
     ),
   );
-  $("send-change").disabled = !lines.length || $("change-reason").value.trim().length < 2;
+  $("send-change").disabled =
+    !changedItems() || $("change-reason").value.trim().length < 2 || ui.submitting;
 }
 const stateText = {
   pending: "待处理",
@@ -889,18 +1071,25 @@ const stateText = {
   rejected: "已驳回",
   recorded: "已登记核查结果",
 };
-async function requestsPage(append) {
-  const seq = ++ui.requestsSeq,
+async function requestsPage(append, target = null) {
+  const seq = target ? ui.requestsSeq : ++ui.requestsSeq,
     qp = new URLSearchParams();
   $("pending-only").setAttribute("aria-pressed", String(ui.pendingOnly));
   $("all-requests").setAttribute("aria-pressed", String(!ui.pendingOnly));
   if (ui.user.role === "admin" && ui.pendingOnly) qp.set("pending", "1");
   if (append) qp.set("before", ui.requestBefore);
-  const r = await api("requests?" + qp),
-    box = $("request-rows");
-  if (seq !== ui.requestsSeq || !ui.user) return;
-  if (!append) box.replaceChildren();
-  if (!append && !r.items.length)
+  if (target) qp.set("id", target.dataset.requestId);
+  const box = $("request-rows");
+  const r = target
+    ? await api("requests?" + qp)
+    : await readList("request", "requests?" + qp, append, () => seq === ui.requestsSeq);
+  if (!r || seq !== ui.requestsSeq || (target && !target.isConnected)) return;
+  if (target && !r.items.length) {
+    target.remove();
+    if (box.querySelector("article")) return;
+    if (!$("request-more").hidden) return requestsPage(true);
+  }
+  if (!r.items.length && !box.querySelector("article"))
     box.append(
       el(
         "p",
@@ -911,6 +1100,7 @@ async function requestsPage(append) {
   for (const x of r.items) {
     const row = el("article", undefined, "record"),
       delta = x.proposed_total - x.previous_total;
+    row.dataset.requestId = x.id;
     row.append(
       el("strong", "申请 " + x.id + " · " + stateText[x.status]),
       el(
@@ -935,10 +1125,21 @@ async function requestsPage(append) {
             : "金额不变",
         "change-delta",
       ),
-      details("原单项目", x.original),
+      details("申请前生效项目", x.previous_items),
       details("申请项目", x.proposed),
     );
     if (x.note) row.append(el("div", "处理意见　" + x.note));
+    if (x.decided)
+      row.append(
+        el(
+          "small",
+          "处理人 " +
+            x.reviewer_name +
+            "　" +
+            x.decided.slice(0, 16).replace("T", " ") +
+            (x.extra_debit ? "　补扣单 " + x.extra_debit : ""),
+        ),
+      );
     if (ui.user.role === "admin" && x.status === "pending") {
       const label = el("label", "审核意见", "review-note"),
         note = el("textarea");
@@ -961,12 +1162,24 @@ async function requestsPage(append) {
         const send = el("button", "发送补扣验证码", "soft");
         send.type = "button";
         send.addEventListener("click", async () => {
+          if (locked()) return;
+          ui.submitting = true;
           send.disabled = true;
           try {
             const result = await api("review-code", { id: x.id });
             challenge = result.challenge;
+            code.dataset.expires = String(Date.now() + result.ttl * 1000);
             code.value = "";
-            feedback.textContent = "已发至尾号 " + result.phone_tail + "，5 分钟内有效。";
+            feedback.textContent =
+              "本次补扣 " +
+              money(result.amount) +
+              "，余额从 " +
+              money(result.before) +
+              " 到 " +
+              money(result.after) +
+              "。验证码已发至尾号 " +
+              result.phone_tail +
+              "，5 分钟内有效。";
             code.focus();
             const end = Date.now() + result.resend_after * 1000;
             const tick = () => {
@@ -980,17 +1193,26 @@ async function requestsPage(append) {
           } catch (err) {
             feedback.textContent = err.message;
             send.disabled = false;
+          } finally {
+            ui.submitting = false;
           }
         });
         row.append(send, codeLabel);
       }
       const decide = (decision) => async () => {
+        if (locked()) return;
         if (note.value.trim().length < 2) {
           feedback.textContent = "请填写审核意见（至少两个字）。";
           note.focus();
           return;
         }
-        if (decision === "approve" && delta > 0 && (!challenge || !/^[0-9]{6}$/.test(code.value))) {
+        if (
+          decision === "approve" &&
+          delta > 0 &&
+          (!challenge ||
+            Number(code.dataset.expires) <= Date.now() ||
+            !/^[0-9]{6}$/.test(code.value))
+        ) {
           feedback.textContent = "请先获取并填写本次补扣的六位验证码。";
           code.focus();
           return;
@@ -998,17 +1220,37 @@ async function requestsPage(append) {
         const payload = { id: x.id, decision, note: note.value.trim() };
         if (decision === "approve" && delta > 0)
           Object.assign(payload, { challenge, code: code.value });
+        ui.submitting = true;
         try {
           await api("review", payload);
         } catch (err) {
           feedback.textContent = err.message;
           if (err.status === 422) {
             code.value = "";
+            if (err.code === "SMS_UNUSABLE") {
+              challenge = "";
+              delete code.dataset.expires;
+            }
             code.focus();
           }
+          if (!err.status || err.status >= 500) {
+            act.inert = true;
+            feedback.textContent = "审核结果待确认，请重新核对申请状态。";
+          }
+          if (!err.status || err.status >= 500 || err.status === 409)
+            feedback.append(button("重新核对申请状态", () => requestsPage(false, row)));
+          return;
+        } finally {
+          ui.submitting = false;
+        }
+        act.inert = true;
+        try {
+          await requestsPage(false, row);
+        } catch (err) {
+          feedback.textContent = "处理已提交，最新状态暂未加载。";
+          feedback.append(button("重新核对申请状态", () => requestsPage(false, row)));
           return;
         }
-        await requestsPage(false);
         notify(
           "申请 " +
             x.id +
@@ -1029,21 +1271,34 @@ async function requestsPage(append) {
       );
       row.append(feedback, act);
     }
-    box.append(row);
-    ui.requestBefore = x.id;
+    if (target) target.replaceWith(row);
+    else {
+      box.append(row);
+      ui.requestBefore = x.id;
+    }
   }
-  $("request-more").hidden = !r.more;
+  if (!target) $("request-more").hidden = !r.more;
 }
 async function signIn(user) {
   ui.user = user;
   ui.csrf = user.csrf;
-  ui.menu = (await api("catalog")).items;
+  try {
+    ui.menu = (await api("catalog")).items;
+  } catch (err) {
+    if (ui.user === user) {
+      $("retry-session").hidden = false;
+      inlineStatus("login-status", "账号已登录，项目暂未加载。请重新加载工作台。");
+    }
+    return;
+  }
+  if (ui.user !== user) return;
+  $("retry-session").hidden = true;
   $("login-screen").hidden = true;
   $("workspace").hidden = false;
   $("account").hidden = false;
   $("account-name").textContent =
     user.username + " · " + (user.role === "admin" ? "管理员" : "收银员");
-  $("tab-sale").textContent = user.role === "admin" ? "查余额" : "收银";
+  $("tab-sale").textContent = user.role === "admin" ? "查会员" : "收银";
   resetSale();
   $("request-filters").hidden = user.role !== "admin";
   ui.pendingOnly = true;
@@ -1051,11 +1306,18 @@ async function signIn(user) {
   if (user.role === "cashier") {
     const p = pending();
     if (p) {
-      const r = await api("my-receipt/" + p.key);
-      if (r.receipt) {
-        sessionStorage.removeItem(pendingKey());
-        receiptView(r.receipt);
-      } else if (p.selection?.startsWith("ref:")) await selectMember(p.selection, ++ui.lookupSeq);
+      $("pending-banner").hidden = false;
+      inlineStatus("pending-message", "上笔卡尾号 " + p.tail + " 的扣款结果待确认。");
+      let r;
+      try {
+        r = await api("my-receipt/" + p.key);
+      } catch (err) {
+        if (ui.user === user) inlineStatus("pending-message", err.message + " 请查询上笔结果。");
+        return;
+      }
+      if (ui.user !== user) return;
+      if (finishPending(pendingKey(), p, r)) return;
+      if (p.selection?.startsWith("ref:")) await selectMember(p.selection, ++ui.lookupSeq);
       else if (p.selection) {
         $("card-no").value = p.selection;
         await searchCards();
@@ -1074,6 +1336,7 @@ on("login", "submit", async () => {
       username: $("username").value.trim(),
       password: $("password").value,
     });
+    sessionChannel?.postMessage("changed");
     $("password").value = "";
     concealPasswords();
     await signIn(user);
@@ -1087,12 +1350,13 @@ on("login", "submit", async () => {
   }
 });
 on("logout", "click", async () => {
-  if (ui.busy || ui.sending) return;
+  if (locked() || (hasDraft() && !window.confirm("退出会清除尚未提交的内容，确定退出？"))) return;
   await api("logout", {});
+  sessionChannel?.postMessage("changed");
   signedOut();
 });
 on("show-password", "click", () => {
-  if (ui.busy || ui.sending || !$("password-panel").hidden) return;
+  if (locked() || !$("password-panel").hidden) return;
   ui.passwordReturn = ui.correction ? "correction" : ui.tab;
   $(ui.passwordReturn).hidden = true;
   $("workspace-nav").hidden = true;
@@ -1101,6 +1365,7 @@ on("show-password", "click", () => {
   $("old-pass").focus();
 });
 on("cancel-password", "click", () => {
+  if (locked()) return;
   $("password-form").reset();
   concealPasswords();
   $("password-panel").hidden = true;
@@ -1110,7 +1375,14 @@ on("cancel-password", "click", () => {
 });
 on("password-form", "submit", async () => {
   const submit = $("password-form").querySelector("button[type=submit]");
-  if (submit.disabled) return;
+  if (submit.disabled || locked()) return;
+  if ($("new-pass").value !== $("confirm-pass").value) {
+    inlineStatus("password-status", "两次新密码不一致，请重新输入。");
+    $("confirm-pass").focus();
+    return;
+  }
+  if (hasDraft() && !window.confirm("改密后需要重新登录，尚未提交的内容会清除。确定保存？")) return;
+  ui.submitting = true;
   submit.disabled = true;
   try {
     await api("password", { current: $("old-pass").value, new: $("new-pass").value });
@@ -1118,10 +1390,12 @@ on("password-form", "submit", async () => {
     inlineStatus("password-status", err.message);
     return;
   } finally {
+    ui.submitting = false;
     submit.disabled = false;
   }
   signedOut();
   notify("已修改密码，请重新登录");
+  sessionChannel?.postMessage("changed");
   $("username").focus();
 });
 for (const b of document.querySelectorAll(".password-toggle")) {
@@ -1139,9 +1413,12 @@ for (const b of document.querySelectorAll(".password-toggle")) {
 }
 on("lookup", "submit", () => searchCards());
 on("start-sale", "click", startSale);
-on("view-profile", "click", showProfile);
+on("view-profile", "click", refreshProfile);
+on("refresh-member", "click", refreshProfile);
 on("more-member-receipts", "click", moreMemberReceipts);
 on("profile-recover", "click", recoverReceipt);
+for (const id of ["profile-close", "close-order", "pending-close"]) on(id, "click", closePending);
+on("pending-recover", "click", recoverReceipt);
 $("card-no").addEventListener("input", () => {
   clearTimeout(ui.lookupTimer);
   ui.lookupSeq++;
@@ -1152,7 +1429,7 @@ $("card-no").addEventListener("input", () => {
     ui.lookupTimer = setTimeout(() => searchCards(true).catch((err) => notify(err.message)), 400);
 });
 on("switch-card", "click", async () => {
-  if (ui.busy || ui.sending) return;
+  if (locked()) return;
   if (pending()) {
     await recoverReceipt();
     return;
@@ -1186,15 +1463,16 @@ on("history-reset", "click", () => {
   return historyPage(false);
 });
 on("history-more", "click", () => historyPage(true));
+on("history-retry", "click", () => historyPage($("history-retry").dataset.append === "true"));
 on("request-more", "click", () => requestsPage(true));
-on("pending-only", "click", () => {
-  ui.pendingOnly = true;
-  return requestsPage(false);
-});
-on("all-requests", "click", () => {
-  ui.pendingOnly = false;
-  return requestsPage(false);
-});
+on("request-retry", "click", () => requestsPage($("request-retry").dataset.append === "true"));
+for (const id of ["pending-only", "all-requests"])
+  on(id, "click", () => {
+    if (locked() || ui.pendingOnly === (id === "pending-only")) return;
+    if (reviewDraft() && !window.confirm("切换列表会清除未提交的审核内容，确定切换？")) return;
+    ui.pendingOnly = id === "pending-only";
+    return requestsPage(false);
+  });
 on("cancel-change", "click", () => openTab("history"));
 on("change-add", "click", () => {
   const select = $("change-add-sku");
@@ -1206,29 +1484,47 @@ on("change-add", "click", () => {
   select.value = "";
 });
 $("change-reason").addEventListener("input", () => {
-  $("send-change").disabled = !ui.changeLines.size || $("change-reason").value.trim().length < 2;
+  $("send-change").disabled =
+    !changedItems() || $("change-reason").value.trim().length < 2 || ui.submitting;
 });
 on("send-change", "click", async () => {
-  if (!ui.correction || $("send-change").disabled) return;
+  if (!ui.correction || locked() || $("send-change").disabled) return;
+  ui.submitting = true;
   $("send-change").disabled = true;
   try {
     await api("requests", {
       debit_id: ui.correction.id,
+      base_revision: ui.correction.revision,
       reason: $("change-reason").value,
       items: proposedLines(),
     });
   } catch (err) {
-    inlineStatus("change-status", err.message);
+    inlineStatus(
+      "change-status",
+      err.message + (!err.status || err.status >= 500 ? " 请到更正申请核对提交结果。" : ""),
+    );
     $("send-change").disabled = false;
     return;
+  } finally {
+    ui.submitting = false;
   }
   ui.correction = null;
   await openTab("requests");
   notify("更正申请已提交");
 });
-api("session")
-  .then(signIn)
-  .catch((err) => {
-    if (err.status !== 401) notify(err.message);
-    else $("username").focus({ preventScroll: true });
-  });
+async function restoreSession() {
+  $("retry-session").disabled = true;
+  try {
+    await signIn(await api("session"));
+  } catch (err) {
+    if (err.status === 401) $("username").focus({ preventScroll: true });
+    else {
+      inlineStatus("login-status", err.message);
+      $("retry-session").hidden = false;
+    }
+  } finally {
+    $("retry-session").disabled = false;
+  }
+}
+on("retry-session", "click", restoreSession);
+restoreSession();
