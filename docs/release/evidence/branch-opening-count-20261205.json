@@ -1,0 +1,105 @@
+{
+  "release_id": "server-551611cdd151-1796402977",
+  "source_sha": "551611cdd151f286d4dc638a197980e63177a21e",
+  "previous_release": "server-51ce85b6a121-1796393738",
+  "verified_at": "2026-12-05 00:58 Asia/Shanghai",
+  "entry": "企微 → 荷小悦门店管理中台 → 门店 → 货架 → 本店库存",
+  "acceptance": {
+    "opening_mobile_stores": 2,
+    "stock_browser_scenarios": 7,
+    "returns_browser_scenarios": 5,
+    "admin_unit_tests": 339,
+    "backend": "1707 passed, 62 skipped, 15 warnings, 105 subtests passed in 309.15s (0:05:09)",
+    "checkout_database": "24 passed, 1 warning in 64.14s (0:01:04)",
+    "release_contracts": "42 passed, 27 subtests passed in 1.37s",
+    "frontend_build": "passed"
+  },
+  "branches": {
+    "hxy-anyang-ziwei-001": {
+      "products": 48,
+      "counted": 0,
+      "rules": 0,
+      "states": {
+        "needs_rule": 48
+      },
+      "source_order_statuses": {
+        "RECEIVED": 7
+      },
+      "source_orders_sha256": "7550f3c5113df2722126feb4f84a3a3967ff8f8763974dcb454e1519fdd27a20",
+      "warehouse_returns": 0,
+      "source_as_of": "2026-12-04T14:28:11.796681+00:00",
+      "counted_unit_in_response": true
+    },
+    "hxy-anyang-huafu-002": {
+      "products": 48,
+      "counted": 0,
+      "rules": 0,
+      "states": {
+        "needs_rule": 48
+      },
+      "source_order_statuses": {
+        "PENDING": 1,
+        "SHIPPED": 2
+      },
+      "source_orders_sha256": "17c9ba7baa88d600b6b8e5d32c96ca0d4b6ac6b8b752a72db756462e9dca82e3",
+      "warehouse_returns": 0,
+      "source_as_of": "2026-12-04T14:28:11.796681+00:00",
+      "counted_unit_in_response": true
+    }
+  },
+  "stock_tables_before_after": {
+    "store_stock_rules": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "store_stock_events": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "store_traffic_days": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "manager_purchase_requests": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "store_return_events": {
+      "count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "db_revision": "20261204_store_returns",
+  "source_feed_unchanged": true,
+  "deployed_files_and_entry_verified": [
+    "/",
+    "/admin/",
+    "/technician/",
+    "/technician/store"
+  ],
+  "production_route_anonymous_access_blocked": true,
+  "backup": {
+    "sha256": "b4c9f35f76098f35231dc04b7ce846d4763094991abeab690832044feebc1819",
+    "restore": "Production release runner restored the real backup into its isolated rehearsal database before switching."
+  },
+  "evidence": {
+    "acceptance_sha256": "15a6d9ea8944b7bdb89d97d5c7b17d7d2916f415deff944f9749538c2527a27f",
+    "post_sha256": "b9d6e0f35d6f972b303a84c63b5c717c4fc21cacdf9b5cca85e1f3b718bf5120",
+    "public_checks_sha256": "1fcdd92226296e467926c11f22506b84d09e16e398b4711c5117bad61eab0bbf"
+  },
+  "schedules": {
+    "hxy-manager-shelf.timer": {
+      "TimersCalendar": "{ OnCalendar=*-*-* 06:00:00 Asia/Shanghai ; next_elapse=Sat 2026-12-05 06:00:00 CST }",
+      "NextElapseUSecRealtime": "Sat 2026-12-05 06:00:00 CST",
+      "LastTriggerUSec": "Fri 2026-12-04 18:00:23 CST",
+      "ActiveState": "active"
+    },
+    "hxy-manager-stock-daily.timer": {
+      "TimersCalendar": "{ OnCalendar=*-*-* 09:20:00 Asia/Shanghai ; next_elapse=Sat 2026-12-05 09:20:00 CST }",
+      "NextElapseUSecRealtime": "Sat 2026-12-05 09:20:00 CST",
+      "LastTriggerUSec": "",
+      "ActiveState": "active"
+    }
+  },
+  "field": "手机尺寸的隔离浏览器已验收。两店首次实物盘点以店长现场登记为准。"
+}
