@@ -171,8 +171,10 @@ def record(db, card, actor, key, fingerprint, amount, lines, parent=None):
 
 
 def receipt(db, debit_id):
-    r = db.execute("SELECT d.*,s.username,c.tail FROM debits d JOIN staff s ON d.staff_id=s.id "
-                   "JOIN cards c ON d.card_id=c.id WHERE d.id=?", (debit_id,)).fetchone()
+    r = db.execute("SELECT d.*,s.username,c.tail,m.id AS manual_id,a.username AS approver "
+                   "FROM debits d JOIN staff s ON d.staff_id=s.id JOIN cards c ON d.card_id=c.id "
+                   "LEFT JOIN manual_sales m ON m.order_key=d.request_key LEFT JOIN staff a ON a.id=m.reviewer "
+                   "WHERE d.id=?", (debit_id,)).fetchone()
     items = json.loads(r["lines"])
     approved = None if r["root_id"] else db.execute(
         "SELECT id,proposed FROM requests WHERE debit_id=? AND status='approved' ORDER BY id DESC LIMIT 1", (r["id"],)
@@ -181,7 +183,7 @@ def receipt(db, debit_id):
         "SELECT id FROM requests WHERE debit_id=? AND status='pending'", (r["id"],)).fetchone()
     return {"id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
-            "after": r["after_amount"], "items": items,
+            "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
             "effective_items": json.loads(approved["proposed"]) if approved else items,
             "revision": approved["id"] if approved else 0, "pending_request_id": pending[0] if pending else None}
 

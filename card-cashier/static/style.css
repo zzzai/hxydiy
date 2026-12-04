@@ -283,6 +283,21 @@ summary {
     padding: 8px 10px;
   }
 }
+.report-link {
+  display: inline-block;
+  width: fit-content;
+  padding: 8px 12px;
+  color: #154e3c;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#manual-evidence { margin: 12px 0; }
+#manual-evidence summary { color: #154e3c; font-weight: 650; cursor: pointer; }
+#manual-form, #manual-rows .record { display: grid; gap: 10px; }
+#manual-form { margin: 12px 0; }
+.manual-check { display: flex; align-items: start; gap: 8px; }
+.manual-check input[type=checkbox] { width: auto; min-height: 0; flex: none; margin-top: 4px; }
 
 .lookup-panel {
   max-width: 780px;

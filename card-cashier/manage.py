@@ -76,6 +76,10 @@ def main():
             raise ValueError("Verified contact source digest or count differs from the preview")
         key = (state / "lookup.key").read_bytes()
         with cashier.write(state) as db:
+            if "opening_sha256" in batch:
+                opening = db.execute("SELECT digest,accepted FROM imports WHERE singleton=1").fetchone()
+                if not opening or opening["digest"] != batch["opening_sha256"] or args.count > opening["accepted"]:
+                    raise ValueError("Contact source does not match the active opening batch")
             added = phonebook.bind(db, key, batch["contacts"], cashier.card_hash)
             if added:
                 cashier.audit(db, "operator", "verified_phone_import", f"{args.sha256}:{added}")

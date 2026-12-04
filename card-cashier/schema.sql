@@ -1,4 +1,5 @@
 PRAGMA journal_mode=WAL;
+BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO settings VALUES ('mode','pending');
 CREATE TABLE IF NOT EXISTS imports (
@@ -50,10 +51,38 @@ CREATE TABLE IF NOT EXISTS sms_challenges (
 CREATE INDEX IF NOT EXISTS sms_phone_time ON sms_challenges(phone_hash,created);
 CREATE INDEX IF NOT EXISTS sms_staff_time ON sms_challenges(staff_id,created);
 CREATE INDEX IF NOT EXISTS sms_order ON sms_challenges(debit_key);
-CREATE TRIGGER IF NOT EXISTS debit_requires_sms BEFORE INSERT ON debits BEGIN
-    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM sms_challenges WHERE debit_key=NEW.request_key
+CREATE TABLE IF NOT EXISTS manual_sales (
+    id INTEGER PRIMARY KEY, order_key TEXT NOT NULL UNIQUE, card_id INTEGER NOT NULL REFERENCES cards(id),
+    requester INTEGER NOT NULL REFERENCES staff(id), created TEXT NOT NULL, fingerprint TEXT NOT NULL,
+    lines TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>0), before_amount INTEGER NOT NULL CHECK(before_amount>=amount),
+    evidence_type TEXT NOT NULL CHECK(evidence_type IN ('enrollment','topup','named_card')),
+    evidence_ref TEXT NOT NULL CHECK(length(trim(evidence_ref)) BETWEEN 2 AND 160),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','withdrawn','stale')),
+    reviewer INTEGER REFERENCES staff(id), decided TEXT, note TEXT,
+    CHECK((status='pending' AND reviewer IS NULL AND decided IS NULL AND note IS NULL) OR
+          (status!='pending' AND reviewer IS NOT NULL AND decided IS NOT NULL AND note IS NOT NULL)),
+    CHECK(status!='approved' OR reviewer!=requester)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS manual_pending_card ON manual_sales(card_id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS manual_requester ON manual_sales(requester,id);
+CREATE TRIGGER IF NOT EXISTS manual_final_once BEFORE UPDATE ON manual_sales
+WHEN OLD.status!='pending' OR NEW.status='pending' OR NEW.id!=OLD.id OR NEW.order_key!=OLD.order_key
+    OR NEW.card_id!=OLD.card_id OR NEW.requester!=OLD.requester OR NEW.created!=OLD.created
+    OR NEW.fingerprint!=OLD.fingerprint OR NEW.lines!=OLD.lines OR NEW.amount!=OLD.amount
+    OR NEW.before_amount!=OLD.before_amount OR NEW.evidence_type!=OLD.evidence_type OR NEW.evidence_ref!=OLD.evidence_ref
+BEGIN SELECT RAISE(ABORT,'immutable manual request'); END;
+CREATE TRIGGER IF NOT EXISTS manual_no_delete BEFORE DELETE ON manual_sales BEGIN SELECT RAISE(ABORT,'immutable manual request'); END;
+DROP TRIGGER IF EXISTS debit_requires_sms;
+CREATE TRIGGER IF NOT EXISTS debit_requires_authorization BEFORE INSERT ON debits BEGIN
+    SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM sms_challenges WHERE debit_key=NEW.request_key AND fingerprint=NEW.fingerprint
         AND staff_id=NEW.staff_id AND card_id=NEW.card_id AND amount=NEW.amount AND status='used')
-        THEN RAISE(ABORT,'verified SMS required for debit') END;
+        AND NOT EXISTS (SELECT 1 FROM manual_sales m JOIN staff a ON a.id=m.reviewer AND a.role='admin' AND a.active=1
+            JOIN staff s ON s.id=m.requester AND s.role='cashier' AND s.active=1
+            WHERE NEW.root_id IS NULL AND m.status='approved' AND m.order_key=NEW.request_key AND m.requester=NEW.staff_id
+            AND m.card_id=NEW.card_id AND m.fingerprint=NEW.fingerprint AND m.lines=NEW.lines
+            AND m.amount=NEW.amount AND m.before_amount=NEW.before_amount
+            AND NOT EXISTS (SELECT 1 FROM card_phones WHERE card_id=NEW.card_id))
+        THEN RAISE(ABORT,'verified SMS or reviewed manual sale required for debit') END;
 END;
 CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY, debit_id INTEGER NOT NULL REFERENCES debits(id), requester INTEGER NOT NULL REFERENCES staff(id),
@@ -77,3 +106,4 @@ CREATE TRIGGER IF NOT EXISTS card_no_update BEFORE UPDATE ON cards BEGIN SELECT 
 CREATE TRIGGER IF NOT EXISTS card_no_delete BEFORE DELETE ON cards BEGIN SELECT RAISE(ABORT,'immutable opening'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'immutable audit'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'immutable audit'); END;
+COMMIT;

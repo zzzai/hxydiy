@@ -43,9 +43,10 @@ def run(width, scenario):
                     command += [str(state), sys.executable]
                 subprocess.run(command, env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
-                expected = (2, 33980) if scenario == "operations_flow" else (2, 57960)
+                expected = {"operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (1, 37970)}[scenario]
                 assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
-                phones = ["13900001234"] * 3 if scenario == "operations_flow" else ["13911111234", "13900001234"]
+                phones = {"operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],
+                          "manual_flow": []}[scenario]
                 assert messages == [(phone, "654321") for phone in phones]
         finally:
             server.shutdown()
@@ -56,9 +57,10 @@ def run(width, scenario):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scenario", choices=("member_flow", "operations_flow"))
+    scenarios = ("member_flow", "operations_flow", "manual_flow")
+    parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--width", type=int, choices=(1280, 390, 320))
     args = parser.parse_args()
-    for scenario in ([args.scenario] if args.scenario else ["member_flow", "operations_flow"]):
+    for scenario in ([args.scenario] if args.scenario else scenarios):
         for width in ([args.width] if args.width else [1280, 390, 320]):
             run(width, scenario)

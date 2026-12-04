@@ -28,6 +28,9 @@ const ui = {
   historyQuery: "",
   historySeq: 0,
   requestsSeq: 0,
+  manualSeq: 0,
+  manualBefore: null,
+  manualPending: true,
   changeLines: new Map(),
   lookupTimer: 0,
   resendAt: 0,
@@ -105,7 +108,8 @@ function signedOut() {
   ui.requestsSeq++;
   ui.historyQuery = "";
   for (const id of ["account", "workspace", "correction", "password-panel"]) $(id).hidden = true;
-  for (const id of ["history-rows", "request-rows", "change-menu", "receipt"])
+  ui.manualSeq++;
+  for (const id of ["history-rows", "request-rows", "manual-rows", "change-menu", "receipt"])
     $(id).replaceChildren();
   $("password-form").reset();
   $("change-reason").value = "";
@@ -212,6 +216,8 @@ function resetSale(focus = false) {
   $("start-sale").disabled = false;
   $("refresh-member").disabled = false;
   $("recheck-phone").disabled = false;
+  $("manual-form").reset();
+  $("manual-evidence").open = false;
   $("sale-menu").replaceChildren();
   $("basket").replaceChildren();
   $("sms-instruction").textContent = "";
@@ -240,6 +246,8 @@ function showMember(full = false) {
         : "手机尾号 " + (c.phone_tail || "未登记"),
     ),
   );
+  if (original && c.sms_ready && original["手机号"]?.includes("*"))
+    identifiers.append(el("small", "收码手机已核实 · 尾号 " + c.phone_tail));
   heading.append(el("strong", c.name || c.holder), identifiers);
   const amount = el("div", undefined, "member-balance");
   amount.append(el("span", "本店可扣余额"), el("strong", money(c.balance)));
@@ -359,7 +367,7 @@ function drawMemberReceipts(history) {
       el("span", original),
     );
     if (effective !== original) row.append(el("span", "更正后项目：" + effective));
-    row.append(el("small", "扣后余额 " + money(r.after)));
+    row.append(el("small", "扣后余额 " + money(r.after)), receiptPrintLink(r.id));
     box.append(row);
   }
   $("more-member-receipts").hidden = !history.more;
@@ -520,6 +528,7 @@ function drawBasket() {
   $("shortfall").textContent = remaining < 0 ? "余额不足，还差 " + money(-remaining) : "";
   $("shortfall").hidden = remaining >= 0;
   $("phone-required").hidden = ui.member.sms_ready;
+  $("manual-evidence").hidden = remaining < 0 || Boolean(pending());
   $("payment").hidden = remaining < 0 || !ui.member.sms_ready;
   const qty = lines.reduce((n, l) => n + l.qty, 0);
   $("mobile-cart").hidden = !qty;
@@ -661,6 +670,7 @@ function receiptView(r) {
     el("span", "卡尾号 " + r.tail + "　·　余额 " + money(r.after)),
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ")),
     details("本单项目与金额", r.items),
+    receiptPrintLink(r.id),
   );
   $("receipt").replaceChildren(box);
 }
@@ -881,6 +891,10 @@ function changedItems() {
   );
 }
 function reviewDraft() {
+  if (ui.tab === "manual")
+    return Array.from($("manual-rows").querySelectorAll("textarea,input:checked")).some(
+      (field) => field.checked || field.value.trim(),
+    );
   return (
     ui.tab === "requests" &&
     Array.from($("request-rows").querySelectorAll("textarea,input")).some(
@@ -914,9 +928,10 @@ async function openTab(id) {
   ui.tab = id;
   ui.historySeq++;
   ui.requestsSeq++;
+  ui.manualSeq++;
   clearTimeout(ui.lookupTimer);
   ui.lookupSeq++;
-  for (const tab of ["sale", "history", "requests"]) {
+  for (const tab of ["sale", "history", "manual", "requests"]) {
     $(tab).hidden = tab !== id;
     $("tab-" + tab).setAttribute("aria-current", tab === id ? "page" : "false");
   }
@@ -924,6 +939,7 @@ async function openTab(id) {
   ui.correction = null;
   if (id === "sale" && !ui.member) $("card-no").focus({ preventScroll: true });
   if (id === "history") await historyPage(false);
+  if (id === "manual") await manualPage(false);
   if (id === "requests") await requestsPage(false);
 }
 function button(text, fn, cls = "soft") {
@@ -941,6 +957,13 @@ function button(text, fn, cls = "soft") {
     }
   });
   return b;
+}
+function receiptPrintLink(id) {
+  const link = el("a", "打印小票", "report-link");
+  link.href = "/card/api/receipts/" + id + "/print";
+  link.target = "_blank";
+  link.rel = "noopener";
+  return link;
 }
 function details(title, lines) {
   const d = el("details");
@@ -978,6 +1001,9 @@ async function historyPage(append) {
   const seq = ++ui.historySeq,
     query = new URLSearchParams();
   if (ui.historyQuery) query.set("q", ui.historyQuery);
+  const filter = query.size ? "?" + query : "";
+  $("history-export").href = "/card/api/history/export" + filter;
+  $("history-print").href = "/card/api/history/print" + filter;
   if (append) query.set("before", ui.historyBefore);
   const box = $("history-rows");
   const r = await readList("history", "history?" + query, append, () => seq === ui.historySeq);
@@ -1005,6 +1031,7 @@ async function historyPage(append) {
       ),
       el("div", "扣前 " + money(x.before) + "　扣后 " + money(x.after)),
       details(x.parent ? "获批的完整项目清单" : "原始项目明细", x.items),
+      receiptPrintLink(x.id),
     );
     if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items))
       row.append(details("更正后项目", x.effective_items));
@@ -1326,6 +1353,7 @@ async function signIn(user) {
   $("tab-sale").textContent = user.role === "admin" ? "查会员" : "收银";
   resetSale();
   $("request-filters").hidden = user.role !== "admin";
+  ui.manualPending = user.role === "admin";
   ui.pendingOnly = true;
   await openTab(user.role === "admin" ? "requests" : "sale");
   if (user.role === "cashier") {
@@ -1475,7 +1503,9 @@ on("send-code", "click", sendSaleCode);
 $("sms-code").addEventListener("input", updatePayment);
 on("confirmation", "submit", debit);
 on("recover", "click", recoverReceipt);
-["sale", "history", "requests"].forEach((id) => on("tab-" + id, "click", () => openTab(id)));
+["sale", "history", "manual", "requests"].forEach((id) =>
+  on("tab-" + id, "click", () => openTab(id)),
+);
 on("history-search", "submit", () => {
   ui.historyQuery = $("history-query").value.trim();
   $("history-reset").hidden = !ui.historyQuery;

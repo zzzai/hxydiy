@@ -1,0 +1,108 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  padding: 16px;
+  color: #141414;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+.ticket {
+  max-width: 78mm;
+}
+.ledger {
+  max-width: 1180px;
+}
+header p,
+header h1 {
+  margin: 0;
+}
+.ticket header {
+  text-align: center;
+}
+h1 {
+  font-size: 1.35rem;
+}
+h2 {
+  margin: 12px 0 6px;
+  font-size: 1rem;
+}
+.toolbar {
+  margin-bottom: 18px;
+}
+button {
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 5px;
+  background: #174d3b;
+  color: white;
+  cursor: pointer;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+}
+dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.item b {
+  white-space: nowrap;
+}
+.totals {
+  border-top: 1px dashed;
+  padding-top: 8px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+th,
+td {
+  border-bottom: 1px solid #bbb;
+  padding: 5px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+thead {
+  display: table-header-group;
+}
+@page {
+  size: auto;
+  margin: 4mm;
+}
+@page ledger {
+  size: A4 landscape;
+  margin: 10mm;
+}
+@media print {
+  body {
+    padding: 0;
+  }
+  .toolbar {
+    display: none;
+  }
+  .ticket {
+    max-width: 72mm;
+    margin: 0;
+    font-size: 10pt;
+  }
+  .ledger {
+    page: ledger;
+  }
+  tr,
+  .item,
+  .totals {
+    break-inside: avoid;
+  }
+}

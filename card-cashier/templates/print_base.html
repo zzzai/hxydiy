@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}{% endblock %} · 荷塘悦色</title>
+    <link rel="stylesheet" href="/card/assets/print.css" />
+    <script defer src="/card/assets/print.js"></script>
+  </head>
+  <body class="{% block format %}{% endblock %}">
+    <div class="toolbar"><button id="print" type="button">打印 / 存为 PDF</button></div>
+    <main>{% block sheet %}{% endblock %}</main>
+  </body>
+</html>

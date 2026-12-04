@@ -7,6 +7,7 @@
     <title>尊享卡收银 · 荷塘悦色</title>
     <link rel="stylesheet" href="/card/assets/style.css" />
     <script src="/card/assets/app.js" defer></script>
+    <script src="/card/assets/manual.js" defer></script>
   </head>
   <body>
     <header>
@@ -109,7 +110,7 @@
         </section>
         <nav id="workspace-nav" aria-label="工作台">
           <button id="tab-sale">收银</button><button id="tab-history">扣款流水</button
-          ><button id="tab-requests">更正申请</button>
+          ><button id="tab-manual">人工核验</button><button id="tab-requests">更正申请</button>
         </nav>
         <section id="sale">
           <div id="receipt" aria-live="polite"></div>
@@ -190,7 +191,36 @@
                 <div class="stat"><span>预计扣后余额</span><strong id="after"></strong></div>
                 <p id="shortfall" class="attention" hidden></p>
                 <div id="phone-required" hidden>
-                  <p class="attention">本单尚未扣款。请联系管理员核实并补齐原留手机号，再发送验证码。</p>
+                  <p class="attention">
+                    本单尚未扣款。顾客无法提供手机号时，可出示原店凭证申请人工核验。
+                  </p>
+                  <details id="manual-evidence">
+                    <summary>凭原店凭证申请扣款</summary>
+                    <form id="manual-form">
+                      <label
+                        >原店凭证<select id="evidence-type" required>
+                          <option value="">选择凭证类型</option>
+                          <option value="enrollment">原店办卡凭据</option>
+                          <option value="topup">原店充值凭据</option>
+                          <option value="named_card">原店记名主卡</option>
+                        </select></label
+                      >
+                      <label
+                        >凭证核对线索<input
+                          id="evidence-ref"
+                          required
+                          minlength="2"
+                          maxlength="160"
+                          placeholder="如票据编号、办卡日期或原充值日期和金额"
+                          autocomplete="off"
+                      /></label>
+                      <label class="manual-check"
+                        ><input type="checkbox" id="evidence-shown" required />
+                        顾客无法提供可收码的手机号，已出示与本卡相符的原店凭证</label
+                      >
+                      <button class="primary wide" id="submit-manual">提交管理员核验</button>
+                    </form>
+                  </details>
                   <button type="button" class="soft wide" id="recheck-phone">重新检查手机号</button>
                 </div>
                 <div id="payment">
@@ -228,6 +258,19 @@
         </section>
         <section id="history" class="panel" hidden>
           <h1>扣款流水</h1>
+          <div class="actions">
+            <a class="report-link" id="history-export" href="/card/api/history/export" download
+              >导出 CSV</a
+            >
+            <a
+              class="report-link"
+              id="history-print"
+              href="/card/api/history/print"
+              target="_blank"
+              rel="noopener"
+              >打印流水</a
+            >
+          </div>
           <form class="list-search" id="history-search">
             <input
               id="history-query"
@@ -243,6 +286,18 @@
           <button class="soft" type="button" id="history-retry" hidden>重新加载流水</button>
           <div id="history-rows"></div>
           <button id="history-more" class="soft" hidden>加载更多</button>
+        </section>
+        <section id="manual" class="panel" hidden>
+          <h1>人工核验扣款</h1>
+          <div class="actions">
+            <button class="soft" id="manual-pending">待核验</button>
+            <button class="soft" id="manual-all">全部申请</button
+            ><button class="quiet" id="manual-refresh">刷新</button>
+          </div>
+          <p id="manual-status" role="status" hidden></p>
+          <button type="button" class="soft" id="manual-retry" hidden>重新加载</button>
+          <div id="manual-rows"></div>
+          <button id="manual-more" class="soft" hidden>加载更多</button>
         </section>
         <section id="requests" class="panel" hidden>
           <h1>更正申请</h1>

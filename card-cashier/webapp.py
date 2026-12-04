@@ -14,6 +14,8 @@ from flask import Flask, jsonify, request, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import cashier
+import ledger_reports
+import manual_sales
 import member_profile
 import phonebook
 import sms
@@ -104,7 +106,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @app.get("/card/assets/<name>")
     def asset(name):
-        if name not in ("app.js", "style.css"):
+        if name not in ("app.js", "manual.js", "style.css", "print.css", "print.js"):
             return "", 404
         return send_from_directory(cashier.BASE / "static", name)
 
@@ -261,12 +263,26 @@ def create_app(state=None, origin=None, *, sms_sender=None):
     def debit(db, staff):
         return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code")))
 
+    @api("manual-sales", post=True, roles=("cashier",), mutation=True)
+    def apply_manual(db, staff):
+        return manual_sales.submit(db, key, staff, payload("card", "items", "before", "expected_total", "key",
+                                                           "no_phone", "evidence_type", "evidence_ref"))
+
+    @api("manual-sales")
+    def manual_list(db, staff):
+        before = request.args.get("before", 2**63 - 1, type=int)
+        if not 0 < before < 2**63:
+            raise RuleError("分页位置无效")
+        return manual_sales.list_page(db, staff, before, request.args.get("pending") == "1")
+
+    @api("manual-sales/decision", post=True, mutation=True)
+    def decide_manual(db, staff):
+        return manual_sales.decision(db, staff, payload("id", "decision", optional=("verified", "note")))
+
     def receipt_page(db, staff, conditions, args, limit):
-        if staff["role"] != "admin":
-            conditions.append("d.staff_id=?")
-            args.append(staff["id"])
+        where, args = ledger_reports.scope(staff, conditions, args)
         entries = db.execute("SELECT d.id FROM debits d JOIN cards c ON c.id=d.card_id WHERE " +
-                             " AND ".join(conditions) + " ORDER BY d.id DESC LIMIT ?", [*args, limit + 1]).fetchall()
+                             where + " ORDER BY d.id DESC LIMIT ?", [*args, limit + 1]).fetchall()
         return {"items": [cashier.receipt(db, x[0]) for x in entries[:limit]], "more": len(entries) > limit}
 
     @api("history")
@@ -274,18 +290,20 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         before = request.args.get("before", 2**63 - 1, type=int)
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
-        conditions, args = ["d.id<?"], [before]
-        query = request.args.get("q", "").strip()
-        if query:
-            if not query.isascii() or not query.isdigit() or len(query) > 18:
-                raise RuleError("请输入收银单号或卡号后四位")
-            if len(query) == 4:
-                conditions.append("(d.id=? OR c.tail=?)")
-                args.extend((int(query), query))
-            else:
-                conditions.append("d.id=?")
-                args.append(int(query))
-        return receipt_page(db, staff, conditions, args, 30)
+        conditions, args = ledger_reports.search_filter(request.args.get("q", "").strip())
+        return receipt_page(db, staff, [*conditions, "d.id<?"], [*args, before], 30)
+
+    @api("history/export")
+    def export_history(db, staff):
+        return ledger_reports.export_csv(db, staff, request.args.get("q", "").strip())
+
+    @api("history/print")
+    def print_history(db, staff):
+        return ledger_reports.print_ledger(db, staff, request.args.get("q", "").strip())
+
+    @api("receipts/<int:receipt_id>/print")
+    def print_receipt(db, staff, receipt_id):
+        return ledger_reports.print_receipt(db, staff, receipt_id)
 
     @api("my-receipt/<uuid:order_key>")
     def my_receipt(db, staff, order_key):

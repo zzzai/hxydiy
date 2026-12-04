@@ -77,6 +77,6 @@ def detail(db, key, card, *, role):
         reason = "本店可扣余额为零。" if view["balance"] == 0 else ""
     view["can_select_items"] = role == "cashier" and not reason
     if not reason and not view["sms_ready"]:
-        reason = "扣款前需补齐经核实的原留手机号。"
+        reason = "原留手机号未核实。顾客无法提供手机号时，可凭原店凭证申请人工核验。"
     view["checkout_blocked"] = reason
     return view
