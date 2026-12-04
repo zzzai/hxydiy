@@ -1,0 +1,82 @@
+{
+  "release": "server-92a95c619598-1796379441",
+  "previous_release": "server-9644816ba65e-1796350453",
+  "source_sha": "92a95c619598e487a871e8e7894c0dfcb1754ff3",
+  "manifest_sha256": "f5a26f8caf28eebc36e0dfb58ac338e31de5497d95b955f153fc8c9c746dd1b7",
+  "recorded_at": "2026-12-04T10:27:13.534001+00:00",
+  "tests": {
+    "frontend": 339,
+    "full_backend": 1649,
+    "postgres": 83,
+    "release": 51,
+    "backend_skipped": 51,
+    "backend_subtests": 105,
+    "release_subtests": 27,
+    "mobile_scenarios": 19,
+    "mobile_screens": 17,
+    "isolated_http_exchanges": 40,
+    "recording_browser_groups": 7
+  },
+  "supply": {
+    "stores": [
+      "hxy-anyang-ziwei-001",
+      "hxy-anyang-huafu-002"
+    ],
+    "catalog_items": 48,
+    "items_with_source_photos": 47,
+    "orders_by_store": {
+      "hxy-anyang-ziwei-001": 7,
+      "hxy-anyang-huafu-002": 3
+    },
+    "schedule": "06:00 Asia/Shanghai",
+    "next_run_at": "2026-12-05T06:00:00+08:00",
+    "same_day_repeat": "local no-op",
+    "as_of": "2026-12-04T10:00:24.190961+00:00",
+    "verified_active": true,
+    "app_mount_read_only": true
+  },
+  "release_checks": {
+    "verified_at": "2026-12-04T10:25:28.542391+00:00",
+    "production_health": "ok/production",
+    "runtime_modules_checked": 12,
+    "routes": {
+      "/technician/store": 200,
+      "/technician/store/recordings": 200,
+      "/admin/": 200,
+      "/?store=1&view=menu": 200,
+      "/?store=2&view=menu": 200,
+      "/api/v1/admin/v2/manager/today": 401,
+      "/api/v1/admin/v2/manager/supply/shelf": 401,
+      "/api/v1/admin/v2/manager/daily/recordings": 401
+    },
+    "windows_public_sha256_verified": [
+      "/technician/store",
+      "/technician/store/recordings",
+      "/?store=1&view=menu",
+      "/?store=2&view=menu"
+    ],
+    "entry_sha256": {
+      "manager": "67931caafe945923fea0aad047092e8e6a139a01651cf05e90c9c121f6e4a0a2",
+      "customer": "c78b27a50e35d0814c8d9f5ea6953055ce55d4e0fd396a891ac32d6b363ee5e9"
+    }
+  },
+  "database": {
+    "previous_tables_checked": 88,
+    "previous_rows_checked": 13505,
+    "changed_old_tables": [],
+    "old_schema_and_acls_verified": true,
+    "raw_catalog_verified": true,
+    "new_tables_and_initial_count": {
+      "daily_meeting_parts": 0,
+      "daily_meeting_sessions": 0
+    },
+    "backup_restored_and_migrated_in_separate_database": true
+  },
+  "recording": {
+    "signed_synthetic_original_transcribed": true,
+    "anonymous_original_http_status": 401,
+    "temporary_test_object_removed": true,
+    "provider_probe_business_writes": 0,
+    "field_wecom_microphone": "not_observed"
+  }
+}
