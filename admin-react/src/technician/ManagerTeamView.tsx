@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal, Select, Tag, message } from 'antd';
 import { CheckCircleFilled, TeamOutlined } from '@ant-design/icons';
 import { confirmManagerAssessment, getManagerTeam } from '../api';
@@ -9,7 +9,7 @@ type Tech = Team['technicians'][number];
 const hqLabel: Record<string, string> = { pending: '待总部抽检', passed: '总部已通过', returned: '总部退回' };
 const hqColor: Record<string, string> = { pending: 'gold', passed: 'green', returned: 'red' };
 
-export default function ManagerTeamView({ team, onRefresh }: { team: Team | null; onRefresh: () => Promise<void> }) {
+export default function ManagerTeamView({ team, onRefresh, focusStaff }: { focusStaff?: number; team: Team | null; onRefresh: () => Promise<void> }) {
   const [selected, setSelected] = useState<Tech | null>(null);
   const [course, setCourse] = useState('');
   const [kind, setKind] = useState('practical');
@@ -17,6 +17,8 @@ export default function ManagerTeamView({ team, onRefresh }: { team: Team | null
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const [filter, setFilter] = useState<'all' | 'incomplete' | 'complete'>('all');
+  const consumed = useRef<number>();
   const open = (tech: Tech) => {
     setSelected(tech);
     setCourse(tech.learning?.title || tech.assessment?.course_name || '');
@@ -25,6 +27,10 @@ export default function ManagerTeamView({ team, onRefresh }: { team: Team | null
     setNote('');
   };
 
+  useEffect(() => {
+    const tech = focusStaff && team?.technicians.find((row: Tech) => row.staff_id === focusStaff);
+    if (tech && consumed.current !== focusStaff) { consumed.current = focusStaff; open(tech); }
+  }, [team, focusStaff]);
   const confirm = async () => {
     if (!selected || !course.trim() || saving) return;
     setSaving(true);
@@ -44,13 +50,13 @@ export default function ManagerTeamView({ team, onRefresh }: { team: Team | null
 
   if (!team) return <div className="manager-p0-loading">团队学习加载中…</div>;
   return <div className="manager-p0-stack">
-    <section className="manager-p0-team-summary">
-      <div><strong>{team.summary.staff_count}</strong><small>在岗技师</small></div>
-      <div><strong>{team.summary.on_track}</strong><small>本周达标</small></div>
-      <div className={team.summary.overdue ? 'warn' : ''}><strong>{team.summary.overdue}</strong><small>待跟进</small></div>
-    </section>
+    <div className="manager-segments" role="group" aria-label="团队学习筛选">
+      {([['all', '在岗', team.technicians.length], ['incomplete', '未完成', team.technicians.filter((t: Tech) => t.learning && !t.complete).length],
+        ['complete', '已完成', team.technicians.filter((t: Tech) => t.learning && t.complete).length]] as const).map(([key,label,count]) =>
+        <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label} {count}</button>)}
+    </div>
     <div className="manager-p0-section-title"><div><small>本周培训计划</small><h2>学习与考核</h2></div><TeamOutlined /></div>
-    {team.technicians.map((tech: Tech) => <section className="manager-p0-card manager-p0-tech" key={tech.staff_id} onClick={() => open(tech)}>
+    {team.technicians.filter((tech: Tech) => filter === 'all' || (tech.learning && Boolean(tech.complete) === (filter === 'complete'))).map((tech: Tech) => <button className="manager-p0-card manager-p0-tech" key={tech.staff_id} onClick={() => open(tech)}>
       <div className="manager-p0-avatar">{tech.name.slice(0, 1)}</div>
       <div className="manager-p0-tech-main">
         <div className="manager-p0-tech-name"><strong>{tech.name}</strong>{tech.overdue && <Tag color="red">逾期</Tag>}</div>
@@ -62,11 +68,11 @@ export default function ManagerTeamView({ team, onRefresh }: { team: Team | null
         {tech.assessment ? <Tag color={hqColor[tech.assessment.hq_status]}>{hqLabel[tech.assessment.hq_status]}</Tag> : <Tag>待确认</Tag>}
         <span>{tech.progress}%</span>
       </div>
-    </section>)}
+    </button>)}
     {!team.technicians.length && <div className="manager-p0-empty">本店暂无在岗技师</div>}
     <p className="manager-p0-fine">店长确认后进入总部抽检；总部退回的考核会显示“待复训”。</p>
 
-    <Modal open={Boolean(selected)} title="店长确认考核" footer={null} onCancel={() => setSelected(null)}>
+    <Modal open={Boolean(selected)} title={selected?.name + ' · 店长确认考核'} footer={null} onCancel={() => setSelected(null)}>
       <div className="manager-p0-modal-form">
         <label>考核项目<Input value={course} onChange={(event) => setCourse(event.target.value)} placeholder="如：足部精修实操" /></label>
         <label>类型<Select value={kind} onChange={setKind} options={[{ value: 'practical', label: '实操' }, { value: 'theory', label: '理论' }]} /></label>

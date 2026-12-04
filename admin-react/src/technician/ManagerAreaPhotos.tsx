@@ -7,7 +7,7 @@ import { requestErrorMessage } from '../requestError';
 import InspectionPhotoReview from './InspectionPhotoReview';
 import { attachCameraPreview } from './cameraPreview';
 
-function PhotoPreview({ photo, label }: { photo: Pick<InspectionPhoto, 'media'>; label: string }) {
+export function PhotoPreview({ photo, label }: { photo: Pick<InspectionPhoto, 'media'>; label: string }) {
   const url = photo.media?.url;
   const [src, setSrc] = useState<string>();
   useEffect(() => {
@@ -101,15 +101,19 @@ function InspectionCamera({ label, emptyRoom, onSave, onClose }: {
 
 type Props = {
   areas: InspectionArea[]; reviewEnabled: boolean; limit?: number; businessDate: string; submitted: boolean; disabled: boolean;
-  issues?: InspectionIssue[]; focusIssue?: number | null;
+  issues?: InspectionIssue[]; focusIssue?: number | null; focusArea?: string;
   historical?: boolean; onBusy?: (value: boolean) => void; onRefresh: () => Promise<void>;
 };
 
-export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, businessDate, submitted, disabled, historical = false, issues = [], focusIssue, onBusy, onRefresh }: Props) {
+export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, businessDate, submitted, disabled, historical = false, issues = [], focusIssue, focusArea, onBusy, onRefresh }: Props) {
   const [target, setTarget] = useState<{ area: Pick<InspectionArea, 'key' | 'label' | 'group'>; photo?: InspectionPhoto; issue?: InspectionIssue }>();
   const [busyArea, setBusyArea] = useState('');
   const [filter, setFilter] = useState<'all' | 'missing' | 'done'>('all');
-  const [expanded, setExpanded] = useState<string | null>(historical && areas.length === 1 ? areas[0].key : null);
+  const [expanded, setExpanded] = useState<string | null>(focusArea ?? (historical && areas.length === 1 ? areas[0].key : null));
+  const focusedArea = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (focusArea) focusedArea.current?.scrollIntoView({ block: 'center' });
+  }, [focusArea]);
   const focusedPhoto = focusIssue ? areas.flatMap(area => area.photos ?? []).find(photo => photo.issue?.id === focusIssue) : null;
   const panelId = useId();
   const saving = useRef(false);
@@ -164,7 +168,7 @@ export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, busines
     const flags = photos.map(p => p.issue?.status ?? p.review?.manual_verdict ?? p.review?.result?.verdict);
     const issue = flags.includes('fix') ? '需整改' : flags.includes('retake') ? '需补拍' : '';
     const cameraName = '现场拍照 · ' + area.label;
-    return <div key={area.key} className={'manager-p0-area inspection-point' + (open ? ' is-open' : '')} aria-label={area.label}>
+    return <div key={area.key} ref={area.key === focusArea ? focusedArea : undefined} className={'manager-p0-area inspection-point' + (open ? ' is-open' : '')} aria-label={area.label}>
       {photos.length > 0 ? <>
         <button type="button" className="inspection-point-summary" aria-label={area.label + '照片与审核'}
           aria-expanded={open} aria-controls={open ? panelId : undefined}

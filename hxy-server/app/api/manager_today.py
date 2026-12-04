@@ -1,0 +1,78 @@
+"""Read-only agenda for the authenticated store manager."""
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.admin import _current_staff
+from app.api.admin_v2 import _require_admin, _staff_store_id
+from app.api.manager_daily import _checkin, _checklist_version, _media_url, _today
+from app.api.member_followups import manager as followup_manager
+from app.core.workbench_scope import store_enabled
+from app.db.session import get_db
+from app.domain.inspection_checklist import CHECKLISTS, new_checklist_version
+from app.models import DailyAreaPhoto, DailyStoreCheckin, MediaAsset, Store
+from app.models.member_followup import MemberFollowupTask
+from app.services import member_followups
+from app.services.inspection_issues import followups_by_root, issue_status, latest_review, roots_query
+from app.services.inspection_reviews import review_view
+
+router = APIRouter(prefix="/admin/v2/manager", tags=["manager-today"])
+
+
+@router.get("/today")
+def today(request: Request, response: Response, authorization: str | None = Header(None),
+          db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    staff = _current_staff(authorization, db)
+    _require_admin(staff)
+    store_id = _staff_store_id(staff)
+    if request.query_params:
+        raise HTTPException(422, "门店与日期由当前身份确定")
+    day = _today()
+    checkin = _checkin(db, store_id, staff.id, day, create=False)
+    version = (_checklist_version(checkin, day) if checkin else
+               new_checklist_version(db.scalar(select(Store.store_code).where(Store.id == store_id))))
+    seen = set()
+    if checkin:
+        seen.update(db.scalars(select(DailyAreaPhoto.area).join(MediaAsset, MediaAsset.id == DailyAreaPhoto.media_id)
+                    .where(DailyAreaPhoto.checkin_id == checkin.id, MediaAsset.store_id == store_id,
+                           MediaAsset.media_type == "image", MediaAsset.deleted_at.is_(None))))
+    areas = [{"key": key, "label": label} for key, label in CHECKLISTS[version].items() if key not in seen]
+
+    roots = db.execute(roots_query().where(DailyStoreCheckin.store_id == store_id)
+                       .order_by(DailyStoreCheckin.business_date, DailyAreaPhoto.id)).all()
+    history = followups_by_root(db, [root.id for root, *_ in roots])
+    issues = []
+    for root, photo, _, media in roots:
+        last = latest_review(root, history[root.id])
+        status = issue_status(last)
+        if status == "closed":
+            continue
+        if review_view(last)["retry_scheduled"]:
+            status = "reviewing"
+        evidence = last.result or root.result
+        issues.append({"id": root.id, "area": photo.area, "label": CHECKLISTS[3][photo.area], "status": status,
+                       "image_url": _media_url(media), "location": evidence.get("location"), "evidence": evidence.get("evidence"),
+                       "action": evidence.get("action")})
+
+    followups = []
+    actor = None
+    if store_enabled("followups", store_id):
+        try:
+            actor = followup_manager(authorization, db)
+            member_followups.check_actor(db, actor)
+        except HTTPException as failure:
+            if failure.status_code != 403:
+                raise
+            actor = None
+    if actor is not None:
+        query = (select(MemberFollowupTask).where(MemberFollowupTask.store_id == store_id,
+                 MemberFollowupTask.status.in_(member_followups.OPEN))
+                 .order_by(MemberFollowupTask.due_at.asc().nulls_last(), MemberFollowupTask.id))
+        for task in db.scalars(query):
+            grant = member_followups.active_grant(db, task)
+            if grant:
+                followups.append(member_followups.summary(db, task, grant, actor))
+
+    return {"staff_id": staff.id, "store_id": store_id, "business_date": day, "as_of": member_followups.now(), "areas": areas,
+            "issues": issues, "followups_available": actor is not None, "followups": followups}

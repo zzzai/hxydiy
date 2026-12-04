@@ -12,6 +12,7 @@ from app import models  # noqa: F401
 from app.db.session import Base
 from app.domain.occupancy import occupancy_view
 from app.models import PositionOccupancy
+from migration_history_fixtures import LATER_WORKBENCH_TABLES
 
 
 class OccupancyRetentionMigrationTests(unittest.TestCase):
@@ -19,7 +20,7 @@ class OccupancyRetentionMigrationTests(unittest.TestCase):
         project_root = Path(__file__).resolve().parents[1]
         previous_metadata = MetaData()
         for table in Base.metadata.tables.values():
-            if table.name in {
+            if table.name in LATER_WORKBENCH_TABLES | {
                 "service_position_qrs", "customer_profile_consents", "customer_profile_current",
                 "media_assets", "customer_trusted_devices", "membership_codes", "visit_feedback",
                 "staff_scope_assignments", "membership_cards",

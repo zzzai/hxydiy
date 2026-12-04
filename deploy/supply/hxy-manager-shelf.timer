@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh HXY merchandise and shipment status once daily at 06:00 Asia/Shanghai
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 Asia/Shanghai
+Persistent=true
+Unit=hxy-manager-shelf.service
+
+[Install]
+WantedBy=timers.target

@@ -15,6 +15,7 @@
 | 选择 | 保存后的任务和提醒 |
 | --- | --- |
 | 待联系 | 到约定时间后，进入本人的到期清单。 |
+| 未联系上 | 保留原任务为待联系，记录本次人工尝试，且不计为已经联系或收到回复。未设下次时间时留在稍后跟进。有下次时间时，在授权有效期内提醒负责人。 |
 | 已联系待回复 | 只记录一次联系。未约下次时间时，保留待回复状态，停止到期提醒。另约时间后在该时间提醒。 |
 | 已回复 | 记录确已收到回复。若同时另约日期，原任务回到待联系。历史保留回复事件。 |
 | 无需再联系 | 结束本次约定。 |
@@ -37,10 +38,12 @@
 | POST 前缀 | `{grant_id,reason,due_at,reason_topic?}`，自动选定有服务依据的技师或原店店长。 |
 | GET 前缀/{id} | 详情、时间线、操作权限。仅仍获准的当前负责人处理未办任务时可见电话和开场参考。 |
 | POST 前缀/{id}/draft | 当前负责人显式提交 `{version}`，得到 `{source,opening,question}`。由服务端根据授权和输入计算唯一键。 |
-| POST 前缀/{id}/result | `{version,outcome,note?,next_at?}`。枚举 `awaiting_reply,replied,closed,do_not_contact`。下次时间须晚于现在且在授权期限内。 |
+| POST 前缀/{id}/result | `{version,outcome,note?,next_at?}`。枚举 `not_reached,awaiting_reply,replied,closed,do_not_contact`。下次时间须晚于现在且在授权期限内。 |
 | POST 店长前缀/{id}/assign | `{version,staff_id,reason}`，原店店长调整负责人。 |
 | POST 技师前缀/{id}/handoff | `{version,reason}`，当前负责技师交原店店长。 |
 | GET 前缀/notices/{delivery_uuid} | 企微本人校验、最新绑定版本、现时负责人、任务版本、门店与授权均匹配才打开，首次打开登记时间。 |
+
+列表和详情的 `last_contact_result` 来自最后一次人工尝试或答复，授权结束时为 null。选择未联系上使用既有负责人、版本、授权及幂等门禁，追加 `not_reached` 事件。
 
 任务状态为 `pending,awaiting_reply,replied,closed,stopped`。版本不匹配返回 409。各次转接、另约和登记各增一版。未获准的任务或企微链接返回 404 或授权已停止的 410。
 

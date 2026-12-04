@@ -1,0 +1,95 @@
+.manager-p0-page {
+  --agenda-ink: #202a23;
+  --agenda-muted: #536158;
+  --agenda-deep: #145545;
+  --agenda-soft: #e3efe7;
+  --agenda-line: #dce4dc;
+  color: var(--agenda-ink);
+}
+.manager-mobile-app:has(.manager-p0-page) { background: #fff; }
+.manager-p0-page button, .manager-store-switch summary { touch-action: manipulation; }
+.agenda-home, .manager-destination, .agenda-handoff { display: grid; align-content: start; gap: 12px; overflow-wrap: anywhere; }
+.agenda-home h1, .manager-destination h1, .agenda-home h2, .manager-destination h2, .agenda-handoff h2 { margin: 0; color: var(--agenda-ink); }
+.agenda-home h1, .manager-destination h1 { font-size: 32px; font-weight: 700; line-height: 1.3; }
+.agenda-home h2, .manager-destination h2, .agenda-handoff h2 { font-size: 18px; }
+.agenda-heading, .agenda-section-title, .agenda-domain-title, .agenda-next, .agenda-status, .agenda-handoff-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.agenda-heading span, .agenda-domain-title small { color: var(--agenda-muted); font-size: 13px; }
+.agenda-home button, .agenda-handoff button, .manager-destination button:not(.ant-btn):not(.manager-p0-tech) { font-family: inherit; cursor: pointer; }
+.agenda-home button, .agenda-handoff button, .agenda-row, .agenda-links button, .manager-segments button, .agenda-action {
+  border: 0; color: inherit; background: transparent; text-align: left; font: inherit;
+}
+button.agenda-record { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 10px;
+  border: 1px solid #aac6b4; border-radius: 12px; }
+.agenda-mic, .agenda-domain-title b { display: grid; place-items: center; background: var(--agenda-deep); color: white; border-radius: 8px; }
+.agenda-mic { width: 40px; height: 40px; font-size: 22px; }
+.agenda-record strong, .agenda-record small, .agenda-row strong, .agenda-row small, .agenda-next strong, .agenda-next span,
+.agenda-next small, .manager-member-search small, .shelf-product strong, .shelf-product small { display: block; }
+.agenda-record small, .agenda-row small, .agenda-next span, .manager-member-search small, .manager-shelf p, .agenda-handoff p, .manager-destination section > p { color: var(--agenda-muted); font-size: 13px; line-height: 1.55; }
+.agenda-record b { padding: 8px; border-radius: 7px; background: var(--agenda-soft); color: var(--agenda-deep); font-size: 13px; }
+.agenda-focus { padding: 16px; border-radius: 14px; background: var(--agenda-soft); }
+.agenda-focus > div { font-size: 13px; font-weight: 650; color: var(--agenda-deep); }
+.agenda-focus b { display: inline-block; padding: 3px 8px; margin-right: 4px; border-radius: 5px; color: white; background: var(--agenda-deep); }
+.agenda-focus h2 { margin: 12px 0 4px; font-size: 27px; }
+.agenda-focus p { margin: 0 0 12px; color: var(--agenda-muted); line-height: 1.55; }
+.agenda-focus button, .agenda-action { min-height: 44px; padding: 8px 18px; border-radius: 24px; background: #197a3b; color: white; font-weight: 600; }
+.agenda-section-title { margin-top: 4px; }
+.agenda-section-title button, .agenda-status button { min-height: 40px; color: var(--agenda-deep); font-size: 13px; }
+.agenda-domains { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 12px; }
+.agenda-domain { min-width: 0; border-top: 2px solid var(--agenda-line); }
+.agenda-domain.expanded { border: 1px solid #bbd1c2; border-radius: 12px; padding: 2px 12px 6px; }
+.agenda-domain-title { width: 100%; min-height: 44px; padding: 2px 0; justify-content: start; }
+.agenda-domain-title b { background: var(--agenda-soft); color: var(--agenda-deep); width: 24px; height: 24px; }
+.expanded .agenda-domain-title b { background: var(--agenda-deep); color: white; }
+.agenda-domain-title strong { font-size: 14px; }
+.agenda-domain-title small { margin-left: auto; white-space: nowrap; font-size: 12px; }
+.agenda-next { padding: 5px 0; }
+.expanded .agenda-next, .agenda-links { border-top: 1px solid var(--agenda-line); }
+.agenda-next button { min-height: 44px; padding: 0; }
+.agenda-next small { color: #8a5200; font-size: 12px; font-weight: 600; }
+.agenda-next strong { font-size: 15px; }
+.expanded .agenda-next strong { margin: 3px 0; font-size: 18px; }
+.agenda-next img { object-fit: cover; border-radius: 8px; }
+.agenda-links, .manager-store-login { display: flex; gap: 4px 12px; align-items: center; flex-wrap: wrap; }
+.agenda-links button, .agenda-status button { min-height: 44px; padding: 4px 0; color: var(--agenda-deep); border: 0; background: transparent; }
+.agenda-links button[aria-pressed=true] { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.agenda-row, .agenda-handoff-link { width: 100%; min-height: 48px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--agenda-line); color: var(--agenda-deep); }
+.agenda-blank,.agenda-status { color: var(--agenda-muted); font-size: 13px; }
+.manager-segments { display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: #f1f7f3; }
+.manager-segments button { flex: 1; min-width: 0; padding: 5px 2px; min-height: 42px; border-radius: 8px; text-align: center; }
+.manager-segments button[aria-pressed=true] { color: var(--agenda-deep); background: var(--agenda-soft); font-weight: 650; }
+.manager-member-search form { display: flex; min-height: 44px; border: 1px solid var(--agenda-line); border-radius: 8px; overflow: hidden; }
+.manager-member-search input { width: 0; min-width: 0; flex: 1; padding: 8px; border: 0; font: inherit; }
+.manager-member-search form button { border: 0; padding: 0 12px; color: var(--agenda-deep); background: var(--agenda-soft); }
+.manager-destination .manager-p0-tech { color: inherit; font: inherit; text-align: left; }
+.shelf-products { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.shelf-product, .agenda-detail { padding: 9px; border: 1px solid var(--agenda-line); border-radius: 9px; }
+.shelf-product summary, .agenda-detail summary { cursor: pointer; min-height: 36px; }
+.shelf-product img { width: 100%; aspect-ratio: 4/3; object-fit: contain; }
+.shelf-product small, .agenda-detail small { color: var(--agenda-muted); font-size: 12px; }
+.manager-shelf section { margin: 14px 0; }
+.manager-shelf h2 { margin-bottom: 8px; }
+.manager-shelf .agenda-detail { margin-bottom: 6px; }
+.manager-p0-nav { background: #fff; border-top-color: var(--agenda-line); }
+.manager-store-switch { position: relative; }
+.manager-store-switch > summary { font-size: 15px; font-weight: 650; }
+.manager-mobile-app .manager-store-switch > div { left: 0; right: auto; min-width: 140px; }
+@media(max-width:355px) {
+  .agenda-domains { gap: 7px; }
+  .agenda-domain-title { gap: 4px; }
+  .agenda-domain-title strong { font-size: 13px; }
+}
+
+.technician-mobile-header .manager-header-handoff {
+  margin-left: auto;
+  min-height: 44px;
+  border: 0;
+  background: white;
+  color: #145545;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.agenda-later summary { min-height: 36px; padding: 7px 0; cursor: pointer; font-size: 13px; color: var(--agenda-deep); }

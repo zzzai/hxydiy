@@ -1,0 +1,16 @@
+.meeting-capture, .meeting-review { display: grid; gap: 12px; }
+.meeting-capture p, .meeting-review p, .meeting-capture h3 { margin: 0; }
+.meeting-capture > .ant-btn { width: 100%; min-height: 48px; }
+.meeting-capture .manager-p0-recording { margin: 0; }
+.meeting-capture .manager-p0-recording strong { margin-inline-start: auto; font-size: 22px; }
+.meeting-capture meter { width: min(60%, 240px); vertical-align: middle; accent-color: var(--brand-action, #197a3b); }
+.meeting-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.meeting-controls .ant-btn, .meeting-review .ant-btn { min-height: 44px; }
+.meeting-review { overflow-wrap: anywhere; }
+.meeting-review strong { color: var(--brand-deep, #145545); }
+.meeting-form, .meeting-form label { display: grid; gap: 8px; }
+.meeting-form, .meeting-evidence { background: var(--brand-mint, #f1f7f3); border-radius: 12px; padding: 12px; }
+.meeting-form input, .meeting-form textarea, .manager-recordings select { font: inherit; background: white; color: inherit; max-width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--line, #dce4dc); border-radius: 8px; }
+.meeting-form textarea { min-height: 72px; }
+.manager-recordings audio { width: 100%; max-width: 100%; }
+.meeting-evidence q { display: block; }

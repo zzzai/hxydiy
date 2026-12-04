@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admin import _current_staff
 from app.api.media import upload_media
+from app.api.meeting_sessions import router as recordings_router
 from app.api.admin_v2 import _audit, _require_admin, _require_headquarters_admin, _resolve_target_store_id
 from app.core.config import settings
 from app.domain.inspection_checklist import CHECKLISTS, HUAFU_SPA_ROOMS, new_checklist_version
@@ -32,12 +33,15 @@ from app.models import (
     TrainingAssessment,
 )
 from app.services.inspection_reviews import find_review, image_changed, queue_photo, review_view
-from app.services.inspection_issues import followup_media_for_checkin, followups_by_root, issue_status, latest_review, lock_root, roots_query
+from app.services.inspection_issues import followups_by_root, issue_status, latest_review, lock_root, roots_query
 from app.services.inspection_vision import MODEL, RUBRIC_VERSION, Verdict
 from app.services.asr import AsrError, AsrNotConfigured, transcribe_audio
 from app.services.media_storage import MediaStorageError, get_media_storage
+from app.services.meeting_sessions import day_complete
+from app.services.legacy_meeting_upload import day_rows as legacy_upload_views, receipt_day
 
 router = APIRouter(prefix="/admin/v2/manager/daily", tags=["manager-daily"])
+router.include_router(recordings_router)
 hq_router = APIRouter(prefix="/admin/v2/headquarters/assessments", tags=["headquarters-assessments"])
 
 PHOTO_LIMIT = 3
@@ -187,12 +191,17 @@ def _meeting_view(db: Session, item: DailyMeetingRecording) -> dict:
     }
 
 
-def _daily_view(db: Session, checkin: DailyStoreCheckin | None, business_date: date, issue_store_id: int | None = None) -> dict:
-    labels = CHECKLISTS[_checklist_version(checkin, business_date)]
+def _daily_view(db: Session, checkin: DailyStoreCheckin | None, business_date: date, issue_store_id: int | None = None, *, store_id: int | None = None) -> dict:
+    store_id = checkin.store_id if checkin else store_id or issue_store_id
+    version = _checklist_version(checkin, business_date)
+    if checkin is None and store_id is not None and business_date == _today():
+        version = new_checklist_version(db.scalar(select(Store.store_code).where(Store.id == store_id)))
+    labels = CHECKLISTS[version]
     by_area = {key: [] for key in labels}
     issues = {}
-    if checkin is not None and issue_store_id == checkin.store_id and settings.inspection_workflow_from is not None:
-        query = roots_query().where(DailyStoreCheckin.store_id == checkin.store_id)
+    if (issue_store_id is not None and issue_store_id == store_id and settings.inspection_workflow_from is not None
+            and (checkin is not None or business_date == _today())):
+        query = roots_query().where(DailyStoreCheckin.store_id == store_id)
         if business_date != _today():
             query = query.where(DailyStoreCheckin.id == checkin.id)
         rows = db.execute(query.order_by(DailyStoreCheckin.business_date.desc(), DailyAreaPhoto.id)).all()
@@ -241,36 +250,13 @@ def _daily_view(db: Session, checkin: DailyStoreCheckin | None, business_date: d
         "submitted_at": _utc(checkin.submitted_at).isoformat() if checkin and checkin.submitted_at else None,
         "open_issues": [issue for issue in issues.values() if issue["status"] != "closed"],
         "areas": areas, "max_photos_per_area": PHOTO_LIMIT, "inspection_ai_enabled": settings.inspection_ai_ready,
-        "meetings": [_meeting_view(db, item) for item in meetings],
+        "meetings": [*legacy_upload_views(db, store_id, business_date), *[_meeting_view(db, item) for item in meetings]],
         "completion": {
             "areas_done": sum(area["done"] for area in areas), "areas_total": len(labels),
-            "has_meeting": bool(meetings), "submitted": bool(checkin and checkin.status == "submitted"),
+            "has_meeting": day_complete(db, store_id, business_date) if store_id else False,
+            "submitted": bool(checkin and checkin.status == "submitted"),
         },
     }
-
-
-def _purge_expired(db: Session, store_id: int) -> None:
-    cutoff = datetime.now(UTC) - timedelta(days=RETENTION_DAYS)
-    old_checkins = list(db.scalars(select(DailyStoreCheckin).where(
-        DailyStoreCheckin.store_id == store_id,
-        DailyStoreCheckin.created_at < cutoff,
-    )))
-    for checkin in old_checkins:
-        photos = list(db.scalars(select(DailyAreaPhoto).where(DailyAreaPhoto.checkin_id == checkin.id)))
-        meetings = list(db.scalars(select(DailyMeetingRecording).where(DailyMeetingRecording.checkin_id == checkin.id)))
-        original_media = [db.get(MediaAsset, item.media_id) for item in [*photos, *meetings]]
-        for media in [*original_media, *followup_media_for_checkin(db, checkin)]:
-            if media and not media.deleted_at:
-                try:
-                    get_media_storage(settings).delete(media.object_key)
-                except MediaStorageError:
-                    pass
-                media.deleted_at = datetime.now(UTC)
-        for item in [*photos, *meetings]:
-            db.delete(item)
-        db.delete(checkin)
-    if old_checkins:
-        db.commit()
 
 
 def _process_meeting(meeting_id: int) -> None:
@@ -304,17 +290,17 @@ def get_daily(
     on_date: str | None = Query(None, alias="date"),
     db: Session = Depends(get_db),
     authorization: str | None = Header(None),
+    read_only: bool = False,
 ):
     staff = _current_staff(authorization, db)
     _require_admin(staff)
     store_id = _resolve_target_store_id(db, staff, None)
     business_date = _parse_day(on_date)
     is_today = business_date == _today()
-    if is_today:
-        _purge_expired(db, store_id)
-    item = _checkin(db, store_id, staff.id, business_date, create=is_today)
-    db.commit()
-    return _daily_view(db, item, business_date, staff.store_id)
+    item = _checkin(db, store_id, staff.id, business_date, create=is_today and not read_only)
+    if not read_only:
+        db.commit()
+    return _daily_view(db, item, business_date, staff.store_id, store_id=store_id)
 
 
 CAPTURE_AUDIENCE = "inspection-camera"
@@ -559,30 +545,11 @@ def save_meeting(
     staff = _current_staff(authorization, db)
     _require_admin(staff)
     store_id = _resolve_target_store_id(db, staff, None)
-    media = db.get(MediaAsset, body.media_id)
-    if not media or media.deleted_at or media.store_id != store_id or media.media_type != "audio":
-        raise HTTPException(status_code=404, detail={"code": "MEDIA_NOT_FOUND", "message": "录音不存在"})
-    checkin = _checkin(db, store_id, staff.id, _today(), create=True)
-    assert checkin is not None
-    now = datetime.now(UTC)
-    item = DailyMeetingRecording(
-        checkin_id=checkin.id, media_id=media.id, title=body.title.strip() or "晨会",
-        attendees=body.attendees.strip(), duration_seconds=body.duration_seconds,
-        transcript_status="transcribing" if settings.asr_ready else "not_configured",
-        asr_provider=settings.asr_provider if settings.asr_ready else "",
-        retention_until=now + timedelta(days=RETENTION_DAYS), created_by_staff_id=staff.id,
-    )
-    db.add(item)
-    db.flush()
-    if settings.asr_ready:
-        background.add_task(_process_meeting, item.id)
-    else:
-        item.error_message = "转写服务未配置，请联系总部配置腾讯云 ASR 密钥"
-    _audit(db, staff, "manager_daily_meeting", "daily_meeting", str(item.id), {
-        "store_id": store_id, "media_id": media.id, "duration_seconds": body.duration_seconds,
-    })
-    db.commit()
-    return _daily_view(db, checkin, checkin.business_date, staff.store_id)
+    if staff.store_id is None or staff.store_id != store_id:
+        raise HTTPException(403, detail="请使用本店店长账号")
+    day = receipt_day(db, staff, body.media_id, lambda: get_media_storage(settings))
+    checkin = _checkin(db, store_id, staff.id, day, create=False)
+    return _daily_view(db, checkin, day, store_id=store_id)
 
 
 @router.post("/meetings/{meeting_id}/retry-transcribe")
@@ -626,11 +593,11 @@ def submit_daily(db: Session = Depends(get_db), authorization: str | None = Head
                MediaAsset.deleted_at.is_(None), MediaAsset.media_type == "image").distinct()))
     missing = [f"SPA 房·{label}" if key in HUAFU_SPA_ROOMS else label
                for key, label in labels.items() if key not in photographed]
-    meeting = db.scalar(select(DailyMeetingRecording.id).where(DailyMeetingRecording.checkin_id == checkin.id).limit(1))
-    if missing or meeting is None:
+    has_meeting = day_complete(db, store_id, checkin.business_date)
+    if missing or not has_meeting:
         raise HTTPException(409, detail={
-            "code": "DAILY_INCOMPLETE", "message": "请补齐" + "、".join(missing + ([] if meeting else ["晨会录音"])),
-            "areas_done": len(labels) - len(missing), "areas_total": len(labels), "has_meeting": meeting is not None,
+            "code": "DAILY_INCOMPLETE", "message": "请补齐" + "、".join(missing + ([] if has_meeting else ["有效会议录音"])),
+            "areas_done": len(labels) - len(missing), "areas_total": len(labels), "has_meeting": has_meeting,
         })
     checkin.checklist_version = version
     checkin.status = "submitted"

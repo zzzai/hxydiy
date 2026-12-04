@@ -1,22 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Spin } from 'antd';
-import { ArrowLeftOutlined, AudioOutlined, StopOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { client, getManagerDaily, retryManagerMeetingTranscription, saveManagerMeeting, uploadMedia } from '../api';
+import { client, retryManagerMeetingTranscription, getStaff } from '../api';
+import { getSessionEpoch, subscribeSessionEpoch } from '../wecomSession';
 import { useTechnicianSession } from './useTechnicianSession';
-import { WavRecorder } from './wavRecorder';
+import MeetingCapture, { duration } from './MeetingCapture';
+import MeetingReview, { OriginalPlayback } from './MeetingReview';
+import { recordingBase, type MeetingSession } from './meetingRecordingApi';
+import './meeting-recordings.css';
 import './manager-p0.css';
 
 type Media = { id: number; url: string };
 type Meeting = { id: number; title: string; duration_seconds: number; created_at: string; media: Media | null;
   transcript_status: string; transcript_text: string; error_message: string };
-type Day = { business_date: string; meetings: Meeting[] };
-type Clip = { file: File; duration: number; businessDate: string; mediaId?: number };
-
-function duration(seconds: number) {
-  return [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':');
-}
-
 function Playback({ media }: { media: Media }) {
   const current = useTechnicianSession();
   const [url, setUrl] = useState('');
@@ -61,132 +58,87 @@ function SavedMeeting({ meeting, refresh }: { meeting: Meeting; refresh: () => P
   </article>;
 }
 
+function subscribeIdentity(listener: () => void) {
+  const stop = subscribeSessionEpoch(listener);
+  window.addEventListener('storage', listener);
+  return () => { stop(); window.removeEventListener('storage', listener); };
+}
+function identity() {
+  const staff = getStaff();
+  return [getSessionEpoch(), staff?.role, staff?.id, staff?.store_id].join('/');
+}
 export default function ManagerRecordingsPage() {
+  const key = useSyncExternalStore(subscribeIdentity, identity);
+  const staff = getStaff();
+  if (staff?.role !== 'manager' || !staff.id || !staff.store_id) return <p role="alert">请以本店店长身份重新进入。</p>;
+  return <RecordingsRoom key={key} />;
+}
+function RecordingsRoom() {
   const navigate = useNavigate();
   const location = useLocation();
   const current = useTechnicianSession();
+  const staff = getStaff();
+  const store = staff?.store_id;
   const [date, setDate] = useState('');
   const [today, setToday] = useState('');
-  const [day, setDay] = useState<Day | null>(null);
+  const [day, setDay] = useState<{business_date: string; meetings: Meeting[]; sessions: MeetingSession[]; complete: boolean} | null>(null);
   const [readError, setReadError] = useState(false);
-  const readVersion = useRef(0);
-  const [phase, setPhase] = useState<'idle' | 'opening' | 'recording' | 'saving'>('idle');
-  const [seconds, setSeconds] = useState(0);
-  const [note, setNote] = useState('');
-  const [clip, setClip] = useState<Clip | null>(null);
-  const recording = useRef<WavRecorder | null>(null);
-  const saving = useRef(false);
-
+  const [parent, setParent] = useState<string|null>(null);
+  const [busy, setBusy] = useState(false);
+  const version = useRef(0);
   const refresh = useCallback(async () => {
-    const version = ++readVersion.current;
+    const sequence = ++version.current;
+    const valid = () => current() && sequence === version.current && getStaff()?.store_id === store && getStaff()?.id === staff?.id;
     try {
-      const { data } = await getManagerDaily(date || undefined);
-      if (!current() || version !== readVersion.current) return;
-      setDay(data); setReadError(false);
+      const {data} = await client.get<{business_date:string; store_id:number; items: MeetingSession[]; legacy_count:number; legacy_recordings:Meeting[]; day_complete:boolean}>(
+        recordingBase, { params: date ? {date} : undefined });
+      if (!valid()) return;
+      if (data.store_id !== store || (date && data.business_date !== date) || !Array.isArray(data.items) ||
+          data.items.some(row => row.store_id !== store || row.business_date !== data.business_date)) throw new Error('会议归属不符');
+      const meetings = data.legacy_recordings ?? [];
+      if (!Array.isArray(meetings) || meetings.length !== data.legacy_count) throw new Error('历史会议清单不完整');
       if (!date) setToday(data.business_date);
-    } catch {
-      if (current() && version === readVersion.current) setReadError(true);
-    }
-  }, [date, current]);
+      setDay({business_date:data.business_date, meetings, sessions:data.items, complete:data.day_complete}); setReadError(false);
+    } catch { if (valid()) setReadError(true); }
+  }, [date, store, staff?.id, current]);
+  useEffect(() => { void refresh(); return () => { ++version.current; }; }, [refresh]);
+  const pending = day?.sessions.some(row => row.status === 'saved' && row.quality === 'pending') || day?.meetings.some(m => m.transcript_status === 'transcribing');
   useEffect(() => {
-    void refresh();
-    return () => { ++readVersion.current; };
-  }, [refresh]);
-  const transcribing = day?.meetings.some(meeting => meeting.transcript_status === 'transcribing');
-  useEffect(() => {
-    if (!transcribing) return;
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
-    return () => window.clearInterval(timer);
-  }, [transcribing, refresh]);
-  useEffect(() => () => {
-    const instance = recording.current;
-    recording.current = null;
-    if (instance?.active) void instance.stop();
-  }, []);
-  useEffect(() => {
-    if (phase !== 'recording') return;
-    const timer = window.setInterval(() => setSeconds(value => value + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [phase]);
-
-  const start = async () => {
-    if (recording.current || saving.current || clip) return;
-    const instance = new WavRecorder();
-    recording.current = instance;
-    setPhase('opening'); setNote(''); setSeconds(0);
-    try {
-      await instance.start();
-      if (!current() || recording.current !== instance) { await instance.stop(); return; }
-      setPhase('recording');
-    } catch {
-      await instance.stop().catch(() => undefined);
-      if (current()) {
-        recording.current = null; setPhase('idle');
-        setNote('无法使用麦克风，请允许麦克风权限后重试。');
-      }
-    }
-  };
-  const persist = async (take: Clip) => {
-    if (saving.current) return;
-    saving.current = true; setPhase('saving'); setNote('');
-    try {
-      if (take.mediaId === undefined) {
-        const uploaded = await uploadMedia(take.file, 'meeting_audio');
-        take.mediaId = uploaded.data.id;
-      } else {
-        const { data } = await getManagerDaily(take.businessDate);
-        if (!current()) return;
-        if ((data.meetings as Meeting[]).some(item => item.media?.id === take.mediaId)) {
-          setClip(null); setNote('录音已保存'); await refresh(); return;
-        }
-      }
-      if (!current()) return;
-      await saveManagerMeeting({ media_id: take.mediaId!, duration_seconds: take.duration, title: '晨会' });
-      if (current()) { setClip(null); setNote('录音已保存'); await refresh(); }
-    } catch {
-      if (current()) { setClip(take); setNote('录音保留在本页，请重试保存。'); }
-    } finally {
-      saving.current = false;
-      if (current()) setPhase('idle');
-    }
-  };
-  const stop = async () => {
-    const instance = recording.current;
-    if (!instance || !day || phase !== 'recording') return;
-    recording.current = null; setPhase('saving');
-    try {
-      const take = await instance.stop();
-      if (current()) await persist({ file: new File([take.blob], 'meeting.wav', { type: 'audio/wav' }), duration: take.duration, businessDate: day.business_date });
-    } catch {
-      if (current()) { setPhase('idle'); setNote('未能保存这段录音，请重新录制。'); }
-    }
-  };
+    const focus = () => { if (!document.hidden) void refresh(); };
+    window.addEventListener('focus', focus); document.addEventListener('visibilitychange', focus);
+    const timer = pending ? window.setInterval(focus, 20000) : undefined;
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', focus); };
+  }, [pending, refresh]);
   const switchDate = (value: string) => {
     const next = value === today ? '' : value;
-    if (next !== date) { ++readVersion.current; setDay(null); setReadError(false); setNote(''); setDate(next); }
+    if (next !== date) { ++version.current; setReadError(false); setDay(null); setDate(next); }
   };
-  const busy = phase !== 'idle' || !!clip;
   const goBack = () => {
     if (location.state?.fromWorkbench) navigate(-1);
     else navigate('/store', { replace: true });
   };
+  const records = day?.sessions.filter(row => row.status === 'saved');
+  const partials = day?.sessions.filter(row => row.status === 'open' && row.parts.length);
   return <section className="manager-p0-page manager-recordings">
-    <header className="manager-p0-head"><div><button type="button" className="manager-p0-back" aria-label="返回" onClick={goBack}><ArrowLeftOutlined /> 返回</button><h1>晨会录音</h1></div></header>
+    <header className="manager-p0-head"><div><button type="button" className="manager-p0-back" aria-label="返回" onClick={goBack}><ArrowLeftOutlined /> 返回</button><h1>每日会议录音</h1></div></header>
     <div className="manager-p0-stack">
-      {!date && day && <section className="manager-p0-card" aria-label="录制晨会">
-        {phase === 'recording' ? <div className="manager-p0-recording"><span className="manager-p0-recording-dot" /><strong>{duration(seconds)}</strong><Button danger icon={<StopOutlined />} onClick={() => void stop()}>结束并保存</Button></div>
-          : clip ? <Button type="primary" loading={phase === 'saving'} onClick={() => void persist(clip)}>重试保存</Button>
-          : <Button type="primary" size="large" icon={<AudioOutlined />} loading={phase !== 'idle'} onClick={() => void start()}>{phase === 'opening' ? '正在打开麦克风' : phase === 'saving' ? '正在保存录音' : '开始录音'}</Button>}
-        {note && <p role="status">{note}</p>}
-      </section>}
+      {!date && staff?.id && store && <MeetingCapture key={staff.id + '/' + store} staffId={staff.id} storeId={store}
+        parent={parent} storeName={staff.store_name || '本店'} onBusy={setBusy} saved={() => { setParent(null); void refresh(); }} />}
       <section className="manager-p0-card" aria-label="录音记录">
         <div className="manager-p0-card-head"><h2>录音记录</h2>{today && <input aria-label="录音日期" type="date" max={today} disabled={busy} value={date || today} onChange={e => switchDate(e.target.value)} />}</div>
         {date && <Button size="small" onClick={() => switchDate('')}>回到今天</Button>}
         {readError && <p role="alert">无法读取录音。<Button size="small" onClick={() => void refresh()}>重新加载</Button></p>}
         {!day && !readError && <Spin aria-label="正在读取录音" />}
-        {day && (day.meetings.length ? day.meetings.map(meeting => <SavedMeeting key={meeting.id} meeting={meeting} refresh={refresh} />)
-          : <p className="manager-p0-muted">{date ? '当天没有录音' : '今天还没有录音'}</p>)}
-        {day && day.meetings.length > 0 && <small className="manager-p0-fine">音频和文字稿保留 90 天</small>}
+        {day && <><p>{day.complete ? '当日例会已计入' : '当日例会尚未计入'}</p>
+          {records?.map(row => <MeetingReview key={row.capture_id} row={row} refresh={refresh} replace={() => {
+            if (busy) return;
+            setParent(row.capture_id); switchDate(''); window.scrollTo({top:0, behavior:'smooth'});
+          }} />)}
+          {partials?.map(row => <details key={row.capture_id}><summary>已上传 {row.parts.length} 段，尚未签收完整会议</summary>
+            <p>请在开录设备核对本机草稿，再保存整场。</p>{row.parts.map(p => <div key={p.index}><p>第 {p.index + 1} 段</p><OriginalPlayback part={p} /></div>)}</details>)}
+          {day.meetings.map(meeting => <SavedMeeting key={meeting.id} meeting={meeting} refresh={refresh} />)}
+          {!records?.length && !partials?.length && !day.meetings.length && <p className="manager-p0-muted">{date ? '当天没有录音' : '今天还没有录音'}</p>}
+          <small className="manager-p0-fine">音频和文字稿保留 90 天</small></>}
       </section>
     </div>
   </section>;

@@ -3,7 +3,7 @@ export type FollowupPanelProps = { token: string; taskId?: string; deliveryId?: 
 export type Status = 'pending' | 'awaiting_reply' | 'replied' | 'closed' | 'stopped';
 export type Channel = 'phone' | 'in_person';
 export type Followup = {
-  id: string; version: number; status: Status; due_at: string | null; owner_label: string;
+  id: string; version: number; status: Status; last_contact_result?: 'not_reached' | 'awaiting_reply' | 'replied' | null; due_at: string | null; owner_label: string;
   owner_role: FollowupRole; owned: boolean; available: boolean; member_label: string; reason: string; channel: Channel | null;
 };
 export type Detail = Followup & {
@@ -22,7 +22,7 @@ export const statuses: Record<Status, string> = {
   pending: '待联系', awaiting_reply: '已联系待回复', replied: '已回复', closed: '无需再联系', stopped: '已停止联系',
 };
 export const historyLabels: Record<string, string> = {
-  created: '建立约定', assign: '店长转派', handoff: '移交店长', returned_to_manager: '原店店长接手',
+  not_reached: '未联系上', created: '建立约定', assign: '店长转派', handoff: '移交店长', returned_to_manager: '原店店长接手',
   authority_ended: '联系授权结束', do_not_contact: '顾客要求本店不再联系', ...statuses,
 };
 

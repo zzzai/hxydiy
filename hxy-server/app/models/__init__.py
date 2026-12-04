@@ -88,3 +88,6 @@ __all__.extend([
     "MembershipConsumptionBill",
     "MembershipConsumptionLine",
 ])
+
+from app.models.meeting_session import DailyMeetingPart, DailyMeetingSession
+__all__.extend(["DailyMeetingPart", "DailyMeetingSession"])

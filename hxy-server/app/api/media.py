@@ -6,21 +6,29 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from jose import JWTError, jwt
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.admin import _current_staff, normalize_staff_role
-from app.api.admin_v2 import _audit, _staff_store_id
+from app.api.admin_v2 import _audit, _require_admin, _staff_store_id
+from app.services.legacy_meeting_upload import save_clip
 from app.core.config import settings
 from app.db.session import get_db
-from app.models import Addon, MediaAsset, PageContent, Product, Project, Staff, Store
+from app.models import DailyMeetingPart, DailyMeetingSession, Addon, MediaAsset, PageContent, Product, Project, Staff, Store
 from app.services.media_storage import MediaStorageError, get_media_storage as _build_media_storage
 
 router = APIRouter(prefix="/admin/media", tags=["admin-media"])
+
+
+def _require_unreserved_purpose(purpose: str):
+    if purpose in {"meeting_audio", "meeting_part"}:
+        raise HTTPException(409, detail={"code": "MEETING_CLIENT_UPGRADE",
+                                        "message": "请从每日会议录音开始并保存原声"})
 
 
 def _is_headquarters_admin(staff: Staff) -> bool:
@@ -28,8 +36,6 @@ def _is_headquarters_admin(staff: Staff) -> bool:
     return getattr(staff, "role", None) == "admin" and getattr(staff, "store_id", None) is None
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
-AUDIO_TYPES = {"audio/wav": ".wav"}
-AUDIO_PURPOSES = {"meeting_audio"}
 EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "audio/wav": ".wav"}
 FILENAME_EXTENSIONS = {"image/jpeg": {".jpg", ".jpeg"}, "image/png": {".png"}, "image/webp": {".webp"}, "image/gif": {".gif"}}
 FORMAT_CONTENT_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
@@ -223,38 +229,32 @@ async def upload_media(
         raise HTTPException(status_code=503, detail="生产媒体存储必须配置七牛云")
     if not db.get(Store, target_store_id):
         raise HTTPException(status_code=404, detail="门店不存在")
-    is_audio = purpose in AUDIO_PURPOSES
-    if is_audio:
-        if file.content_type not in AUDIO_TYPES:
-            raise HTTPException(status_code=415, detail="晨会录音仅支持 WAV")
-        original_name = Path(file.filename or "meeting.wav").name
-        if not original_name or len(original_name) > 255:
-            raise HTTPException(status_code=400, detail="文件名无效")
-        if Path(original_name).suffix.lower() != ".wav":
-            raise HTTPException(status_code=415, detail="录音文件扩展名必须为 .wav")
-        content = await file.read(settings.media_audio_max_size_bytes + 1)
-        if len(content) > settings.media_audio_max_size_bytes:
-            raise HTTPException(status_code=413, detail="录音不能超过 40MB")
-        if len(content) < 44 or content[:4] != b"RIFF" or content[8:12] != b"WAVE":
-            raise HTTPException(status_code=415, detail="录音内容无效")
-        content_type = "audio/wav"
-        extension = AUDIO_TYPES[content_type]
-        media_type = "audio"
-    else:
-        if file.content_type not in ALLOWED_TYPES:
-            raise HTTPException(status_code=415, detail="仅支持 JPG、PNG、WebP 或 GIF 图片")
-        original_name = Path(file.filename or "upload").name
-        if not original_name or len(original_name) > 255:
-            raise HTTPException(status_code=400, detail="文件名无效")
-        if Path(original_name).suffix.lower() not in FILENAME_EXTENSIONS[file.content_type]:
-            raise HTTPException(status_code=415, detail="文件扩展名与图片类型不一致")
-        content = await file.read(settings.media_max_size_bytes + 1)
-        if len(content) > settings.media_max_size_bytes:
-            raise HTTPException(status_code=413, detail="图片不能超过 5MB")
-        _validate_image_content(content, file.content_type)
-        content_type = file.content_type
-        extension = EXTENSIONS[content_type]
-        media_type = "image"
+    if purpose == "meeting_audio":
+        _require_admin(staff)
+        if staff.store_id is None or staff.store_id != target_store_id:
+            raise HTTPException(403, detail="请使用本店店长账号")
+        if file.content_type not in {"audio/wav", "audio/x-wav"}:
+            raise HTTPException(415, detail="旧录音仅接受 WAV 原音")
+        data = await file.read(settings.media_audio_max_size_bytes + 1)
+        if len(data) > settings.media_audio_max_size_bytes:
+            raise HTTPException(413, detail="单段原声超过上传上限")
+        media = await run_in_threadpool(save_clip, db, staff, data, _storage_or_http())
+        return _view(media)
+    _require_unreserved_purpose(purpose)
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(status_code=415, detail="仅支持 JPG、PNG、WebP 或 GIF 图片")
+    original_name = Path(file.filename or "upload").name
+    if not original_name or len(original_name) > 255:
+        raise HTTPException(status_code=400, detail="文件名无效")
+    if Path(original_name).suffix.lower() not in FILENAME_EXTENSIONS[file.content_type]:
+        raise HTTPException(status_code=415, detail="文件扩展名与图片类型不一致")
+    content = await file.read(settings.media_max_size_bytes + 1)
+    if len(content) > settings.media_max_size_bytes:
+        raise HTTPException(status_code=413, detail="图片不能超过 5MB")
+    _validate_image_content(content, file.content_type)
+    content_type = file.content_type
+    extension = EXTENSIONS[content_type]
+    media_type = "image"
     object_key = f"stores/{target_store_id}/media/{uuid4().hex}{extension}"
     storage = _storage_or_http()
     try:
@@ -287,6 +287,7 @@ def create_direct_upload(
 ):
     staff = _current_staff(authorization, db)
     _require_media_writer(staff)
+    _require_unreserved_purpose(request.purpose)
     target_store_id = _media_store_id(staff, request.store_id)
     if not db.get(Store, target_store_id):
         raise HTTPException(status_code=404, detail="门店不存在")
@@ -322,6 +323,7 @@ def complete_direct_upload(
     staff = _current_staff(authorization, db)
     _require_media_writer(staff)
     ticket = _decode_direct_upload_ticket(request.ticket, staff)
+    _require_unreserved_purpose(ticket["purpose"])
     target_store_id = _media_store_id(staff, int(ticket["store_id"]))
     original_name = _validate_image_metadata(ticket["original_name"], ticket["content_type"], int(ticket["size_bytes"]))
     storage = _direct_storage_or_http()
@@ -379,6 +381,7 @@ def list_media(
     target_store_id = _media_store_id(staff, store_id)
     storage = _storage_or_http()
     query = select(MediaAsset).where(MediaAsset.store_id == target_store_id, MediaAsset.deleted_at.is_(None)).order_by(MediaAsset.id.desc())
+    query = query.where(MediaAsset.purpose != "meeting_part")
     if purpose:
         query = query.where(MediaAsset.purpose == purpose)
     items = list(db.scalars(query))
@@ -392,6 +395,18 @@ def get_media_content(media_id: int, db: Session = Depends(get_db), authorizatio
     if not media or media.deleted_at or (not _is_headquarters_admin(staff) and media.store_id != _media_store_id(staff, None)):
         raise HTTPException(status_code=404, detail="媒体不存在")
     storage = _storage_or_http()
+    if media.purpose == "meeting_part":
+        _require_media_writer(staff)
+        receipt = db.scalar(select(DailyMeetingSession.capture_id).join(DailyMeetingPart)
+            .where(DailyMeetingPart.media_id == media.id, DailyMeetingSession.store_id == staff.store_id,
+                   DailyMeetingSession.store_id == media.store_id, DailyMeetingSession.retention_until > datetime.now(timezone.utc)))
+        if not receipt:
+            raise HTTPException(404, detail="本店没有可回听的原声")
+        try:
+            content = storage.read(media.object_key, settings.media_audio_max_size_bytes)
+        except (MediaStorageError, OSError):
+            raise HTTPException(503, detail="原声暂不可用") from None
+        return Response(content, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
     public_url = storage.url(media.object_key)
     if public_url:
         return RedirectResponse(public_url, status_code=307)
@@ -410,6 +425,8 @@ def delete_media(media_id: int, db: Session = Depends(get_db), authorization: st
     media = db.get(MediaAsset, media_id)
     if not media or media.deleted_at or (not _is_headquarters_admin(staff) and media.store_id != _media_store_id(staff, None)):
         raise HTTPException(status_code=404, detail="媒体不存在")
+    if media.purpose == "meeting_part":
+        raise HTTPException(409, detail={"code": "MEDIA_IN_USE", "message": "已签收的会议原声按留存期管理"})
     references = _media_references(db, media)
     if references:
         raise HTTPException(

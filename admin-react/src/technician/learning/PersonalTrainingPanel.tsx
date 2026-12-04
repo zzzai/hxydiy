@@ -17,7 +17,7 @@ type Bootstrap = {
   courses: Course[];
   assignableCourses: Array<{ id: string; version: string }>;
 };
-type Props = { deliveryId?: string; onOpenLearning?: (assignmentId: string, dailyPlanId: string) => void };
+type Props = { focusGoal?: string; deliveryId?: string; onOpenLearning?: (assignmentId: string, dailyPlanId: string) => void };
 type Result = { outcome: string; observation_id: string; message?: string };
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 const labels: Record<string, string> = {
@@ -25,7 +25,7 @@ const labels: Record<string, string> = {
   unknown: '结果待核查', blocked: '需核对账号', cancelled: '已停止',
 };
 
-export default function PersonalTrainingPanel({ deliveryId, onOpenLearning }: Props) {
+export default function PersonalTrainingPanel({ focusGoal, deliveryId, onOpenLearning }: Props) {
   const staff = getStaff();
   const identity = `${staff?.id}:${staff?.store_id}:${staff?.role}`;
   const manager = staff?.role === 'manager';
@@ -92,6 +92,8 @@ export default function PersonalTrainingPanel({ deliveryId, onOpenLearning }: Pr
       if (current.current === identity) setBusy(false);
     }
   };
+  const goalRef = useRef<HTMLElement>(null);
+  useEffect(() => { if (!loading && focusGoal) goalRef.current?.scrollIntoView({block: 'start'}); }, [focusGoal, loading]);
   const clearObservation = () => { setContext(''); setStrength(''); setAction(''); };
   const observe = () => run(async () => {
     const { data } = await client.post<Result>('/personal-training/automatic', {
@@ -181,7 +183,7 @@ export default function PersonalTrainingPanel({ deliveryId, onOpenLearning }: Pr
     </details>}
 
     {!loading && goals.length === 0 && <div className="personal-training__empty">暂时没有个人训练安排</div>}
-    {goals.map((goal) => <article className="personal-training__goal" key={goal.id}>
+    {goals.map((goal) => <article className="personal-training__goal" key={goal.id} ref={goal.id === focusGoal ? goalRef : undefined}>
       <div className="personal-training__goal-head">
         <span>{manager ? bootstrap?.roster.find((item) => item.id === goal.staff_id)?.name || '原门店伙伴' : '本次训练'}</span>
         <span>{goal.status === 'active' ? '进行中' : goal.status === 'complete' ? '已完成' : '已结束'}</span>

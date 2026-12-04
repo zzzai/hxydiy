@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.domain.inspection_checklist import CHECKLISTS
 from app.models import DailyAreaPhoto, DailyAreaPhotoReview, DailyStoreCheckin, MediaAsset, Store
 from app.services.inspection_issues import PROBLEMS, STORE_CODES, followups_by_root, roots_query, verdict
+from app.services.meeting_weekly import meeting_line, summarize_meeting_week
 from app.services.learning_weekly import LEARNING_LINE, learning_lines, summarize_learning_week
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -97,6 +98,7 @@ def summarize_week(db, start: date, *, as_of: datetime, include_learning=True):
             elif utc(completed.finished_at) >= beginning:
                 data["closed"] += 1
         if include_learning:
+            data["meeting"] = summarize_meeting_week(db, store.id, start, cutoff)
             data["learning"] = summarize_learning_week(db, store.id, beginning, cutoff)
         result[store.store_code] = data
     return result
@@ -135,6 +137,8 @@ def weekly_text(db, start, *, as_of):
             lines.append(f"能判断现场的照片中，需整改 {row['fix']}/{judged} 张，上周 {old['fix']}/{old_judged} 张。")
         elif judged:
             lines.append("上周缺少可比较的初审照片。")
+        if row.get("meeting"):
+            lines.append(meeting_line(row["meeting"]))
         lines.extend(learning[code][1])
     return "\n".join(lines)
 

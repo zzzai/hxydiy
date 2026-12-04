@@ -138,7 +138,7 @@ client.defaults.adapter = async config => {
   if (method === 'get' && path === '/staff-workbench/capabilities') {
     const staff = getStaff();
     if (scenario === 'expired' || !staff) return fail(401, '合成会话已失效');
-    return ok({ staff_id: staff.id, store_id: staff.store_id, training: false, feedback: false, followups: false });
+    return ok({ staff_id: staff.id, store_id: staff.store_id, training: false, feedback: false, followups: scenario.startsWith('agenda') });
   }
   if (path.startsWith('/technician/')) {
     ++stats.technicianCalls;
@@ -147,6 +147,30 @@ client.defaults.adapter = async config => {
     if (path === '/technician/my-tasks') return ok({ items: [] });
     ++stats.unexpected; return fail(403, '合成守卫：未列入白名单');
   }
+  if (method === 'get' && path === '/admin/v2/manager/today') {
+    const staff = getStaff()!;
+    const snapshot = {staff_id: staff.id, store_id: staff.store_id, business_date: inspectionDay, as_of: inspectionDay + 'T10:00:00+08:00',
+      areas: inspectionAreas.filter(a => !a.photos.length).map(({key,label}) => ({key,label})), issues: [],
+      followups_available: scenario.startsWith('agenda'), followups: scenario.startsWith('agenda') ? [{id:'scoped-' + staff.store_id, version:1, status:'pending', owned:true, available:true,
+        owner_role:'manager', owner_label:staff.name, member_label:'约定顾客' + staff.store_id, reason:'核对已约时间',
+        due_at:inspectionDay + 'T09:00:00+08:00', channel:'in_person'}] : []};
+    if (scenario === 'agenda-race' && staff.store_id === 1) await wait(2000);
+    return ok(snapshot);
+  }
+  if (method === 'get' && path === '/admin/v2/manager/daily/recordings') {
+    const staff = getStaff()!;
+    return ok({store_id:staff.store_id, business_date: inspectionDay, day_complete: scenario.startsWith('agenda'),
+      legacy_count:0, items: scenario.startsWith('agenda') ? [{capture_id:'saved',store_id:staff.store_id,business_date:inspectionDay,
+        status:'saved',quality:'valid',parts:[],evidence:[],decision:{note:'核对当班用品',owner:'当班店长',due:inspectionDay}}] : []});
+  }
+  if (method === 'get' && path === '/admin/v2/manager/supply/shelf') return ok({
+    store_id:getStaff()!.store_id,store_code:'synthetic',available:true,stale:false,as_of:inspectionDay+'T10:00:00+08:00',
+    products: config.params?.summary ? [] : [{code:'P1',name:'测试耗材',spec:'50g',unit:'盒',category:'护理',image:null}],
+    orders:scenario.startsWith('agenda') ? [{number:'测试供货单',status:'SHIPPED',updated_at:inspectionDay,
+      lines: config.params?.summary ? [] : [{name:'测试耗材',code:'P1',unit:'盒',ordered:2,shipped:2}]}] : []});
+  if (method === 'get' && path === '/admin/v2/users') return ok({items:[{id:13,nickname:'合成会员',phone_masked:'138****1234',has_store_membership:true}],total:1});
+  if (method === 'get' && path === '/admin/v2/users/13/membership-entitlements') return ok({active:true,store_id:getStaff()!.store_id,
+    legacy_active:true,cards:[]});
   if (path === '/admin/login') return ok({ token: 'synthetic-manager', staff: { ...manager, role: 'store_manager' }, workspaces: [], selector_token: null });
   if (scenario === 'expired') return fail(401, '合成会话已失效');
   if (method === 'get' && path === '/admin/v2/service-anomalies') return ok({ items: [], total: 0 });

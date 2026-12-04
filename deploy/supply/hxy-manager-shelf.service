@@ -1,0 +1,22 @@
+[Unit]
+Description=Refresh HXY store order and merchandise snapshot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=hxy-shelf-pull
+Group=hxy-shelf-pull
+ExecStart=/usr/bin/python3 -Es /usr/local/lib/hxy-manager-shelf/pull_shelf.py
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/hxy-manager-shelf
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+LimitFSIZE=16M
+TimeoutStartSec=100

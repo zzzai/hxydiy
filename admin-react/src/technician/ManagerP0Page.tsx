@@ -3,12 +3,16 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { WorkbenchAccess } from './workbenchAccess';
 import { Button, Input, Modal, message } from 'antd';
 import { ArrowLeftOutlined, DownloadOutlined, HomeOutlined, ReloadOutlined, ShopOutlined, GiftOutlined, UserOutlined } from '@ant-design/icons';
-import { createHalfPriceCouponLink, getManagerDaily, getManagerTeam, getManagerWorkbench, getStaff } from '../api';
+import { createHalfPriceCouponLink, getManagerDaily, getStaff } from '../api';
 import { createCouponPoster } from './couponPoster';
 import { parseInspectionId, takeManagerPendingInspection, parseManagerReview, takeManagerPendingOrder, takeManagerPendingReview, type PendingReview } from '../wecomSession';
 import { useTechnicianSession } from './useTechnicianSession';
-import { isMobileManager } from './managerMobile';
-import ManagerTodayHomeView from './ManagerTodayHomeView';
+import ManagerMemberLookup from './ManagerMemberLookup';
+import ManagerSupplyShelf from './ManagerSupplyShelf';
+import ManagerStorePage from './ManagerStorePage';
+import { managerAgenda, type Task } from './managerAgenda';
+import { useManagerAgenda } from './useManagerAgenda';
+import ManagerTodayHomeView, { AgendaStatus, Handoff } from './ManagerTodayHomeView';
 import ManagerDailyOpsView from './ManagerDailyOpsView';
 import ManagerTeamView from './ManagerTeamView';
 import ManagerPositionView from './ManagerPositionView';
@@ -20,21 +24,35 @@ import ManagerCouponHistoryView from './ManagerCouponHistoryView';
 import './manager-mobile.css';
 import './manager-p0.css';
 import './manager-home.css';
+import './manager-agenda.css';
 
-type Tab = 'today' | 'floor' | 'coupons' | 'me';
-type Subview = 'orders' | 'tasks' | 'reviews' | 'coupons' | 'coupon-history' | 'ops' | null;
+type Tab = 'today' | 'members' | 'team' | 'store';
+type StoreSection = 'inspection' | 'shelf' | 'business';
+type Subview = 'orders' | 'tasks' | 'reviews' | 'coupons' | 'coupon-history' | 'ops' | 'positions' | 'selections' | 'handoff' | null;
 
 export default function ManagerP0Page({ workbenchAccess, learningEnabled = false }: { workbenchAccess?: WorkbenchAccess; learningEnabled?: boolean } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
-  const openRecordings = () => navigate('/store/recordings', { state: { fromWorkbench: true } });
   const current = useTechnicianSession();
   const storeId = Number(getStaff()?.store_id || 0);
-  const [tab, setTab] = useState<Tab>('today');
-  const [subview, setSubview] = useState<Subview>(location.state?.resumeInspection ? 'ops' : null);
+  const staffId = Number(getStaff()?.id);
+  const resume = location.state?.managerScope === staffId + '/' + storeId ? location.state : null;
+  const [tab, setTab] = useState<Tab>(resume?.tab || 'today');
+  const [section, setSection] = useState<StoreSection>(resume?.section || 'inspection');
+  const [memberSection, setMemberSection] = useState<'followups' | 'coupons' | 'reviews'>(resume?.memberSection || 'followups');
+  const [subview, setSubview] = useState<Subview>(resume?.subview || (location.state?.resumeInspection ? 'ops' : null));
   const [daily, setDaily] = useState<Awaited<ReturnType<typeof getManagerDaily>>['data'] | null>(null);
-  const [team, setTeam] = useState<Awaited<ReturnType<typeof getManagerTeam>>['data'] | null>(null);
-  const [workbench, setWorkbench] = useState<Awaited<ReturnType<typeof getManagerWorkbench>>['data'] | null>(null);
+  const [areaFocus, setAreaFocus] = useState<string>();
+  const [techFocus, setTechFocus] = useState<number>();
+  const [supplyOrder, setSupplyOrder] = useState<string>();
+  const agenda = useManagerAgenda(staffId, storeId, !!workbenchAccess?.value?.training, !subview || subview === 'handoff');
+  const tasks = managerAgenda(agenda.snapshot, agenda.team?.technicians ?? [], agenda.goals, agenda.supply);
+  const openExternal = (path: string) => {
+    const origin = { managerScope: staffId + '/' + storeId, tab, section, memberSection, subview };
+    navigate(location.pathname + location.search, {replace: true, state: origin});
+    navigate(path, {state: {fromWorkbench: true, managerOrigin: origin}});
+  };
+  const openRecordings = () => openExternal('/store/recordings');
   const [loading, setLoading] = useState(true);
   const [couponShare, setCouponShare] = useState<{ link: string; issued: number; remaining: number; limit: number } | null>(null);
   const [posterUrl, setPosterUrl] = useState('');
@@ -47,7 +65,6 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   const [couponToken, setCouponToken] = useState('');
   const [inspectionFocus, setInspectionFocus] = useState<number | null>(null);
   const [reviewFocus, setReviewFocus] = useState<PendingReview | null>(null);
-  const [ordersRefresh, setOrdersRefresh] = useState(0);
   const uiState = useRef({ tab, subview });
   uiState.current = { tab, subview };
 
@@ -56,7 +73,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     // front of the app so a swipe closes the current sheet/subview instead of
     // falling back to the WeCom login/verification page.
     const pushGuard = () => window.history.pushState({ ...(window.history.state || {}), hxyManagerGuard: true }, '', window.location.href);
-    pushGuard();
+    if (!window.history.state?.hxyManagerGuard) pushGuard();
     const onPop = () => {
       const current = uiState.current;
       if (current.subview) setSubview(null);
@@ -66,60 +83,46 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
-  const loadingRef = useRef(false);
   const dailyRead = useRef(0);
-  const refreshInspection = async () => {
+  const refreshInspection = useCallback(async () => {
     const version = ++dailyRead.current;
     try {
       const response = await getManagerDaily();
       if (current() && version === dailyRead.current) setDaily(response.data);
     } catch {
-      if (current()) message.warning('暂时无法刷新巡检照片，请稍后刷新');
-    }
-  };
-
-  const load = useCallback(async (silent = false) => {
-    if (!current() || !isMobileManager(getStaff()) || loadingRef.current) return;
-    loadingRef.current = true;
-    const version = ++dailyRead.current;
-    if (!silent) setLoading(true);
-    try {
-      const [dailyResponse, teamResponse, workbenchResponse] = await Promise.all([
-        getManagerDaily(), getManagerTeam(), getManagerWorkbench(),
-      ]);
-      if (!current()) return;
-      if (version === dailyRead.current) setDaily(dailyResponse.data);
-      setTeam(teamResponse.data); setWorkbench(workbenchResponse.data);
-    } catch {
-      // Keep the last successful snapshot; the page remains usable offline.
+      if (current() && version === dailyRead.current) setDaily(null);
     } finally {
-      loadingRef.current = false;
-      if (current()) setLoading(false);
+      if (current() && version === dailyRead.current) setLoading(false);
     }
   }, [current]);
-
-  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') void load(true); };
+    if (subview !== 'ops') return;
+    setLoading(true); setDaily(null);
+    void refreshInspection();
+    const refresh = () => { if (!document.hidden) void refreshInspection(); };
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [load]);
+    return () => {
+      ++dailyRead.current; window.clearInterval(timer);
+      window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [refreshInspection, subview]);
 
   useEffect(() => {
+    if (resume?.openHandoff) { setSubview('handoff'); return; }
     const params = new URLSearchParams(window.location.search);
     const pendingInspection = takeManagerPendingInspection();
     const issue = parseInspectionId(params.get('inspection')) ?? pendingInspection;
-    if (issue) { setInspectionFocus(issue); setSubview('ops'); return; }
+    if (issue) { setTab('store'); setInspectionFocus(issue); setSubview('ops'); return; }
     const coupon = params.get('coupon');
-    if (coupon) { setCouponToken(coupon); setSubview('coupons'); return; }
+    if (coupon) { setTab('members'); setMemberSection('coupons'); setCouponToken(coupon); setSubview('coupons'); return; }
     const directReview = new URLSearchParams(window.location.search).get('review');
     const pendingReview = takeManagerPendingReview();
     const review = parseManagerReview(directReview) || pendingReview;
-    if (review) { setReviewFocus(review); setSubview('reviews'); return; }
-    if (new URLSearchParams(window.location.search).get('order') || takeManagerPendingOrder()) setSubview('orders');
-  }, []);
+    if (review) { setTab('members'); setMemberSection('reviews'); setReviewFocus(review); setSubview('reviews'); return; }
+    if (new URLSearchParams(window.location.search).get('order') || takeManagerPendingOrder()) { setTab('store'); setSection('business'); setSubview('orders'); }
+  }, [location.key]);
 
   const generateCoupon = async () => {
     if (couponPending.current) return;
@@ -128,6 +131,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     try {
       couponRequest.current ||= crypto.randomUUID();
       const response = await createHalfPriceCouponLink(couponRequest.current);
+      if (!current()) return;
       const url = new URL('/', window.location.origin);
       if (storeId > 0) url.searchParams.set('store', String(storeId));
       url.searchParams.set('c', response.data.code || response.data.token);
@@ -172,54 +176,86 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     anchor.remove();
   };
 
-  const openTab = (next: Tab) => { setSubview(null); setTab(next); };
-  const title = subview === 'orders' ? '订单' : subview === 'tasks' ? '待处理' : subview === 'reviews' ? '评价' : subview === 'coupons' ? '核销券' : subview === 'coupon-history' ? '券记录' : subview === 'ops' ? '区域巡检' : '';
+  const openTab = (next: Tab) => {
+    setSubview(null); setTab(next); setAreaFocus(undefined); setInspectionFocus(null); setTechFocus(undefined); setSupplyOrder(undefined);
+  };
+  const inspection = (area?: string, issue?: number) => {
+    setAreaFocus(area); setInspectionFocus(issue ?? null); setSubview('ops');
+  };
+  const goDomain = (group: Task['group']) => {
+    if (group === '人') openTab('members');
+    else { openTab('store'); setSection(group === '货' ? 'shelf' : 'inspection'); }
+  };
+  const openTask = (task: Task) => {
+    switch (task.target) {
+      case 'area': inspection(task.ref); break;
+      case 'issue': inspection(undefined, Number(task.ref)); break;
+      case 'followup': openExternal('/store/followups?task=' + encodeURIComponent(task.ref)); break;
+      case 'goal': openExternal('/store/training?goal=' + encodeURIComponent(task.ref)); break;
+      case 'tech': openTab('team'); setTechFocus(Number(task.ref)); break;
+      case 'delivery': openTab('store'); setSection('shelf'); setSupplyOrder(task.ref); break;
+    }
+  };
+  const title = subview && {orders:'服务单与点名确认', tasks:'待处理', reviews:'顾客评价', coupons:'核销券',
+    'coupon-history':'券记录', ops:'区域巡检', positions:'服务位', selections:'DIY 选单', handoff:'当班交接'}[subview];
+  const followups = agenda.snapshot?.followups ?? [];
+  const openFollowups = () => openExternal('/store/followups');
 
   return <section className="manager-p0-page">
-    {subview ? <header className="manager-p0-head">
-      <div>
-        <button type="button" className="manager-p0-back" onClick={() => setSubview(null)}><ArrowLeftOutlined /> 返回</button>
-        <h1>{title}</h1>
-        {subview !== 'ops' && <p>{subview === 'coupon-history' ? '发券、领取与核销记录' : '店长工作台'}</p>}
-      </div>
-      {subview !== 'coupon-history' && <Button aria-label="刷新" icon={<ReloadOutlined />} loading={loading} onClick={() => void load(true)} />}
-    </header> : null}
+    {subview && <header className="manager-p0-head"><div>
+      <button type="button" className="manager-p0-back" onClick={() => setSubview(null)}><ArrowLeftOutlined /> 返回</button><h1>{title}</h1>
+    </div>{subview === 'ops' && <Button aria-label="刷新巡检" icon={<ReloadOutlined />} loading={loading} onClick={() => void refreshInspection()} />}</header>}
+    {tab === 'today' && !subview && <ManagerTodayHomeView agenda={agenda} tasks={tasks} openRecordings={openRecordings}
+      openTask={openTask} openDomain={goDomain} />}
 
-    {tab === 'today' && !subview && <ManagerTodayHomeView daily={daily} workbench={workbench}
-      onOpenLearning={learningEnabled ? () => navigate('/store/learning') : undefined}
-      onOpenTraining={workbenchAccess?.value?.training ? () => navigate('/store/training') : undefined}
-      onOpenFollowups={workbenchAccess?.value?.followups ? () => navigate('/store/followups') : undefined}
-      onOpenOps={() => setSubview('ops')} onOpenRecordings={openRecordings} onOpenReviews={() => setSubview('reviews')} onOpenTasks={() => setSubview('tasks')}
-      onOpenCoupons={() => void generateCoupon()} onOpenRedeemCoupon={() => { setCouponToken(''); setSubview('coupons'); }}
-      onOpenCouponHistory={() => setSubview('coupon-history')} />}
+    {tab === 'members' && !subview && <section className="manager-destination">
+      <h1>会员与券</h1><ManagerMemberLookup storeId={storeId} />
+      <div className="manager-segments" role="group" aria-label="会员业务">
+        {([['followups','跟进'],['coupons','优惠券'],['reviews','评价']] as const).map(([key,text]) =>
+          <button key={key} aria-pressed={memberSection === key} onClick={() => setMemberSection(key)}>{text}</button>)}</div>
+      {memberSection === 'followups' && <section><h2>顾客服务约定</h2>
+        {workbenchAccess?.value?.followups && agenda.snapshot?.followups_available !== false ? <>
+          {agenda.errors.includes('回访与巡检') && <AgendaStatus agenda={agenda} />}
+          {followups.map(item => <button key={item.id} className="agenda-row" onClick={() => openExternal('/store/followups?task=' + encodeURIComponent(item.id))}>
+            <span><strong>{item.member_label}</strong><small>{item.reason} · {item.owner_label}</small></span>›</button>)}
+          {agenda.snapshot && !followups.length && <p>本店暂无进行中的服务约定</p>}
+          <button className="agenda-action" onClick={openFollowups}>打开会员回访</button></>
+          : <p>{workbenchAccess?.error ? '工作台权限暂未加载' : workbenchAccess?.value ? '当前账号暂未获得本店回访权限' : '正在核对本店权限…'}</p>}
+        {workbenchAccess?.error && <button onClick={workbenchAccess.reload}>重试权限</button>}
+      </section>}
+      {memberSection === 'coupons' && <><div className="agenda-links"><button disabled={couponBusy} onClick={() => void generateCoupon()}>生成领券海报</button>
+        <button onClick={() => { setCouponToken(''); setSubview('coupons'); }}>核验券码</button></div><ManagerCouponHistoryView embedded /></>}
+      {memberSection === 'reviews' && <ManagerReviewsView focus={null} onChanged={agenda.refresh} />}
+    </section>}
 
-    {tab === 'floor' && !subview && <div className="manager-p0-stack">
-      <div className="manager-home-lead"><p>现场 · 只读</p><h1>座位和房间</h1><span>座位状态由系统生成，店长不需要手动修改。</span></div>
-      <ManagerPositionView key={storeId} storeId={storeId} refreshKey={0} />
-    </div>}
+    {tab === 'team' && !subview && <section className="manager-destination"><h1>技师</h1><div className="agenda-links">
+      {learningEnabled && <button onClick={() => openExternal('/store/learning')}>团队学习与每日安排</button>}
+      {workbenchAccess?.value?.training && <button onClick={() => openExternal('/store/training')}>个人训练与现场观察</button>}</div>
+      {agenda.errors.includes('团队学习') ? <AgendaStatus agenda={agenda} /> :
+        <ManagerTeamView team={agenda.team} onRefresh={agenda.refresh} focusStaff={techFocus} />}
+    </section>}
 
-    {tab === 'coupons' && !subview && <div className="manager-coupon-center">
-      <div className="manager-home-lead"><p>本店 · 近 30 天</p><h1>券</h1></div>
-      <div className="manager-coupon-segments" role="tablist" aria-label="券功能">
-        <button type="button" role="tab" aria-selected="true" className="active">记录</button>
-        <button type="button" role="tab" aria-selected="false" onClick={() => { setCouponToken(''); setSubview('coupons'); }}>核销</button>
-        <button type="button" role="tab" aria-selected="false" onClick={() => void generateCoupon()}>发券</button>
-      </div>
-      <ManagerCouponHistoryView embedded />
-    </div>}
+    {tab === 'store' && !subview && <section className="manager-destination"><h1>门店</h1>
+      <div className="manager-segments" role="group" aria-label="门店业务">{([['inspection','巡检'],['shelf','货架'],['business','事务']] as const).map(([key,text]) =>
+        <button key={key} aria-pressed={section === key} onClick={() => { setSection(key); setSupplyOrder(undefined); }}>{text}</button>)}</div>
+      {section === 'inspection' && <><button className="agenda-row" onClick={() => inspection()}><span><strong>区域巡检</strong><small>现场拍摄、整改复查与历史原图</small></span>›</button>
+        {agenda.snapshot?.issues.map(issue => <button key={issue.id} className="agenda-row" onClick={() => inspection(undefined, issue.id)}>
+          <span><strong>{issue.label}</strong><small>{issue.evidence}</small></span>›</button>)}</>}
+      {section === 'shelf' && <ManagerSupplyShelf storeId={storeId} order={supplyOrder} />}
+      {section === 'business' && <div className="manager-business">
+        <button className="agenda-row" onClick={openRecordings}><strong>打开录音室</strong>›</button>
+        {([['handoff','当班交接'],['selections','DIY 选单'],['positions','选单与服务位 · 座位和房间'],['orders','服务单与顾客点名确认'],['tasks','现场待处理']] as const).map(([key,text]) =>
+          <button key={key} className="agenda-row" onClick={() => setSubview(key)}><strong>{text}</strong>›</button>)}</div>}
+    </section>}
 
-    {tab === 'me' && !subview && <div className="manager-me-page">
-      <div className="manager-home-lead"><p>店长</p><h1>我的</h1><span>{getStaff()?.name || '店长'} · {getStaff()?.store_name || '本店'}</span></div>
-      <ManagerTeamView team={team} onRefresh={() => load(true)} />
-    </div>}
-
-    {subview === 'orders' && <ManagerServiceOrdersView refreshKey={ordersRefresh} onOpenPositions={() => openTab('floor')} />}
-    {subview === 'tasks' && <ManagerTasksView onOpenReviews={() => setSubview('reviews')} onOpenPositions={() => openTab('floor')} onOpenOrders={() => setSubview('orders')} />}
-    {subview === 'reviews' && <ManagerReviewsView focus={reviewFocus} onFocusConsumed={() => setReviewFocus(null)} onChanged={() => void load(true)} onFocusError={() => message.error('评价链接已失效')} />}
-    {subview === 'ops' && <ManagerDailyOpsView daily={daily} loading={loading} focusIssue={inspectionFocus} onRefresh={refreshInspection} onOpenRecordings={() => {
-      navigate('/store', { replace: true, state: { resumeInspection: true } });
-      openRecordings();
-    }} />}
+    {subview === 'handoff' && <Handoff tasks={tasks} agenda={agenda} openTask={openTask} openRecordings={openRecordings} />}
+    {subview === 'positions' && <ManagerPositionView storeId={storeId} refreshKey={0} />}
+    {subview === 'selections' && <ManagerStorePage />}
+    {subview === 'orders' && <ManagerServiceOrdersView onOpenPositions={() => setSubview('positions')} />}
+    {subview === 'tasks' && <ManagerTasksView onOpenReviews={() => setSubview('reviews')} onOpenPositions={() => setSubview('positions')} onOpenOrders={() => setSubview('selections')} />}
+    {subview === 'reviews' && <ManagerReviewsView focus={reviewFocus} onFocusConsumed={() => setReviewFocus(null)} onChanged={() => void agenda.refresh()} onFocusError={() => message.error('评价链接已失效')} />}
+    {subview === 'ops' && <ManagerDailyOpsView daily={daily} loading={loading} focusIssue={inspectionFocus} focusArea={areaFocus}
+      onRefresh={refreshInspection} onOpenRecordings={openRecordings} />}
     {subview === 'coupons' && <ManagerCouponRedeemView initialToken={couponToken} onBack={() => setSubview(null)} onOpenHistory={() => setSubview('coupon-history')} />}
     {subview === 'coupon-history' && <ManagerCouponHistoryView />}
 
@@ -235,7 +271,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     </Modal>}
 
     <nav className="manager-p0-nav" aria-label="店长导航">
-      {([['today', '今日', <HomeOutlined />], ['floor', '现场', <ShopOutlined />], ['coupons', '券', <GiftOutlined />], ['me', '我的', <UserOutlined />]] as const).map(([key, label, icon]) => <button type="button" key={key} className={tab === key && !subview ? 'active' : ''} onClick={() => openTab(key)}>{icon}<span>{label}</span></button>)}
+      {([['today', '今日', <HomeOutlined />], ['members', '会员与券', <GiftOutlined />], ['team', '技师', <UserOutlined />], ['store','门店', <ShopOutlined />]] as const).map(([key, label, icon]) => <button type="button" key={key} aria-label={label} aria-current={tab === key ? 'page' : undefined} className={tab === key ? 'active' : ''} onClick={() => openTab(key)}>{icon}<span>{label}</span></button>)}
     </nav>
   </section>;
 }

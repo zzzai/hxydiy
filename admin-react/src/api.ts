@@ -496,7 +496,7 @@ export const getManagerCouponHistory = (params: { days?: number; kind?: 'all' | 
     { params: { days: params.days ?? 30, kind: params.kind ?? 'all', limit: params.limit ?? 30, offset: params.offset ?? 0 } },
   );
 
-export const getManagerDaily = (date?: string) => client.get('/admin/v2/manager/daily', { params: date ? { date } : undefined });
+export const getManagerDaily = (date?: string) => client.get('/admin/v2/manager/daily', { params: { read_only: true, date } });
 export type InspectionVerdict = 'pass' | 'fix' | 'retake';
 export type InspectionReview = {
   state: 'pending' | 'running' | 'done' | 'failed' | 'superseded'; attempt: number;

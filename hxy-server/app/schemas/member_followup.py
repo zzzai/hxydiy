@@ -34,7 +34,7 @@ class MemberFollowupHandoff(FollowupInput):
 
 class MemberFollowupResult(FollowupInput):
     version: int = Field(gt=0)
-    outcome: Literal["awaiting_reply", "replied", "closed", "do_not_contact"]
+    outcome: Literal["not_reached", "awaiting_reply", "replied", "closed", "do_not_contact"]
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
     next_at: AwareDatetime | None = None
 

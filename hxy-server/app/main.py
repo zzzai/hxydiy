@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from app.api import admin, admin_catalog, admin_v2, auth, catalog, coupons, health, integrations, occupancies, operations, orders, payments, selections, share, technician, technician_admin, tracking, media, visit_feedback, wechat_official
 from app.core.config import settings
 from app.api import daily_learning, learning_cycle, learning_tryouts, tcm_reports, staff_workbench, personal_training, technician_service_feedback, member_followups
+from app.api import manager_supply, manager_today
 from app.api import technician_customers, wecom_staff, staff_learning, manager_coupons, manager_daily
 from app.core.staff_access import bind_staff_request_scope, reset_staff_request_scope
 from app.openapi import install_admin_catalog_openapi
@@ -16,7 +17,8 @@ from app.services.daily_learning import run_worker as schedule_daily_learning
 from app.services.workbench_notifications import enabled as workbench_notifications_enabled, run_worker as deliver_workbench_notices
 from app.services.inspection_reviews import run_worker as inspect_photos
 from app.services.inspection_dispatch import enabled as inspection_dispatch_enabled, run_dispatcher
-from app.services.daily_ops_retention import start_daily_ops_retention, stop_daily_ops_retention
+from app.services.daily_ops_retention import run_meeting_retention
+from app.services.meeting_sessions import run_meeting_recovery
 
 
 @asynccontextmanager
@@ -26,6 +28,8 @@ async def lifespan(_: FastAPI):
     inspection_worker = asyncio.create_task(inspect_photos()) if settings.inspection_ai_ready else None
     delivery_worker = asyncio.create_task(run_dispatcher()) if inspection_dispatch_enabled() else None
     stop_notices = asyncio.Event()
+    meeting_retention = asyncio.create_task(run_meeting_retention(stop_notices))
+    meeting_recovery = asyncio.create_task(run_meeting_recovery(stop_notices))
     learning_worker = (asyncio.create_task(schedule_daily_learning(stop_notices))
                        if settings.staff_learning_enabled and settings.technician_training_stores else None)
     notice_worker = asyncio.create_task(deliver_workbench_notices(stop_notices)) if workbench_notifications_enabled() else None
@@ -33,6 +37,8 @@ async def lifespan(_: FastAPI):
         yield
     finally:
         stop_notices.set()
+        await meeting_retention
+        await meeting_recovery
         if learning_worker is not None:
             await learning_worker
         if notice_worker is not None:
@@ -119,6 +125,8 @@ app.include_router(learning_tryouts.router, prefix="/api/v1")
 app.include_router(manager_coupons.router, prefix="/api/v1")
 app.include_router(manager_daily.router, prefix="/api/v1")
 app.include_router(manager_daily.hq_router, prefix="/api/v1")
+app.include_router(manager_supply.router, prefix="/api/v1")
+app.include_router(manager_today.router, prefix="/api/v1")
 app.include_router(technician_admin.router, prefix="/api/v1")
 app.include_router(share.router)
 app.include_router(wechat_official.router)

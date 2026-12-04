@@ -6,6 +6,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from migration_history_fixtures import EXPECTED_HEAD
 
 
 class Task2AlembicChainTests(unittest.TestCase):
@@ -25,7 +26,7 @@ class Task2AlembicChainTests(unittest.TestCase):
             config = Config()
             config.set_main_option("script_location", str(migration_dir.parent))
             scripts = ScriptDirectory.from_config(config)
-            self.assertEqual(scripts.get_heads(), ["20261127_visit_callback_phone"])
+            self.assertEqual(scripts.get_heads(), [EXPECTED_HEAD])
             self.assertIn(
                 "20260815_member_grants",
                 {revision.revision for revision in scripts.walk_revisions()},

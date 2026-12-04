@@ -36,7 +36,11 @@ export default function TechnicianMobileShell({ children, onLogout, onOpenDeskto
   return (
     <div className={'technician-mobile-app' + (manager ? ' manager-mobile-app' : '') + (technicianSurface ? ' technician-layout' : '')}>
       <header className="technician-mobile-header">
-        <div><strong>{staff?.store_name || me?.store?.name || '当前门店'}</strong><span>{me?.technician?.name || staff?.name || (manager ? '店长' : '技师')}</span></div>
+        <div>{manager ? <details className="manager-mobile-more manager-store-switch"><summary aria-label="查看当前门店或切换账号">{staff?.store_name || '当前门店'} ▾</summary><div>
+          <button onClick={() => { onLogout(); navigate('/store/login', {replace: true}); }}>切换门店账号</button></div></details>
+          : <strong>{staff?.store_name || me?.store?.name || '当前门店'}</strong>}<span>{me?.technician?.name || staff?.name || (manager ? '店长' : '技师')}</span></div>
+        {manager && location.pathname === '/store' && <button type="button" className="manager-header-handoff"
+          onClick={() => navigate('/store', {replace: true, state:{openHandoff:true, managerScope: getStaff()?.id + '/' + getStaff()?.store_id}})}>当班交接</button>}
         <>{manager ? <details className="manager-mobile-more"><summary>更多</summary><div><button onClick={() => navigate('/store')}>门店工作台</button><button onClick={onOpenDesktop}>电脑后台</button><button onClick={logout}>退出登录</button></div></details> : <details className="manager-mobile-more"><summary>我的</summary><div><button onClick={() => navigate('/me')}>个人资料</button><button onClick={logout}>退出登录</button></div></details>}</>
       </header>
       <main className="technician-mobile-content">{children}</main>

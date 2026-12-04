@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.session import SessionLocal
-from app.models import DailyAreaPhoto, DailyMeetingRecording, DailyStoreCheckin, MediaAsset
+from app.models import DailyAreaPhoto, DailyMeetingPart, DailyMeetingRecording, DailyMeetingSession, DailyStoreCheckin, MediaAsset
 from app.services.inspection_issues import followup_media_for_checkin
 from app.services.media_storage import MediaStorageError, get_media_storage
 
@@ -20,16 +20,54 @@ logger = logging.getLogger("app.daily_ops_retention")
 RETENTION_DAYS = 90
 
 
+def purge_recording_parts(db, now):
+    expired = list(db.scalars(select(DailyMeetingSession).where(
+        DailyMeetingSession.retention_until <= now, DailyMeetingSession.purged.is_(False))
+        .with_for_update(skip_locked=True)))
+    if not expired:
+        return 0
+    try:
+        storage = get_media_storage(settings)
+    except MediaStorageError:
+        storage = None
+    removed = 0
+    for item in expired:
+        remaining = False
+        item.original_result, item.reviews, item.appeal, item.decision, item.reason = None, [], None, None, ""
+        rows = db.execute(select(DailyMeetingPart, MediaAsset).join(MediaAsset)
+            .where(DailyMeetingPart.capture_id == item.capture_id)).all()
+        for part, media in rows:
+            part.transcript = None
+            if not media.deleted_at:
+                if not storage:
+                    remaining = True
+                    continue
+                try:
+                    storage.delete(media.object_key)
+                except (MediaStorageError, OSError):
+                    remaining = True
+                    continue
+                media.deleted_at = now
+                removed += 1
+            db.delete(part)
+        # Keep only completion and the source hash so yesterday's audio can
+        # never complete a later day, even after the original bytes expire.
+        item.purged = not remaining
+    db.commit()
+    return removed
+
+
 def cleanup_expired_daily_ops() -> dict:
     cutoff = datetime.now(UTC) - timedelta(days=RETENTION_DAYS)
     deleted_checkins = 0
     deleted_media = 0
     with SessionLocal() as db:
+        deleted_media = purge_recording_parts(db, datetime.now(UTC))
         checkins = list(db.scalars(select(DailyStoreCheckin).where(
             DailyStoreCheckin.created_at < cutoff,
         )))
         if not checkins:
-            return {"checkins": 0, "media": 0}
+            return {"checkins": 0, "media": deleted_media}
         storage = None
         try:
             storage = get_media_storage(settings)
@@ -83,3 +121,22 @@ def stop_daily_ops_retention() -> None:
         return
     _task.cancel()
     _task = None
+
+
+def _purge_new_meetings():
+    with SessionLocal() as db:
+        purge_recording_parts(db, datetime.now(UTC))
+
+
+async def run_meeting_retention(stop: asyncio.Event):
+    if not settings.daily_ops_retention_enabled:
+        return
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(_purge_new_meetings)
+        except Exception:
+            logger.warning("meeting_retention_unavailable")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=max(3600, settings.daily_ops_retention_interval_seconds))
+        except TimeoutError:
+            pass

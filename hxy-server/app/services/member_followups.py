@@ -197,8 +197,11 @@ def member_label(user):
 def summary(db, task, grant, actor):
     owner = db.get(Staff, task.owner_staff_id) if task.owner_staff_id else None
     authorized = grant is not None and task.status != "stopped"
+    last_contact = db.scalar(select(Event.kind).where(Event.task_id == task.id,
+        Event.kind.in_(("not_reached", "awaiting_reply", "replied"))).order_by(Event.version.desc()).limit(1)) if authorized else None
     return {
         "id": task.id, "version": task.version, "status": task.status, "due_at": utc(task.due_at),
+        "last_contact_result": last_contact,
         "owner_label": owner.name if owner else "本店店长待接手", "owner_role": task.owner_role,
         "owned": actor.id == task.owner_staff_id, "available": authorized,
         "member_label": member_label(db.get(User, task.customer_id)) if authorized else "",
@@ -352,7 +355,7 @@ def change(db, actor, role, task_id, action, body, key, digest):
             fail(422, "FOLLOWUP_TIME_OUTSIDE_CONSENT", "下次约定须晚于现在且在本次授权期限内")
         kind = body.outcome
         task.status = ("stopped" if kind == "do_not_contact" else
-                       "pending" if kind == "replied" and body.next_at else kind)
+                       "pending" if kind == "not_reached" or (kind == "replied" and body.next_at) else kind)
         task.due_at = body.next_at
         note = body.note
     task.version += 1

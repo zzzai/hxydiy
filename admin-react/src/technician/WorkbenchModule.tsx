@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { getToken } from '../api';
 import type { WorkbenchAccess } from './workbenchAccess';
 import TechnicianCustomersWorkbench from './TechnicianCustomersWorkbench';
@@ -11,6 +11,7 @@ import PersonalTrainingPanel from './learning/PersonalTrainingPanel';
 type Props = { feature: 'training' | 'feedback' | 'followups'; access: WorkbenchAccess; manager?: boolean };
 export default function WorkbenchModule({ feature, access, manager = false }: Props) {
   const [params] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const learning = manager ? '/store/learning' : '/learning';
   const openLesson = useCallback((_assignment: string, dailyPlan: string) => {
@@ -22,7 +23,7 @@ export default function WorkbenchModule({ feature, access, manager = false }: Pr
   </section>;
   if (!access.value[feature]) {
     if (feature === 'feedback' && !manager) return <TechnicianMyServicesPage heading="顾客" />;
-    return <section className="tw-page"><p>本店暂未启用这项服务。</p><Link to={home}>回到工作台</Link></section>;
+    return <section className="tw-page"><p>本店暂未启用这项服务。</p><Link to={home} state={manager ? location.state?.managerOrigin : undefined}>回到工作台</Link></section>;
   }
   const deliveryId = params.get('notice') || undefined;
   const rawGrant = params.get('grant');
@@ -31,9 +32,9 @@ export default function WorkbenchModule({ feature, access, manager = false }: Pr
   const token = getToken();
   if (!token) return null;
   return <div className="tw-module">
-    <Link className="tw-return" to={home}>‹ 回到{manager ? '门店工作台' : '今天'}</Link>
+    <Link className="tw-return" to={home} state={manager ? location.state?.managerOrigin : undefined}>‹ 回到{manager ? '门店工作台' : '今天'}</Link>
     {feature === 'feedback' && <TechnicianCustomersWorkbench followupsEnabled={access.value.followups} />}
-    {feature === 'training' && <PersonalTrainingPanel deliveryId={deliveryId} onOpenLearning={openLesson} />}
+    {feature === 'training' && <PersonalTrainingPanel focusGoal={manager ? params.get('goal') || undefined : undefined} deliveryId={deliveryId} onOpenLearning={openLesson} />}
     {feature === 'followups' && (manager
       ? <ManagerFollowupPanel token={token} scopeKey={access.value.store_id} deliveryId={deliveryId} taskId={params.get('task') || undefined} />
       : <TechnicianFollowupPanel token={token} scopeKey={access.value.store_id} deliveryId={deliveryId} taskId={params.get('task') || undefined} grantId={grantId} />)}

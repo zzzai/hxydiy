@@ -14,6 +14,8 @@
 
 ## 读写约定
 
+手机端查询当日或历史巡检时使用 `read_only=true`。当日还没有日报时，返回本店实际拍摄清单和未结整改，查询不创建日报。正式保存沿用原有加锁建行流程。未传此标志的旧客户端仍可取得当日草稿编号。两种查询均不执行保留期清理，也不删除旧照片或录音。
+
 - GET `/api/v1/admin/v2/manager/daily` 返回 `business_date`、`max_photos_per_area`、`completion.areas_done/areas_total` 和每区按槽位排序的 `photos[]`。每张含 `id/slot/media_id/media/note/captured_at`。`photo` 保留首张兼容投影。完成数按有有效照片的区域计算。
 - 每个区域在手机相机预览中拍摄新图，更换也需要重新拍摄。相机不可用时可重试。POST `/api/v1/admin/v2/manager/daily/camera-captures` 接受当日区域的 JPEG 帧并复用媒体校验，返回媒体 ID 和绑定门店、店长、区域、营业日及媒体的 15 分钟签名回执。新关联须带 `capture_receipt`；普通媒体上传和缓存的旧客户端不能把相册图片挂入巡检。当前槽位同媒体的幂等重试可沿用已有记录。Web 相机约束的是页面输入来源，不提供设备级拍摄地点认证。
 - 上传用途为 `daily_area`，保存使用 POST `/api/v1/admin/v2/manager/daily/photos`。追加传 `mode=append`、区域、媒体 ID、当前营业日期。重复关联同区同一媒体幂等，第四张返回 409。相同媒体不能充当多个区域的新版证据。
@@ -50,3 +52,5 @@
 ## 店长晨会录音入口
 
 「今日」的晨会待办和常用「录音记录」均打开 `/technician/store/recordings`。店长可录制、保存、按营业日期回听音频、查看文字稿和重试失败的转写。区域巡检保留晨会完成状态和录音入口，提交巡检仍检查当日照片和晨会记录。历史音频和文字稿沿用原有访问范围与保留期限。
+
+新版例会的分段签收、回听复核、旧日报兼容及按日计数见[店长工作台与每日会议](manager-daily-meeting.md)。

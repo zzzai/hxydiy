@@ -1,7 +1,7 @@
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 
 import pytest
@@ -91,6 +91,13 @@ def _media(db, store_id, staff_id, media_type="image"):
     return media.id
 
 
+def _legacy_meeting(db, ids, media_id):
+    checkin = _checkin(db, ids["store"], ids["manager"], _today(), create=True)
+    db.add(DailyMeetingRecording(checkin_id=checkin.id, media_id=media_id, duration_seconds=600,
+        created_by_staff_id=ids["manager"], transcript_status="not_configured",
+        retention_until=datetime.now(UTC) + timedelta(days=90)))
+
+
 def _frame(ids, area, media):
     return {"area": area, "media_id": media,
             "capture_receipt": _capture_receipt(ids["store"], ids["manager"], area, _today(), media)}
@@ -130,8 +137,8 @@ def test_daily_photos_meeting_submit(daily):
     wav = b"RIFF" + (36).to_bytes(4, "little") + b"WAVEfmt " + (16).to_bytes(4, "little") + b"\x01\x00\x01\x00" + (16000).to_bytes(4, "little") + (32000).to_bytes(4, "little") + b"\x02\x00\x10\x00" + b"data" + (0).to_bytes(4, "little")
     uploaded = client.post("/api/v1/admin/media", headers=headers["manager"], data={"purpose": "meeting_audio"},
                            files={"file": ("meeting.wav", wav, "audio/wav")})
-    assert uploaded.status_code == 201, uploaded.text
-    assert uploaded.json()["media_type"] == "audio"
+    assert uploaded.status_code == 422
+    assert uploaded.json()["detail"]["code"] == "MEETING_WAV_INVALID"
 
     initial = client.get(BASE, headers=headers["manager"])
     assert initial.status_code == 200, initial.text
@@ -147,8 +154,13 @@ def test_daily_photos_meeting_submit(daily):
         assert response.status_code == 200, response.text
     response = client.post(BASE + "/meeting", headers=headers["manager"],
                            json={"media_id": audio_id, "duration_seconds": 600, "title": "晨会"})
-    assert response.status_code == 200, response.text
-    data = response.json()
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "MEETING_ORIGINAL_UNAVAILABLE"
+    assert not client.post(BASE + "/submit", headers=headers["manager"]).json()["detail"]["has_meeting"]
+    with factory() as db:
+        _legacy_meeting(db, ids, audio_id)
+        db.commit()
+    data = client.get(BASE, headers=headers["manager"]).json()
     assert data["completion"]["areas_done"] == data["completion"]["areas_total"] == 6
     assert data["completion"]["has_meeting"] is True
     assert data["meetings"][0]["transcript_status"] == "not_configured"
@@ -360,7 +372,9 @@ def test_huafu_named_rooms_are_separate_required_camera_points(daily, monkeypatc
     for point in view["areas"]:
         if point["key"] not in {"spa_banxia", "spa_qingdai"}:
             assert append(point["key"], capture(point["key"])).status_code == 200
-    assert client.post(BASE + "/meeting", headers=auth, json={"media_id": audio, "duration_seconds": 60}).is_success
+    with factory() as db:
+        _legacy_meeting(db, ids, audio)
+        db.commit()
     missing = client.post(BASE + "/submit", headers=auth)
     assert missing.status_code == 409
     assert missing.json()["detail"]["message"] == "请补齐SPA 房·青黛"

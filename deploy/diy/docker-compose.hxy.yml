@@ -101,6 +101,7 @@ services:
       WXPAY_NOTIFY_URL: ${WXPAY_NOTIFY_URL:-}
     volumes:
       - ${WXPAY_CERTS_DIR:-/root/hxy-diy-20260811/certs}:/etc/hxy/certs:ro
+      - ${HXY_MANAGER_SHELF_DIR:-/var/lib/hxy-manager-shelf}:/var/lib/hxy-manager-shelf:ro
     networks:
       - default
       - hxy_edge

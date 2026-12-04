@@ -101,12 +101,12 @@ function TaskDetail({item, role, token, submit, disabled}: {
   const [why, setWhy] = useState('');
   const options = useRead<Options>(role, token, role === 'manager' && transfer ? '/assignees' : null, item.version, true);
   const active = item.available && (item.status === 'pending' || item.status === 'awaiting_reply');
-  const canSchedule = outcome === 'awaiting_reply' || outcome === 'replied';
+  const canSchedule = outcome === 'not_reached' || outcome === 'awaiting_reply' || outcome === 'replied';
   const path = '/' + item.id;
   return <section>
     <h3>{item.member_label}</h3><p className="fu-reason">{item.reason}</p>
     <p>{statuses[item.status]} · 负责人 {item.owner_label}</p>
-    {item.due_at && <p>约定时间 {displayTime(item.due_at)}</p>}
+    {item.due_at && <p>{item.last_contact_result === 'not_reached' ? '稍后跟进' : '约定时间'} {displayTime(item.due_at)}</p>}
     {active && item.channel && <p>获准渠道 · {channels[item.channel]} {item.owned && item.contact &&
       <a href={'tel:' + item.contact}>{item.contact}</a>}</p>}
     {active && item.owned && <form onSubmit={e => {
@@ -123,12 +123,12 @@ function TaskDetail({item, role, token, submit, disabled}: {
         <button type="button" onClick={() => setOpening(draft.opening + draft.question)}>采用到开场参考</button>
       </div>}
       <label>本次结果<select required value={outcome} onChange={e => setOutcome(e.target.value)}>
-        <option value="">选择联系结果</option><option value="awaiting_reply">已联系待回复</option>
+        <option value="">选择联系结果</option><option value="not_reached">未联系上，稍后跟进</option><option value="awaiting_reply">已联系待回复</option>
         <option value="replied">已回复</option><option value="closed">无需再联系，结束本次约定</option>
         <option value="do_not_contact">顾客要求本店不再联系</option></select></label>
       {outcome === 'do_not_contact' && <p>保存后，本店对这位顾客的其他回访和提醒也会停止。</p>}
       <label>结果说明（选填）<textarea value={note} onChange={e => setNote(e.target.value)} maxLength={500}/></label>
-      {canSchedule && <label>下次已约时间（选填，北京时间）<input type="datetime-local" value={next} onChange={e => setNext(e.target.value)}/></label>}
+      {canSchedule && <label>{outcome === 'not_reached' ? '下次跟进提醒' : '下次已约时间'}（选填，北京时间）<input type="datetime-local" value={next} onChange={e => setNext(e.target.value)}/></label>}
       <button className="fu-primary" disabled={!outcome}>保存结果</button>
     </fieldset></form>}
     {active && (role === 'manager' || item.owned) && <div className="fu-transfer">
@@ -149,7 +149,7 @@ function TaskDetail({item, role, token, submit, disabled}: {
     <h4>处理记录</h4><ol className="fu-history">{item.history.map((e, i) =>
       <li key={i}>{historyLabels[e.kind] || e.kind} {e.actor_label && <span>· {e.actor_label}</span>}
         <small>{displayTime(e.created_at)}</small>{e.note && <p>{e.note}</p>}
-        {e.next_at && <small>约定 {displayTime(e.next_at)}</small>}</li>)}</ol>
+        {e.next_at && <small>{e.kind === 'not_reached' ? '下次提醒' : '约定'} {displayTime(e.next_at)}</small>}</li>)}</ol>
   </section>;
 }
 
