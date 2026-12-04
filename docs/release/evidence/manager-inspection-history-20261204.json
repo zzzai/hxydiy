@@ -1,0 +1,76 @@
+{
+  "release": "server-9644816ba65e-1796350453",
+  "previous_release": "server-f8a5827453f2-1796129679",
+  "source_sha": "9644816ba65e4ce3c636a7454f999848d0014f30",
+  "manifest_sha256": "c7ba803eb91d13c5a9a134decfb362ef7e9cd51163808c3d3c86ecf654a4f156",
+  "accepted_build": [
+    "source-review",
+    "release-contracts",
+    "manager-unit",
+    "manager-mobile",
+    "frontend-build"
+  ],
+  "tests": {
+    "manager_units": 337,
+    "release_contracts": 42,
+    "mobile_browser_cases": 14,
+    "production_writes_during_fixture": 0
+  },
+  "public": {
+    "anonymous_history_status": 401,
+    "checked_at": "2026-12-04T02:21:40.045890+00:00",
+    "customer": {
+      "asset_sha256": "3c38a9906c5258f027fcdca659db7e9863c30719d8e35800555b90c6686d7fc2",
+      "html_status": 200,
+      "no_store": true
+    },
+    "domain": "diy.hexiaoyue.com",
+    "healthy": true,
+    "manager": {
+      "asset_sha256": "6f87e1ea90a21fb44db6107b9521698f2fafaf42208e46bf692c785c1173d99f",
+      "html_status": 200,
+      "no_store": true
+    },
+    "release_id": "server-9644816ba65e-1796350453",
+    "wecom": {
+      "asset_sha256": "6f87e1ea90a21fb44db6107b9521698f2fafaf42208e46bf692c785c1173d99f",
+      "html_status": 200,
+      "no_store": true
+    }
+  },
+  "release_database_checks": {
+    "database_backup_sha256": "1c2324ad244401d5cede886a0834f69e58e4cb2e83d5ebdb0a2475c9535d085f",
+    "isolated_restore_passed": true,
+    "business_tables_unchanged_at_release": 89,
+    "schema_unchanged_at_release": true
+  },
+  "field_acceptance": {
+    "store": "hxy-anyang-huafu-002",
+    "business_date": "2026-12-03",
+    "submitted_originals": 12,
+    "full_decodable_originals": 12,
+    "wecom_private_message_accepted": 1,
+    "handset_original_open_confirmed": true,
+    "source": "recipient_confirmation",
+    "ai_completed": 12,
+    "manager_daily_projection_verified": true,
+    "ai_verdicts": {
+      "fix": 4,
+      "pass": 7,
+      "retake": 1
+    },
+    "visible_open_issues": 5,
+    "format_retries_on_single_ungraded_photo": 1,
+    "source_photos_replaced": 0,
+    "manual_verdicts": 0,
+    "basis_sha256": "bd63040fe7e846feff66df8f7a297031b3df79acd9f97a0dedf49ffe3a75cfef"
+  },
+  "image_domain": {
+    "name": "img.hexiaoyue.com",
+    "verified_leaf_sha256": "20af65ecc80c673da20529a81fc5b0564c59b635d920e6b490c6556b355cb212",
+    "not_after": "Mar  3 18:05:54 2027 GMT",
+    "renewal_failure_alert_recipient_provider_accepted": true,
+    "unattended_issuance_and_binding_accepted": false
+  },
+  "recorded_at": "2026-12-04T02:31:15.432565+00:00"
+}
