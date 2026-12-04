@@ -7,7 +7,7 @@ from tempfile import SpooledTemporaryFile
 from flask import render_template, send_file
 
 import cashier
-from catalog import RuleError
+from catalog import CUSTOM_SKU, RuleError
 
 
 def search_filter(query, exact=False):
@@ -67,6 +67,8 @@ def yuan(fen):
 
 
 def line_label(line):
+    if line["sku"] == CUSTOM_SKU:
+        return f'{line["name"]}（手输单价 {yuan(line["price"])} 元）'
     extra = f'，加钟 {line["extra"]} 次' if line["extra"] else ""
     return f'{line["name"]} {line["minutes"]}分钟 × {line["qty"]}{extra}'
 
@@ -81,6 +83,12 @@ def difference_summary(previous, current):
     for sku in sorted(before.keys() | after.keys()):
         old, new = before.get(sku, {}), after.get(sku, {})
         line = new or old
+        if sku == CUSTOM_SKU:
+            original = old.get("subtotal", 0)
+            updated = new.get("subtotal", 0)
+            if original != updated:
+                changes.append(f"{line['name']} {yuan(original)} → {yuan(updated)} 元（差额 {yuan(updated - original)} 元）")
+            continue
         parts = []
         for field, label in (("qty", "份数"), ("extra", "加钟次数")):
             delta = new.get(field, 0) - old.get(field, 0)

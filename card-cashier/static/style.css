@@ -425,6 +425,22 @@ summary {
   background: var(--green);
   color: white;
 }
+#custom-project {
+  margin-top: 12px;
+}
+#custom-dialog {
+  width: min(360px, calc(100% - 24px));
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: inherit;
+}
+#custom-dialog::backdrop {
+  background: rgba(16, 33, 27, 0.45);
+}
+#custom-dialog h2 {
+  margin-top: 0;
+}
 #sale-menu h3 {
   margin: 16px 0 8px;
 }

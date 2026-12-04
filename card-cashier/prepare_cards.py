@@ -9,6 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from catalog import MAX_AMOUNT_FEN
 from phonebook import mobile
 
 REQUIRED = {"会员姓名", "手机号", "卡号", "卡名称", "卡类型", "总额", "卡内余额", "赠送金余额", "到期日期", "门店"}
@@ -51,7 +52,7 @@ def cents(value):
         amount = Decimal(text(value)) * 100
     except InvalidOperation:
         raise ValueError("Invalid opening money cell") from None
-    if not amount.is_finite() or amount != amount.to_integral_value() or not 0 <= amount <= 10**12:
+    if not amount.is_finite() or amount != amount.to_integral_value() or not 0 <= amount <= MAX_AMOUNT_FEN:
         raise ValueError("Money cells require nonnegative exact cent values")
     return int(amount)
 
