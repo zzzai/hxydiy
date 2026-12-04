@@ -70,10 +70,14 @@ class CashierTests(unittest.TestCase):
         rows = [
             ("basic70", 19990, 9990), ("basic90", 25990, 9990),
             ("advanced70", 25990, 12990), ("advanced90", 29990, 12990),
-            ("star", 36990, 14990), ("model", 49990, 19990), ("crew", 79990, 23990),
+            ("star70", 28990, 14990), ("star", 36990, 14990),
+            ("spa70", 37990, 19990), ("model", 49990, 19990), ("crew", 79990, 23990),
             ("star-ear", 11990, 0), ("model-ear", 15990, 0), ("tea", 23990, 0),
             ("face", 25990, 0), ("feet", 7990, 0),
         ]
+        menu = self.client.get("/card/api/catalog", base_url="https://store.test").json["items"]
+        self.assertEqual([(item["sku"], item["price"], item["extra_price"]) for item in menu], rows)
+        self.assertEqual([item["group"] for item in menu], ["main"] * 9 + ["small"] * 5)
         for sku, price, extra in rows:
             with self.subTest(sku=sku):
                 self.assertEqual(calculate([{"sku": sku, "qty": 2, "extra": int(extra > 0)}])[1],
@@ -82,6 +86,15 @@ class CashierTests(unittest.TestCase):
                      dict(sku="feet", qty=1, extra=0, price=1), dict(sku="bad", qty=1, extra=0)]:
             response = self.post(self.client, "quote", {"card": self.raw, "items": [line]}, self.ct)
             self.assertEqual(response.status_code, 400)
+
+    def test_spa_extension_prices_the_same_from_quote_through_receipt(self):
+        items = [{"sku": "spa70", "qty": 1, "extra": 1}]
+        quote = self.post(self.client, "quote", {"card": self.raw, "items": items}, self.ct).json
+        self.assertEqual((quote["total"], quote["after"]), (57980, 2020))
+        body = self.authorized({**self.charge_body(), "items": items})
+        receipt = self.post(self.client, "debits", body, self.ct).json
+        self.assertEqual((receipt["amount"], receipt["after"]), (57980, 2020))
+        self.assertEqual(receipt["items"][0]["extra_price"], 19990)
 
     def test_charge_idempotent_and_cannot_overdraw_or_reset_on_import(self):
         payload = self.charge_body()

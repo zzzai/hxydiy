@@ -13,6 +13,7 @@ from pathlib import Path
 import cashier
 import member_profile
 import phonebook
+import reviewed_contacts
 
 
 def main():
@@ -22,6 +23,8 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("init")
     sub.add_parser("import-profiles")
+    review = sub.add_parser("sync-reviewed-contacts")
+    review.add_argument("--sha256", required=True)
     imp = sub.add_parser("import")
     imp.add_argument("--sha256", required=True)
     imp.add_argument("--count", required=True, type=int)
@@ -69,6 +72,11 @@ def main():
         batch = json.load(sys.stdin)
         with cashier.write(state) as db:
             result = member_profile.attach(db, (state / "lookup.key").read_bytes(), batch)
+        print(json.dumps(result))
+    elif args.command == "sync-reviewed-contacts":
+        batch = json.load(sys.stdin)
+        with cashier.write(state) as db:
+            result = reviewed_contacts.sync(db, (state / "lookup.key").read_bytes(), batch, args.sha256)
         print(json.dumps(result))
     elif args.command == "bind-phones":
         batch = json.load(sys.stdin)

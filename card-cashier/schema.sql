@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS card_phones (
     tail TEXT NOT NULL, encrypted BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS phone_lookup ON card_phones(phone_hash);
+CREATE TABLE IF NOT EXISTS card_phone_reviews (
+    card_id INTEGER PRIMARY KEY REFERENCES cards(id),
+    status TEXT NOT NULL CHECK(status IN ('unique','shared','short','missing')),
+    phone_hash TEXT, encrypted BLOB,
+    CHECK((status IN ('unique','shared') AND phone_hash IS NOT NULL AND encrypted IS NOT NULL) OR
+          (status IN ('short','missing') AND phone_hash IS NULL AND encrypted IS NULL))
+);
+CREATE INDEX IF NOT EXISTS reviewed_phone_lookup ON card_phone_reviews(phone_hash);
 CREATE TABLE IF NOT EXISTS sms_challenges (
     id TEXT PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id), card_id INTEGER NOT NULL REFERENCES cards(id),
     phone_hash TEXT NOT NULL, debit_key TEXT NOT NULL, fingerprint TEXT NOT NULL, amount INTEGER NOT NULL,

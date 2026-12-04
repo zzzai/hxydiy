@@ -19,7 +19,7 @@ import manual_sales
 import member_profile
 import phonebook
 import sms
-from catalog import CATALOG, RuleError, calculate
+from catalog import RuleError, calculate, menu_items
 
 COOKIE = "__Secure-hetang-card"
 LIFETIME = 8 * 3600
@@ -165,7 +165,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @api("catalog")
     def catalog(db, staff):
-        return {"items": list(CATALOG.values())}
+        return {"items": menu_items()}
 
     @api("password", post=True, mutation=True)
     def change_password(db, staff):

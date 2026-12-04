@@ -239,15 +239,8 @@ function showMember(full = false) {
     full && c.groups.length ? Object.fromEntries(c.groups.flatMap((group) => group.fields)) : null;
   identifiers.append(
     el("small", original ? "原卡号 " + original["卡号"] : "卡尾号 " + c.tail),
-    el(
-      "small",
-      original
-        ? "原留手机号 " + (original["手机号"] || "原表未填")
-        : "手机尾号 " + (c.phone_tail || "未登记"),
-    ),
+    el("small", "手机尾号 " + (c.phone_tail || "未登记")),
   );
-  if (original && c.sms_ready && original["手机号"]?.includes("*"))
-    identifiers.append(el("small", "收码手机已核实 · 尾号 " + c.phone_tail));
   heading.append(el("strong", c.name || c.holder), identifiers);
   const amount = el("div", undefined, "member-balance");
   amount.append(el("span", "本店可扣余额"), el("strong", money(c.balance)));
@@ -291,7 +284,7 @@ function showProfile(focus = true) {
   groups.replaceChildren(
     profileGroup("本店账本", [
       ["主卡类型", "尊享主卡"],
-      ["转入本金", money(c.opening)],
+      ["主卡余额", money(c.opening)],
       ["本店已扣", money(c.spent)],
       ["扣款笔数", String(c.debit_count)],
       ["短信验证", c.sms_ready ? "可发送至尾号 " + c.phone_tail : "待核实完整手机号"],
@@ -305,7 +298,12 @@ function showProfile(focus = true) {
         "profile-note",
       ),
     );
-    for (const group of c.groups) groups.append(profileGroup(group.title, group.fields));
+    for (const group of c.groups) {
+      const fields = group.fields.map(([label, value]) =>
+        label === "手机号" ? ["登记手机号", c.registered_phone] : [label, value],
+      );
+      groups.append(profileGroup(group.title, fields));
+    }
   } else {
     groups.append(el("p", "原店会员资料尚未导入。", "attention"));
   }
@@ -429,7 +427,7 @@ function drawMenu() {
     if (ui.group !== "all" && group !== ui.group) continue;
     box.append(el("h3", group === "main" ? "主项" : "小项"));
     const grid = el("div", undefined, "service-grid");
-    for (const s of ui.menu.filter((item) => Boolean(item.extra_price) === (group === "main"))) {
+    for (const s of ui.menu.filter((item) => item.group === group)) {
       const pick = el("button", undefined, "service-pick");
       pick.type = "button";
       pick.dataset.sku = s.sku;

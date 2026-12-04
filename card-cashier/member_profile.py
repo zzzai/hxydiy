@@ -6,6 +6,7 @@ import json
 from cryptography.fernet import Fernet
 
 import cashier
+import phonebook
 from catalog import RuleError
 
 GROUPS = {
@@ -63,10 +64,15 @@ def attach(db, key, batch):
 def detail(db, key, card, *, role):
     profile = db.execute("SELECT encrypted FROM card_profiles WHERE card_id=?", (card["id"],)).fetchone()
     fields = decode(vault(key), profile[0], card["lookup"], key) if profile else None
+    review = db.execute("SELECT status,encrypted FROM card_phone_reviews WHERE card_id=?", (card["id"],)).fetchone()
+    registered = fields["手机号"] if fields else ""
+    if review and review["encrypted"]:
+        registered = phonebook.cipher(key).decrypt(review["encrypted"]).decode("ascii")
     view = cashier.card_view(db, card)
     count = db.execute("SELECT COUNT(*) FROM debits WHERE card_id=?", (card["id"],)).fetchone()[0]
     view.update(opening=card["opening"], spent=card["opening"] - view["balance"], debit_count=count,
                 name=fields["会员姓名"] if fields else "",
+                registered_phone=registered, phone_review=review["status"] if review else None,
                 groups=[{"title": title, "fields": [[label, fields[label]] for label in labels]}
                         for title, labels in GROUPS.items()] if fields else [])
     try:
@@ -77,6 +83,8 @@ def detail(db, key, card, *, role):
         reason = "本店可扣余额为零。" if view["balance"] == 0 else ""
     view["can_select_items"] = role == "cashier" and not reason
     if not reason and not view["sms_ready"]:
-        reason = "原留手机号未核实。顾客无法提供手机号时，可凭原店凭证申请人工核验。"
+        reason = ("多份原店顾客档案登记了同一手机号。请凭原店凭证申请人工核验。"
+                  if review and review["status"] == "shared" else
+                  "原留手机号未核实。顾客无法提供手机号时，可凭原店凭证申请人工核验。")
     view["checkout_blocked"] = reason
     return view
