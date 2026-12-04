@@ -7,7 +7,7 @@ from tempfile import SpooledTemporaryFile
 from flask import render_template, send_file
 
 import cashier
-from catalog import CUSTOM_SKU, RuleError
+from catalog import CUSTOM_SKU, RuleError, line_key
 
 
 def search_filter(query, exact=False):
@@ -79,12 +79,12 @@ def line_summary(lines):
 
 
 def difference_summary(previous, current):
-    before, after = ({line["sku"]: line for line in group} for group in (previous, current))
+    before, after = ({line_key(line): line for line in group} for group in (previous, current))
     changes = []
-    for sku in sorted(before.keys() | after.keys()):
-        old, new = before.get(sku, {}), after.get(sku, {})
+    for key in dict.fromkeys((*before, *after)):
+        old, new = before.get(key, {}), after.get(key, {})
         line = new or old
-        if sku == CUSTOM_SKU:
+        if line["sku"] == CUSTOM_SKU:
             original = old.get("subtotal", 0)
             updated = new.get("subtotal", 0)
             label = line.get("description") or "原单未填说明"

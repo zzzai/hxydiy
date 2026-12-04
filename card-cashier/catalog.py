@@ -1,5 +1,8 @@
 """Prices from the Hetang Yuese service menu, in integer fen."""
 
+import re
+
+
 MAIN_MENU = (
     ("basic70", "初级专业", 70, 19990, 9990),
     ("basic90", "初级专业", 90, 25990, 9990),
@@ -41,20 +44,30 @@ class RuleError(ValueError):
         self.code = code
 
 
+def line_key(line):
+    return line["sku"], line.get("line_id", "")
+
+
 def calculate(items, *, previous_lines=()):
-    if not isinstance(items, list) or not 1 <= len(items) <= len(CATALOG):
+    if not isinstance(items, list) or not items:
         raise RuleError("请选择消费项目")
     lines, seen = [], set()
     for item in items:
         fields = {"sku", "qty", "extra"}
         if isinstance(item, dict) and item.get("sku") == CUSTOM_SKU:
             fields.add("amount_fen")
-            if "description" in item:
-                fields.add("description")
+            fields.update(item.keys() & {"description", "line_id"})
         if not isinstance(item, dict) or set(item) != fields:
             raise RuleError("项目格式有误，请重新选择")
         sku, qty, extra = item["sku"], item["qty"], item["extra"]
-        if not isinstance(sku, str) or sku not in CATALOG or sku in seen:
+        if not isinstance(sku, str) or sku not in CATALOG:
+            raise RuleError("项目无效或重复")
+        if "line_id" in item:
+            value = item["line_id"]
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value):
+                raise RuleError("自定义项目行号无效，请重新添加这一项")
+        key = line_key(item)
+        if key in seen:
             raise RuleError("项目无效或重复")
         if type(qty) is not int or not 1 <= qty <= 99 or type(extra) is not int or not 0 <= extra <= 99:
             raise RuleError("请核对项目份数和加钟次数")
@@ -62,20 +75,22 @@ def calculate(items, *, previous_lines=()):
         if sku == CUSTOM_SKU:
             amount = item["amount_fen"]
             if qty != 1 or extra != 0 or type(amount) is not int or not 1 <= amount <= MAX_AMOUNT_FEN:
-                raise RuleError("请为自定义项目输入大于零、精确到分的金额，每单限一笔")
+                raise RuleError("请为自定义项目输入大于零、精确到分的金额")
             service = {**service, "price": amount}
+            if "line_id" in item:
+                service["line_id"] = item["line_id"]
             if "description" in item:
                 value = item["description"]
                 description = value.strip() if isinstance(value, str) else ""
                 if not 1 <= len(description) <= 60 or not description.isprintable():
                     raise RuleError("请用一行填写项目或产品说明，最多 60 个字")
                 service["description"] = description
-            elif not any(old["sku"] == sku and "description" not in old and old["price"] == amount
+            elif not any(line_key(old) == key and "description" not in old and old["price"] == amount
                          for old in previous_lines):
                 raise RuleError("请填写项目或产品说明，再确认本单")
         if extra and not service["extra_price"]:
             raise RuleError("该项目没有加钟价格")
-        seen.add(sku)
+        seen.add(key)
         lines.append({**service, "qty": qty, "extra": extra,
                       "subtotal": qty * service["price"] + extra * service["extra_price"]})
     lines.sort(key=lambda line: line["sku"])

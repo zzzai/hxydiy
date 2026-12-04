@@ -48,7 +48,7 @@ def run(width, scenario):
                 subprocess.run(command, env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
                 expected = {"operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (2, 45960),
-                            "claim_phone_flow": (1, 7990), "recovery_flow": (1, 7990), "custom_price_flow": (1, 9224)}[scenario]
+                            "claim_phone_flow": (1, 7990), "recovery_flow": (1, 7990), "custom_price_flow": (1, 11774)}[scenario]
                 assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
                 phones = {"operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],
                           "manual_flow": [], "claim_phone_flow": ["13955556666"] * 2, "recovery_flow": ["13900001234"],
