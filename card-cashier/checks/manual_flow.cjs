@@ -96,6 +96,7 @@ async function run(origin, width) {
     assert(await first.getByRole("button", { name: "驳回申请" }).isDisabled());
     await first.locator("textarea").fill("凭证日期需重新核对");
     await first.getByRole("button", { name: "驳回申请" }).click();
+    await first.getByText("申请 1 · 已驳回 · 未扣款").waitFor();
     await till.locator("#manual-refresh").click();
     await till
       .locator("#manual-rows")
@@ -118,6 +119,7 @@ async function run(origin, width) {
     await second.getByRole("button", { name: "撤回申请" }).click();
     await second.getByText(/已撤回/).waitFor();
     await reopen();
+    await till.locator("[data-manual-id='3']").getByText(/待核验 · 尚未扣款/).waitFor();
     await admin.locator("#manual-refresh").click();
     const row = admin.locator("[data-manual-id='3']");
     await row.getByRole("button", { name: "查看原店档案" }).click();
@@ -187,6 +189,7 @@ async function run(origin, width) {
     await change.getByText(/申请 1 · 已撤回/).waitFor();
     await startCorrection();
     await till.locator("#send-change").click();
+    await till.locator('[data-request-id="2"]').getByText(/等待管理员审核/).waitFor();
     await admin.locator("#tab-requests").click();
     const pending = admin.locator('[data-request-id="2"]');
     await pending.getByText(/暂不能短信补扣/).waitFor();
