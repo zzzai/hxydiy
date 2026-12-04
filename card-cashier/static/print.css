@@ -55,6 +55,10 @@ dd {
   justify-content: space-between;
   gap: 8px;
 }
+.item span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .item b {
   white-space: nowrap;
 }

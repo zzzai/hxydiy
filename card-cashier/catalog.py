@@ -41,7 +41,7 @@ class RuleError(ValueError):
         self.code = code
 
 
-def calculate(items):
+def calculate(items, *, previous_lines=()):
     if not isinstance(items, list) or not 1 <= len(items) <= len(CATALOG):
         raise RuleError("请选择消费项目")
     lines, seen = [], set()
@@ -49,6 +49,8 @@ def calculate(items):
         fields = {"sku", "qty", "extra"}
         if isinstance(item, dict) and item.get("sku") == CUSTOM_SKU:
             fields.add("amount_fen")
+            if "description" in item:
+                fields.add("description")
         if not isinstance(item, dict) or set(item) != fields:
             raise RuleError("项目格式有误，请重新选择")
         sku, qty, extra = item["sku"], item["qty"], item["extra"]
@@ -62,6 +64,15 @@ def calculate(items):
             if qty != 1 or extra != 0 or type(amount) is not int or not 1 <= amount <= MAX_AMOUNT_FEN:
                 raise RuleError("请为自定义项目输入大于零、精确到分的金额，每单限一笔")
             service = {**service, "price": amount}
+            if "description" in item:
+                value = item["description"]
+                description = value.strip() if isinstance(value, str) else ""
+                if not 1 <= len(description) <= 60 or not description.isprintable():
+                    raise RuleError("请用一行填写项目或产品说明，最多 60 个字")
+                service["description"] = description
+            elif not any(old["sku"] == sku and "description" not in old and old["price"] == amount
+                         for old in previous_lines):
+                raise RuleError("请填写项目或产品说明，再确认本单")
         if extra and not service["extra_price"]:
             raise RuleError("该项目没有加钟价格")
         seen.add(sku)

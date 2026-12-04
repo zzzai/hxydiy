@@ -150,11 +150,9 @@
             </section>
           </section>
           <section class="panel active-card" id="selected-card" hidden>
+            <button type="button" class="primary" id="switch-card"><span aria-hidden="true">←</span> 返回查会员</button>
             <div id="member"></div>
-            <div class="member-actions">
-              <button type="button" class="soft" id="view-profile" hidden>查看会员详情</button>
-              <button type="button" class="quiet" id="switch-card">换一张卡</button>
-            </div>
+            <button type="button" class="soft" id="view-profile" hidden>查看会员详情</button>
           </section>
           <section class="panel" id="member-profile" aria-labelledby="profile-title" hidden>
             <div class="profile-heading">
@@ -379,10 +377,13 @@
       </section>
     </main>
     <dialog id="custom-dialog" aria-labelledby="custom-title">
-      <form id="custom-form">
+      <form id="custom-form" novalidate>
         <h2 id="custom-title">自定义金额项目</h2>
+        <label for="custom-description">项目或产品说明（必填）</label>
+        <input id="custom-description" type="text" required maxlength="120" enterkeyhint="next"
+               placeholder="例如：艾草足浴包 1 盒" autocomplete="off" aria-describedby="custom-error" />
         <label for="custom-amount">本次项目金额（元）</label>
-        <input id="custom-amount" type="text" inputmode="decimal" enterkeyhint="done" maxlength="14"
+        <input id="custom-amount" type="text" required inputmode="decimal" enterkeyhint="done" maxlength="14"
                placeholder="0.00" autocomplete="off" aria-describedby="custom-error" />
         <p id="custom-error" class="attention" role="alert" hidden></p>
         <div class="actions">

@@ -362,6 +362,10 @@ summary {
 .active-card {
   border-left: 4px solid var(--green);
 }
+#switch-card {
+  min-height: 44px;
+  white-space: nowrap;
+}
 .active-card #member {
   flex: 1;
   display: flex;
@@ -438,6 +442,9 @@ summary {
 #custom-dialog::backdrop {
   background: rgba(16, 33, 27, 0.45);
 }
+#custom-dialog input + label {
+  margin-top: 12px;
+}
 #custom-dialog h2 {
   margin-top: 0;
 }
@@ -490,6 +497,12 @@ summary {
 .cart-row .stat {
   gap: 8px;
   align-items: baseline;
+}
+.cart-row .stat strong,
+.member-receipt,
+details {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .cart-row .stat b {
   white-space: nowrap;
@@ -623,9 +636,21 @@ summary {
     text-align: right;
   }
   .active-card {
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #switch-card {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+  }
+  #view-profile {
+    grid-column: 2;
+    grid-row: 1;
   }
   .active-card #member {
+    grid-column: 1 / -1;
+    grid-row: 2;
     display: grid;
     gap: 8px;
   }
@@ -818,28 +843,14 @@ summary {
 }
 @media (max-width: 365px) {
   .active-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 6px;
   }
-  .active-card #member {
-    display: contents;
-  }
-  .active-card .member-identity {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .active-card .member-balance,
-  .active-card #member > small,
-  .active-card #member > p {
-    grid-column: 1/-1;
-  }
-  .member-actions {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: start;
+  #switch-card,
+  #view-profile {
+    padding-inline: 8px;
+    font-size: 14px;
   }
 }
-.member-actions,
 .profile-heading {
   display: flex;
   align-items: center;
@@ -902,9 +913,5 @@ summary {
 @media (max-width: 760px) {
   .profile-group dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .member-actions {
-    flex-direction: column;
-    align-items: stretch;
   }
 }
