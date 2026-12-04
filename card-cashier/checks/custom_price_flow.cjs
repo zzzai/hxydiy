@@ -15,6 +15,7 @@ async function run(origin, width) {
     const button = (box, name) => box.getByRole("button", { name, exact: true });
     const amount = id("custom-amount"), description = id("custom-description");
     const back = button(page, "返回查会员");
+    const row = (box, name) => id(box).getByRole("group", { name, exact: true });
     async function pickMember() {
       await id("card-no").fill("000010001");
       await id("card-no").press("Enter");
@@ -76,17 +77,32 @@ async function run(origin, width) {
     await save("12.34");
     if (width <= 760) await click("back-menu");
     await button(page, "添加修脚30分钟").click();
+    await click("custom-project");
+    assert.equal(await amount.inputValue(), "");
+    await description.fill("肩颈护理");
+    await amount.fill("25.50");
+    await click("custom-add-next");
+    assert(await description.evaluate((node) => node === document.activeElement));
+    assert.equal(await description.inputValue(), "");
+    assert.equal(await amount.inputValue(), "");
+    await id("custom-added").getByText(/肩颈护理/).waitFor();
+    await description.fill("肩颈护理");
+    await save("25.51");
     await checkout();
+    assert.equal(await id("sum").textContent(), "¥143.25");
+    await button(row("basket", "肩颈护理 ¥25.51"), "移除项目").click();
+    assert.equal(await row("basket", "肩颈护理 ¥25.50").count(), 1);
     await click("send-code");
     await id("sms-code").fill("654321");
-    await button(id("basket"), "编辑自定义项目").click();
+    await button(row("basket", "艾草足浴包 ¥12.34"), "编辑自定义项目").click();
+    assert(await id("custom-add-next").isHidden());
     assert.equal(await amount.inputValue(), "12.34");
     assert.equal(await description.inputValue(), "艾草足浴包");
     await description.fill("艾草足浴包 1 盒");
     await save("12.34");
     assert(await id("confirmation").isHidden());
     assert.equal(await id("sms-code").inputValue(), "");
-    assert.equal(await id("sum").textContent(), "¥92.24");
+    assert.equal(await id("sum").textContent(), "¥117.74");
     await click("send-code");
     await id("sms-code").fill("654321");
     await page.route("**/api/debits", (route) => route.abort(), { times: 1 });
@@ -97,17 +113,19 @@ async function run(origin, width) {
     await page.reload();
     await click("start-sale");
     await checkout();
-    assert.equal(await id("sum").textContent(), "¥92.24");
+    assert.equal(await id("sum").textContent(), "¥117.74");
+    await row("basket", "肩颈护理 ¥25.50").waitFor();
     await click("send-code");
     await id("sms-code").fill("654321");
     assert((await id("basket").innerText()).includes("艾草足浴包 1 盒"));
     await click("charge");
-    await id("receipt").getByText("已扣款 ¥92.24", {exact:true}).waitFor();
+    await id("receipt").getByText("已扣款 ¥117.74", {exact:true}).waitFor();
     await id("receipt").locator("summary").click();
     assert((await id("receipt").innerText()).includes("艾草足浴包 1 盒 · 手输金额 ¥12.34"));
+    assert((await id("receipt").innerText()).includes("肩颈护理 · 手输金额 ¥25.50"));
     await button(id("receipt"), "查看扣款记录").click();
     await button(id("history-rows"), "申请更正").click();
-    await button(id("change-menu"), "编辑自定义项目").click();
+    await button(row("change-menu", "艾草足浴包 1 盒 ¥12.34"), "编辑自定义项目").click();
     assert.equal(await description.inputValue(), "艾草足浴包 1 盒");
     assert.equal(await amount.inputValue(), "12.34");
     await description.fill("艾草足浴包礼盒");
@@ -115,10 +133,11 @@ async function run(origin, width) {
     await id("change-reason").fill("核对品名");
     assert(await id("send-change").isEnabled());
     assert((await id("change-totals").innerText()).includes("金额不变"));
-    await button(id("change-menu"), "编辑自定义项目").click();
+    await button(row("change-menu", "艾草足浴包礼盒 ¥12.34"), "编辑自定义项目").click();
     await save("13.34");
     assert((await id("change-totals").innerText()).includes("需补扣 ¥1.00"));
-    await button(id("change-menu"), "移除项目").click();
+    await button(row("change-menu", "艾草足浴包礼盒 ¥13.34"), "移除项目").click();
+    await row("change-menu", "肩颈护理 ¥25.50").waitFor();
     await id("change-add-sku").selectOption("custom-price");
     await click("change-add");
     await description.fill("艾草足浴包礼盒");
@@ -128,7 +147,7 @@ async function run(origin, width) {
     await id("request-rows").getByText(/待处理/).first().waitFor();
     assert((await id("request-rows").innerText()).includes("¥0.50"));
     assert.deepEqual(errors, []);
-    console.log("Custom price, checkout recovery and correction verified at " + width + "px");
+    console.log("Multiple custom prices, checkout recovery and line-specific correction verified at " + width + "px");
   } finally {
     await browser.close();
   }

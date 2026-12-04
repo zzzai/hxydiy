@@ -448,6 +448,9 @@ summary {
 #custom-dialog h2 {
   margin-top: 0;
 }
+#custom-added {
+  overflow-wrap: anywhere;
+}
 #sale-menu h3 {
   margin: 16px 0 8px;
 }

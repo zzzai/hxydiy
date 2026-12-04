@@ -172,9 +172,13 @@ function concealPasswords() {
 function missingCustomDescription(order) {
   return order?.items?.some((line) => line.sku === customSku && !line.description);
 }
+function lineKey(line) {
+  return line.line_id || line.sku;
+}
 function storedSelection(line) {
-  const selection = { qty: line.qty, extra: line.extra };
+  const selection = { sku: line.sku, qty: line.qty, extra: line.extra };
   if (line.sku === customSku) {
+    if (line.line_id) selection.line_id = line.line_id;
     selection.amount_fen = line.price;
     if (line.description) selection.description = line.description;
   }
@@ -187,9 +191,7 @@ function lineText(l) {
   );
 }
 function cartLines() {
-  return ui.menu
-    .filter((s) => ui.cart.has(s.sku))
-    .map((s) => ({ sku: s.sku, ...ui.cart.get(s.sku) }));
+  return Array.from(ui.cart.values());
 }
 function totalOf(lines) {
   return lines.reduce((sum, line) => {
@@ -450,9 +452,7 @@ function startSale() {
   $("menu-panel").querySelector("button").focus({ preventScroll: true });
 }
 function updateMenu() {
-  const custom = ui.cart.get(customSku);
   $("custom-project").hidden = !ui.menu.some((s) => s.sku === customSku);
-  $("custom-project").textContent = custom ? "自定义金额项目 · " + money(custom.amount_fen) + "　修改" : "＋ 自定义金额项目";
   for (const choice of $("sale-menu").querySelectorAll("button[data-sku]")) {
     const qty = ui.cart.get(choice.dataset.sku)?.qty || 0;
     choice.classList.toggle("chosen", qty > 0);
@@ -495,17 +495,17 @@ function canEditCart() {
   }
   return true;
 }
-function changeLine(sku, field, step) {
+function changeLine(key, field, step) {
   if (!canEditCart()) return;
-  const data = { ...(ui.cart.get(sku) || { qty: 0, extra: 0 }) };
+  const data = { ...(ui.cart.get(key) || { sku: key, qty: 0, extra: 0 }) };
   const next = data[field] + step;
   if (next < 0 || next > 99) return;
   data[field] = next;
-  setCartLine(sku, data);
+  setCartLine(key, data);
 }
-function setCartLine(sku, data) {
-  if (data?.qty) ui.cart.set(sku, data);
-  else ui.cart.delete(sku);
+function setCartLine(key, data) {
+  if (data.qty) ui.cart.set(key, data);
+  else ui.cart.delete(key);
   const hadCode = Boolean(ui.challenge);
   resetProof();
   updateMenu();
@@ -513,14 +513,16 @@ function setCartLine(sku, data) {
   if (!ui.cart.size && $("sale-layout").dataset.view === "checkout") menuView("menu");
   if (hadCode) saleStatus("消费项目已变更，请重新获取本单验证码。");
 }
-function openCustomAmount(correction) {
+function openCustomAmount(correction, key = null) {
   if (correction ? locked() : !canEditCart()) return;
   const selection = correction ? ui.changeLines : ui.cart;
-  const existing = selection.get(customSku);
+  const existing = selection.get(key);
   const dialog = $("custom-dialog"), input = $("custom-amount"), descriptionInput = $("custom-description");
   descriptionInput.value = existing?.description || "";
   input.value = existing ? (existing.amount_fen / 100).toFixed(2) : "";
   inlineStatus("custom-error");
+  $("custom-add-next").hidden = Boolean(existing);
+  inlineStatus("custom-added");
   $("custom-save").textContent = existing ? "保存修改" : correction ? "加入更正清单" : "加入本单";
   $("custom-form").onsubmit = (event) => {
     event.preventDefault();
@@ -538,15 +540,25 @@ function openCustomAmount(correction) {
       input.focus();
       return;
     }
-    dialog.close();
-    if (existing?.amount_fen === amount && existing.description === description) return;
     if (correction ? locked() : !canEditCart()) return;
-    const line = { qty: 1, extra: 0, amount_fen: amount, description };
-    if (correction) {
-      selection.set(customSku, line);
-      drawChange();
+    if (!existing || existing.amount_fen !== amount || existing.description !== description) {
+      const line = existing ? { ...existing } : { sku: customSku, line_id: crypto.randomUUID(), qty: 1, extra: 0 };
+      line.amount_fen = amount;
+      line.description = description;
+      if (correction) {
+        selection.set(lineKey(line), line);
+        drawChange();
+      } else {
+        setCartLine(lineKey(line), line);
+      }
+    }
+    if (!existing && event.submitter === $("custom-add-next")) {
+      descriptionInput.value = input.value = "";
+      inlineStatus("custom-error");
+      inlineStatus("custom-added", "已加入「" + description + "」 " + money(amount));
+      descriptionInput.focus();
     } else {
-      setCartLine(customSku, line);
+      dialog.close();
     }
   };
   dialog.showModal();
@@ -577,8 +589,11 @@ function editableLine(s, l, adjust, correction = false) {
   if (s.sku === customSku) {
     head.append(el("strong", l.description || "原单未填说明"), el("b", money(l.amount_fen)));
     const actions = el("div", undefined, "actions");
-    actions.append(button("编辑自定义项目", () => openCustomAmount(correction)),
-                   button("移除项目", () => adjust(s.sku, "qty", -1), "quiet"));
+    const key = lineKey(l);
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", (l.description || "原单未填说明") + " " + money(l.amount_fen));
+    actions.append(button("编辑自定义项目", () => openCustomAmount(correction, key)),
+                   button("移除项目", () => adjust(key, "qty", -1), "quiet"));
     row.append(head, el("small", s.name), actions);
     return row;
   }
@@ -762,7 +777,7 @@ async function showSelectedMember(selection, c) {
   $("matches").replaceChildren();
   $("lookup-panel").hidden = true;
   $("selected-card").hidden = false;
-  ui.cart = new Map((order?.items || []).map(({ sku, ...selection }) => [sku, selection]));
+  ui.cart = new Map((order?.items || []).map((line) => [lineKey(line), line]));
   resetProof();
   if (order) {
     ui.order = order.key;
@@ -1007,7 +1022,7 @@ function changedItems() {
   return (
     lines.length !== ui.changeLines.size ||
     lines.some((line) => {
-      const next = ui.changeLines.get(line.sku);
+      const next = ui.changeLines.get(lineKey(line));
       return !next || next.qty !== line.qty || next.extra !== line.extra ||
         (line.sku === customSku && (next.amount_fen !== line.price || next.description !== line.description));
     })
@@ -1311,7 +1326,7 @@ function startChange(receipt) {
   ui.correction = receipt;
   ui.changeKey = crypto.randomUUID();
   ui.changeLines = new Map(
-    receipt.effective_items.map((l) => [l.sku, storedSelection(l)]),
+    receipt.effective_items.map((l) => [lineKey(l), storedSelection(l)]),
   );
   $("history").hidden = true;
   $("correction").hidden = false;
@@ -1330,16 +1345,16 @@ function startChange(receipt) {
   drawChange();
   $("correction").scrollIntoView({ block: "start" });
 }
-function adjustChange(sku, field, step) {
+function adjustChange(key, field, step) {
   if (locked()) return;
-  const state = { ...(ui.changeLines.get(sku) || { qty: 0, extra: 0 }) };
+  const state = { ...(ui.changeLines.get(key) || { sku: key, qty: 0, extra: 0 }) };
   state[field] = Math.min(99, Math.max(0, state[field] + step));
-  if (state.qty) ui.changeLines.set(sku, state);
-  else ui.changeLines.delete(sku);
+  if (state.qty) ui.changeLines.set(key, state);
+  else ui.changeLines.delete(key);
   drawChange();
 }
 function proposedLines() {
-  return Array.from(ui.changeLines, ([sku, line]) => ({ sku, ...line }));
+  return Array.from(ui.changeLines.values());
 }
 function drawChange() {
   if (!ui.correction) return;

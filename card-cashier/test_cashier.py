@@ -110,7 +110,15 @@ class CashierTests(unittest.TestCase):
         all_fixed = [dict(sku=item["sku"], qty=1, extra=0) for item in
                      self.client.get("/card/api/catalog", base_url="https://store.test").json["items"] if item["group"] != "custom"]
         self.assertEqual(len(quote(all_fixed + [custom]).json["items"]), 15)
-        too_much = [{**custom, "amount_fen": 60001}]
+        first = {**custom, "line_id": str(uuid.uuid4())}
+        second = {**custom, "line_id": str(uuid.uuid4())}
+        self.assertEqual(quote([first, second]).json["total"], 2)
+        self.assertEqual(len(quote(all_fixed + [first, second]).json["items"]), 16)
+        for invalid_id in (None, False, "", "feet", "custom-price", [], "0" * 36):
+            self.assertEqual(quote([{**custom, "line_id": invalid_id}]).status_code, 400)
+        self.assertEqual(quote([first, {**first, "amount_fen": 50}]).status_code, 400)
+        self.assertEqual(quote([{**all_fixed[0], "line_id": first["line_id"]}]).status_code, 400)
+        too_much = [{**first, "amount_fen": 60000}, second]
         self.assertFalse(quote(too_much).json["sufficient"])
         request = dict(card=self.raw, items=too_much, before=60000, key=str(uuid.uuid4()))
         self.assertEqual(self.post(self.client, "debit-code", request, self.ct).status_code, 409)
@@ -171,6 +179,48 @@ class CashierTests(unittest.TestCase):
             self.assertEqual(cashier.balance(db, 1), 58716)
             self.assertEqual([r[0] for r in db.execute("SELECT amount FROM debits ORDER BY id")], [1234, 50])
 
+    def test_separate_custom_lines_survive_payment_retry_correction_print_and_export(self):
+        a = dict(sku="custom-price", qty=1, extra=0, line_id=str(uuid.uuid4()),
+                 amount_fen=1234, description="足浴包")
+        b = {**a, "line_id": str(uuid.uuid4()), "amount_fen": 2550, "description": "肩颈护理"}
+        feet = dict(sku="feet", qty=1, extra=0)
+        sale = self.authorized({**self.charge_body(), "items": [a, b, feet]})
+        switched = [{**a, "amount_fen": 2550}, {**b, "amount_fen": 1234}, feet]
+        self.assertEqual(self.post(self.client, "debits", {**sale, "items": switched}, self.ct).status_code, 422)
+        paid = self.post(self.client, "debits", sale, self.ct).json
+        self.assertEqual((paid["amount"], paid["after"]), (11774, 48226))
+        self.assertEqual([(r["line_id"], r["description"], r["subtotal"]) for r in paid["items"] if "line_id" in r],
+                         [(a["line_id"], "足浴包", 1234), (b["line_id"], "肩颈护理", 2550)])
+        self.assertEqual(self.post(self.client, "debits", {**sale, "items": [feet, b, a]}, self.ct).json, paid)
+        self.assertEqual(self.post(self.client, "debits", {**sale, "items": switched}, self.ct).status_code, 409)
+        for path in (f"receipts/{paid['id']}/print", "history/print", "history/export"):
+            response = self.client.get("/card/api/" + path, base_url="https://store.test")
+            self.addCleanup(response.close)
+            for value in ("足浴包", "12.34", "肩颈护理", "25.50", "修脚", "79.90", "117.74"):
+                self.assertIn(value, response.get_data(as_text=True))
+
+        request = dict(debit_id=paid["id"], key=str(uuid.uuid4()), reason="按现场小票核对三项")
+        self.assertEqual(self.post(self.client, "requests", {**request, "items": [b, feet, a]}, self.ct).status_code, 400)
+        updated = {**b, "description": "肩颈护理加时", "amount_fen": 3000}
+        added = {**a, "line_id": str(uuid.uuid4()), "description": "热敷", "amount_fen": 1100}
+        change = {**request, "items": [updated, added, feet]}
+        rid = self.post(self.client, "requests", change, self.ct).json["id"]
+        self.assertEqual(self.post(self.client, "requests", {**change, "items": [added, feet, updated]}, self.ct).json["id"], rid)
+        self.assertEqual(self.post(self.client, "requests", {**change, "items": [a, updated, feet]}, self.ct).status_code, 409)
+        with patch("sms.RESEND", 0):
+            proof = self.post(self.manager, "review-code", {"id": rid}, self.mt).json
+        self.assertEqual(proof["amount"], 316)
+        review = dict(id=rid, decision="approve", note="逐项核对", challenge=proof["challenge"], code=self.messages[-1][1])
+        self.assertEqual(self.post(self.manager, "review", review, self.mt).json, {"status": "approved", "delta": 316})
+        for path in ("history/print", "history/export"):
+            result = self.manager.get("/card/api/" + path, base_url="https://store.test")
+            self.addCleanup(result.close)
+            for delta in ("足浴包 12.34 → 0.00", "肩颈护理 → 肩颈护理加时 25.50 → 30.00", "热敷 0.00 → 11.00"):
+                self.assertIn(delta, result.get_data(as_text=True))
+        with cashier.read(self.state) as db:
+            self.assertEqual(cashier.balance(db, 1), 47910)
+            self.assertEqual([r[0] for r in db.execute("SELECT amount FROM debits ORDER BY id")], [11774, 316])
+
     def test_old_custom_receipt_remains_replayable_and_a_description_can_be_corrected_without_a_debit(self):
         old = dict(sku="custom-price", qty=1, extra=0, amount_fen=1234)
         body = {**self.charge_body(), "items": [old]}
@@ -187,6 +237,10 @@ class CashierTests(unittest.TestCase):
         self.assertIn("原单未填说明", printer.get_data(as_text=True))
         changed = dict(debit_id=receipt["id"], reason="按原单补充项目说明", items=[{**old, "amount_fen": 1235}])
         self.assertEqual(self.post(self.client, "requests", changed, self.ct).status_code, 400)
+        additional = {**old, "line_id": str(uuid.uuid4())}
+        self.assertEqual(self.post(self.client, "requests", {**changed, "items": [old, additional]}, self.ct).status_code, 400)
+        mixed, total = calculate([old, {**additional, "description": "新项目"}], previous_lines=receipt["items"])
+        self.assertEqual((len(mixed), total), (2, 2468))
         changed["items"] = [{**old, "description": "养护精油 1 瓶"}]
         rid = self.post(self.client, "requests", changed, self.ct).json["id"]
         review = self.post(self.manager, "review", dict(id=rid, decision="approve", note="已核对纸单"), self.mt)

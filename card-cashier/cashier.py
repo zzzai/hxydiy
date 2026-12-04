@@ -16,7 +16,7 @@ from werkzeug.security import generate_password_hash
 
 import phonebook
 import sms
-from catalog import RuleError, calculate
+from catalog import RuleError, calculate, line_key
 
 LOCAL = timezone(timedelta(hours=8))
 BASE = Path(__file__).resolve().parent
@@ -227,7 +227,8 @@ def sale_details(db, key_bytes, actor, body, *, previous_lines=()):
         raise RuleError("请先核对本人主卡和扣款预览")
     key = order_key(body)
     lines, total = calculate(body.get("items"), previous_lines=previous_lines)
-    fp = hashlib.sha256(json.dumps([lookup, actor, body["before"], lines], sort_keys=True).encode()).hexdigest()
+    signed = [lookup, actor, body["before"], sorted(lines, key=line_key)]
+    fp = hashlib.sha256(json.dumps(signed, sort_keys=True).encode()).hexdigest()
     card = find_card(db, lookup)
     if db.execute("SELECT 1 FROM closed_orders WHERE staff_id=? AND request_key=?", (actor, key)).fetchone():
         raise RuleError("这笔未入账单已结束，请重新查卡开单", 409, code="ORDER_CLOSED")
@@ -327,9 +328,10 @@ def request_change(db, actor, body):
     previous_lines = json.loads(saved["proposed"]) if saved else current["effective_items"]
     items = body.get("items")
     lines, total = ([], 0) if items == [] else calculate(items, previous_lines=previous_lines)
+    ordered = sorted(lines, key=line_key)
     if saved:
         if (saved["requester"] != actor or saved["debit_id"] != original["id"] or saved["reason"] != reason
-                or saved["base_revision"] != revision or previous_lines != lines):
+                or saved["base_revision"] != revision or sorted(previous_lines, key=line_key) != ordered):
             raise RuleError("本次申请内容已变化，请核对原单的申请记录", 409)
         return {"id": saved["id"], "status": "withdrawn" if saved["withdrawn_at"] else saved["status"]}
     if original["staff_id"] != actor and not db.execute(
@@ -343,7 +345,7 @@ def request_change(db, actor, body):
         raise RuleError("此单已有待处理申请", 409)
     if current["revision"] != revision:
         raise RuleError("该单已经更正，请返回扣款记录核对最新项目后再申请", 409)
-    if lines == current["effective_items"]:
+    if ordered == sorted(current["effective_items"], key=line_key):
         raise RuleError("项目与当前记录相同，请先调整项目、份数、加钟、金额或说明")
     row = db.execute("INSERT INTO requests(debit_id,requester,reason,proposed,proposed_total,previous_total,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
