@@ -6,7 +6,7 @@ export type StockRule = {
 };
 export type StockRow = {
   code: string; rule: StockRule | null; last_rule: StockRule | null; state: string; estimate: Quantity | null;
-  return_reason?: string; counted: Quantity | null; count_id: string | null; counted_on: string | null; estimated_used: Quantity | null;
+  return_reason?: string; counted_unit?: string | null; counted: Quantity | null; count_id: string | null; counted_on: string | null; estimated_used: Quantity | null;
   received: Quantity; returned?: Quantity; issued: Quantity; loss: Quantity; in_transit_packs: Quantity; ordered_packs: Quantity;
   receivable: { order: string; available_packs: Quantity; source_status: string }[];
   recommended_packs: Quantity | null; missing_days: number; through: string; order_units_verified?: boolean;
@@ -19,7 +19,7 @@ export const entryNames: Record<EntryMode, string> = {
   rules: '库存规则', count: '闭店实盘', issue: '登记领用', loss: '登记报损', traffic: '全店客量日结',
 };
 export const stateNames: Record<string, string> = {
-  needs_rule: '待设规则', needs_count: '待录期初', ok: '高于预警线', low: '需要补货', covered: '在订在途已覆盖',
+  needs_rule: '待设规则', rule_gap: '请按新规则复盘', needs_count: '待录期初', ok: '高于预警线', low: '需要补货', covered: '在订在途已覆盖',
   at_threshold: '已到预警线', unit_changed: '需核对单位', missing_days: '待补客量', recount: '需要复盘', check_supply: '需核对供货单', return_check: '退货需核对',
 };
 export function qty(value: Quantity | null | undefined) {

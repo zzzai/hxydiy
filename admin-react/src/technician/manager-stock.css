@@ -6,6 +6,9 @@
 .stock-switch button, .stock-filter-tabs button { border: 0; background: white; color: #526258; padding: 8px; min-height: 44px; font: inherit; }
 .stock-switch button { flex: 1; min-width: 0; border-bottom: 2px solid transparent; font-weight: 600; }
 .stock-switch button[aria-pressed=true] { color: #145545; border-bottom-color: #145545; }
+.stock-list-action { min-height: 44px; padding: 6px 8px; border: 0; background: transparent; color: #145545; font: inherit; font-weight: 600; }
+.stock-count-search { display: grid; gap: 5px; font-size: 13px; color: #42584a; }
+.stock-count-search input { min-width: 0; min-height: 44px; padding: 8px 12px; font: inherit; font-size: 16px; border: 1px solid #b8cbbc; border-radius: 8px; background: #fff; color: #202a23; }
 .stock-caption, .stock-form p, .stock-catalog-head span { color: #536158; font-size: 13px; line-height: 1.55; }
 .manager-stock > .stock-caption { margin: 0; }
 .stock-board { min-width: 0; display: grid; gap: 12px; }

@@ -149,6 +149,12 @@ def _latest_rule(db, store_id, sku, day=None):
     return db.scalar(stmt.order_by(StoreStockRule.effective_on.desc(), StoreStockRule.revision.desc()).limit(1))
 
 
+def _last_count(db, store_id, sku):
+    return db.scalar(select(StoreStockEvent).where(StoreStockEvent.store_id == store_id,
+        StoreStockEvent.sku == sku, StoreStockEvent.kind == "count").order_by(
+        StoreStockEvent.business_day.desc(), StoreStockEvent.created_at.desc(), StoreStockEvent.request_id.desc()).limit(1))
+
+
 @router.get("")
 def get_inventory(authorization: str | None = Header(None), db: Session = Depends(get_db)):
     _, store = _scope(db, authorization)
@@ -175,6 +181,10 @@ def set_rule(body: RuleInput, authorization: str | None = Header(None), db: Sess
     expected = str(body.previous_rule_id) if body.previous_rule_id else None
     if (last.request_id if last else None) != expected:
         raise HTTPException(409, "用量规则已更新，请核对最新版。")
+    if last is None:
+        counted = _last_count(db, store.id, body.sku)
+        if counted is not None and body.stock_unit != counted.stock_unit:
+            raise HTTPException(409, f"最近实盘使用「{counted.stock_unit}」。请沿用此单位，或按新单位重新实盘。")
     if last and last.stock_unit != body.stock_unit:
         raise HTTPException(409, "已有记录使用另一盘点单位，请沿用原单位。")
     today = _today(store)
@@ -200,10 +210,12 @@ def stock_event(body: EventInput, authorization: str | None = Header(None), db: 
     if rule is None and body.kind == "count":
         rule = _latest_rule(db, store.id, body.sku)
     if rule is None:
-        raise HTTPException(409, "请先为这件商品登记库存单位和用量规则。")
-    latest_count = db.scalar(select(StoreStockEvent).where(StoreStockEvent.store_id == store.id,
-        StoreStockEvent.sku == body.sku, StoreStockEvent.kind == "count").order_by(
-        StoreStockEvent.business_day.desc(), StoreStockEvent.created_at.desc(), StoreStockEvent.request_id.desc()).limit(1))
+        if body.kind != "count":
+            raise HTTPException(409, "请先为这件商品登记库存单位和用量规则。")
+        _catalog(store, body.sku)
+        if len(body.stock_unit) > 32:
+            raise HTTPException(422, "盘点单位最多 32 个字。")
+    latest_count = _last_count(db, store.id, body.sku)
     if body.kind == "count":
         if (latest_count.request_id if latest_count else None) != (str(body.previous_count_id) if body.previous_count_id else None):
             raise HTTPException(409, "盘点已由其他人更新，请刷新后核对。")
@@ -211,12 +223,12 @@ def stock_event(body: EventInput, authorization: str | None = Header(None), db: 
             raise HTTPException(422, "盘点日期早于最近一次实盘。")
     elif not latest_count or body.day < latest_count.business_day:
         raise HTTPException(409, "请先登记本店的起始实盘，领用与报损日期须在该次盘点当天或之后。")
-    if body.order or body.stock_unit != rule.stock_unit:
+    if body.order or (rule is not None and body.stock_unit != rule.stock_unit):
         raise HTTPException(422, "请使用已登记的盘点单位。")
     if body.kind in {"issue","loss"} and not body.note:
         raise HTTPException(422, "请写明额外领用或报损原因，便于对账。")
     return _save(db, StoreStockEvent(**_base(body, staff), sku=body.sku, business_day=body.day, kind=body.kind,
-        quantity=body.quantity, stock_unit=rule.stock_unit, note=body.note))
+        quantity=body.quantity, stock_unit=body.stock_unit, note=body.note))
 
 
 @router.post("/receipts")

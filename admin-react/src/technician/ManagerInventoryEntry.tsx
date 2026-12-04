@@ -14,6 +14,7 @@ export default function ManagerInventoryEntry({ mode, data, storeCode, product, 
   const [attempt, retry] = useState(0);
   const [readError, setReadError] = useState(false);
   const [localError, setLocalError] = useState('');
+  const [countUnit, setCountUnit] = useState(row?.counted_unit || product?.unit || '');
   useEffect(() => {
     if (mode !== 'traffic' || !day || day > data.business_day) return;
     let current = true;
@@ -26,7 +27,7 @@ export default function ManagerInventoryEntry({ mode, data, storeCode, product, 
   }, [mode, day, data.store_id, data.business_day, attempt]);
   const activeTraffic = traffic?.day === day ? traffic : undefined;
   const purchaseUnit = product?.unit ?? '';
-  const stockUnit = row?.rule?.stock_unit || rule?.stock_unit || '';
+  const stockUnit = row?.rule?.stock_unit || rule?.stock_unit || countUnit.trim();
   const number = (name: string, label: string, initial?: string | number, min = 0, max?: number, step = '0.0001') =>
     <label>{label}<input name={name} type="number" inputMode={step === '1' ? 'numeric' : 'decimal'}
       required min={min} max={max} step={step} defaultValue={initial} /></label>;
@@ -47,6 +48,7 @@ export default function ManagerInventoryEntry({ mode, data, storeCode, product, 
         pack_size: value('pack_size'), per_guest: basis === 'guest' ? value('per_guest') : '0', safety: value('safety'),
         target: value('target'), previous_rule_id: rule?.request_id ?? null });
     } else if (product && row) {
+      if (mode === 'count' && !stockUnit) { setLocalError('请填写现场实盘使用的单位。'); return; }
       Object.assign(body, {sku: product.code, kind: mode, day, quantity: value('quantity'),
         stock_unit: stockUnit, order: null,
         previous_count_id: mode === 'count' ? row.count_id : null, note: value('note')});
@@ -62,7 +64,7 @@ export default function ManagerInventoryEntry({ mode, data, storeCode, product, 
         min={mode === 'count' ? row?.counted_on || undefined : undefined} value={day} onChange={e => setDay(e.target.value)} /></label>}
       {mode === 'rules' && <>
         <label>存放区域<input name="area" maxLength={64} required defaultValue={rule?.area} /></label>
-        <label>盘点单位<input name="stock_unit" maxLength={32} required readOnly={!!rule} defaultValue={rule?.stock_unit} placeholder="例如：只、袋、瓶" /></label>
+        <label>盘点单位<input name="stock_unit" maxLength={32} required readOnly={!!rule || !!row?.counted_unit} defaultValue={rule?.stock_unit || row?.counted_unit || undefined} placeholder="例如：只、袋、瓶" /></label>
         {number('pack_size', '每' + purchaseUnit + '含多少盘点单位', rule?.pack_size, 0.0001)}
         <label>耗用方式<select value={basis} onChange={e => setBasis(e.target.value as 'guest' | 'manual')}>
           {product?.category === '耗材类' && <option value="guest">按全店客量估用</option>}<option value="manual">按实际领用登记</option>
@@ -82,10 +84,12 @@ export default function ManagerInventoryEntry({ mode, data, storeCode, product, 
         <p>{storeCode === 'hxy-anyang-ziwei-001' ? '营业日从 09:00 至次日 09:00，按全店首钟客流登记。' : '按本店营业日登记全店实际客量。'}无客可填 0 人。</p>
       </>}
       {mode !== 'rules' && mode !== 'traffic' && <>
+        {mode === 'count' && !rule && <label>盘点单位<input name="count_unit" required maxLength={32} value={countUnit}
+          onChange={e => setCountUnit(e.target.value)} placeholder="例如瓶、盒、只" /></label>}
         {number('quantity', (mode === 'count' ? '闭店实盘数量' : '实际数量') + '（' + stockUnit + '）', undefined, mode === 'count' ? 0 : 0.0001)}
         <label>{mode === 'issue' || mode === 'loss' ? '登记原因' : '备注（选填）'}
           <input name="note" maxLength={200} required={mode === 'issue' || mode === 'loss'} /></label>
-        {mode === 'count' ? <p>填写营业结束时实有数量，包含该日已发生的收发。首次实盘作为期初。</p>
+        {mode === 'count' ? <p>填写闭店时实际数到的数量，包含当天收发。确认没有存货时填 0。</p>
           : <p>{mode === 'issue' && row?.rule?.basis === 'guest' ? '只登记每客用量之外的额外领用。' : ''}收发记录须晚于最近一次闭店实盘日。</p>}
       </>}
       {(localError || error) && <p role="alert" className="stock-error">{localError || error}</p>}

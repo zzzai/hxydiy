@@ -96,7 +96,8 @@ def project_item(product, rules, events, traffic, orders, today, stale=False):
                estimate=None, recommended_packs=None, estimated_used=None, missing_days=0,
                received=ZERO, issued=ZERO, loss=ZERO, returned=ZERO, in_transit_packs=transit, ordered_packs=pending,
                receivable=receivable, counted_on=anchor.business_day if anchor else None,
-               counted=anchor.quantity if anchor else None, count_id=anchor.request_id if anchor else None, through=through, order_units_verified=comparable)
+               counted=anchor.quantity if anchor else None, counted_unit=anchor.stock_unit if anchor else None,
+               count_id=anchor.request_id if anchor else None, through=through, order_units_verified=comparable)
     if not anchor:
         known = [e for e in events if e.kind == "receipt" and e.business_day <= today]
         units = {e.stock_unit for e in known}
@@ -108,6 +109,9 @@ def project_item(product, rules, events, traffic, orders, today, stale=False):
         return row
     if current.purchase_unit != product["unit"] or current.stock_unit != anchor.stock_unit:
         return {**row, "state": "unit_changed"}
+    first_usage_day = anchor.business_day + ONE_DAY
+    if first_usage_day <= through and not any(r.effective_on <= first_usage_day for r in rules):
+        return {**row, "state": "rule_gap"}
     def after_count(event):
         if event.business_day != anchor.business_day:
             return event.business_day > anchor.business_day

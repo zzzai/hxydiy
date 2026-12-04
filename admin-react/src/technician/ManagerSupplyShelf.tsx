@@ -46,6 +46,7 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
   const [focusOrder, setFocusOrder] = useState(order);
   const [purchaseOrder, setPurchaseOrder] = useState<string>();
   const [mode, setMode] = useState<EntryMode>();
+  const [countFromList, setCountFromList] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
@@ -83,7 +84,11 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
       if (result.data?.saved !== true || result.data?.request_id !== record.body.request_id) throw new Error('Unconfirmed save');
       keepPending(key);
       if (active.current) {
-        setPending(undefined); setMode(undefined); setSaved('已保存门店登记'); await refreshStock();
+        setPending(undefined); setMode(undefined);
+        if (countFromList && record.body.kind === 'count') {
+          setSelected(''); setCountFromList(false); setSaved('实盘已保存');
+        } else setSaved('已保存门店登记');
+        await refreshStock();
       }
     } catch (err) {
       const status = Number((err as {response?: {status?: number}}).response?.status || 0);
@@ -92,6 +97,9 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
       if (active.current) {
         if (!uncertain) setPending(undefined);
         if (uncertain) setMode(undefined);
+        if (status === 409 && record.body.kind === 'count') {
+          setMode(undefined); setSelected(''); setCountFromList(false); await refreshStock();
+        }
         setError(uncertain ? '尚未确认上次保存结果，请按原记录重试。' : requestErrorMessage(err));
       }
     } finally { submitting.current = false; if (active.current) setBusy(false); }
@@ -102,7 +110,7 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
   const suggestions = Object.fromEntries((stock?.rows || []).filter(item => item.state === 'low' && Number(item.recommended_packs) > 0)
     .map(item => [item.code, Number(item.recommended_packs)]));
   const begin = (next: EntryMode) => { setError(''); setSaved(''); setMode(next); };
-  const close = () => { setMode(undefined); setSelected(''); setError(''); };
+  const close = () => { setMode(undefined); setSelected(''); setCountFromList(false); setError(''); };
   return <div className="manager-stock">
     <div className="stock-switch" role="group" aria-label="货架业务">{([['stock','本店库存'],['purchase','采购下单'],['orders','供货单']] as const).map(([value,label]) =>
       <button key={value} aria-pressed={panel === value} onClick={() => { close(); setPurchaseOrder(undefined); setPanel(value); if (value === 'stock' && panel !== 'stock') void refreshStock(); }}>{label}</button>)}</div>
@@ -118,7 +126,8 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
       {panel === 'stock' && <>
         {stockError && <div className="stock-notice" role="alert">本店库存读取失败<button onClick={() => void refreshStock()}>重新读取库存</button></div>}
         {!stock && !stockError && <p role="status">正在核对本店库存…</p>}
-        <ManagerStockBoard busy={!!pending || busy} products={shelf.products} data={stock} stale={shelf.stale} open={code => { setSelected(code); setError(''); }}
+        <ManagerStockBoard busy={!!pending || busy} products={shelf.products} data={stock} stale={shelf.stale} open={code => { setSelected(code); setCountFromList(false); setError(''); }}
+          count={code => { if (!busy && !pending) { setSelected(code); setCountFromList(true); begin('count'); } }}
           traffic={() => { if (!pending && !busy) begin('traffic'); }} purchase={() => setPanel('purchase')} />
       </>}
       {panel === 'orders' && <ManagerSupplyOrders shelf={shelf} focus={focusOrder} time={shownTime} openPurchase={number => { setPurchaseOrder(number); setPanel('purchase'); }} />}

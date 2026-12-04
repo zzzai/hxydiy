@@ -17,7 +17,7 @@ async function main() {
   try {
     const session = await (await ctx.request.get(api + '/fixture/session')).json();
     const {day,yesterday} = session;
-    let drop = true, dropReceipt = true;
+    let drop = true, dropReceipt = true, dropOpening = true;
     await ctx.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin || url.pathname.startsWith('/api/')) { report.errors.push('unexpected origin or API'); return route.abort(); }
@@ -26,8 +26,12 @@ async function main() {
       const request = route.request();
       const response = await ctx.request.fetch(api + endpoint + url.search, {method:request.method(), headers:{Authorization:'Bearer ' + session.token, 'Content-Type':'application/json'}, data:request.postData() || undefined});
       const body = request.postDataJSON();
-      report.http.push({method:request.method(), endpoint, status:response.status(), ...(body?.request_id ? {id:body.request_id} : {})});
+      report.http.push({method:request.method(), endpoint, status:response.status(), ...(body?.request_id ? {id:body.request_id, kind:body.kind} : {})});
       if (!response.ok()) report.errors.push(endpoint + ' ' + response.status());
+      if (dropOpening && body?.kind === 'count' && body?.sku === 'S2' && response.ok()) {
+        dropOpening = false;
+        return route.abort('connectionreset');
+      }
       if (drop && body?.kind === 'issue' && response.ok()) { drop = false; return route.abort('connectionreset'); }
       if (dropReceipt && endpoint.endsWith('/receipts') && body?.lines?.[0]?.quantity === '2' && response.ok()) {
         dropReceipt = false;
@@ -125,16 +129,44 @@ async function main() {
     await shot('stock-orders-390');
     report.cases.push('open, in-transit and historical source statuses; no historic receipt action');
 
-    await button('本店库存').click(); await button(/护理油/).click();
+    await button('本店库存').click();
+    await button('继续盘点').click();
+    const lookup = page.getByLabel('查找待盘货品');
+    await lookup.fill('S2');
+    assert.equal(await page.locator('.stock-tile').count(),1);
+    await button(/护理油/).click();
+    assert.equal(await modal().getByLabel('盘点单位',{exact:true}).inputValue(),'箱');
+    await modal().getByLabel('盘点单位',{exact:true}).fill('瓶');
+    await modal().getByLabel('营业日').fill(yesterday);
+    const amount = modal().getByLabel('闭店实盘数量（瓶）');
+    assert.equal(await amount.inputValue(),'');
+    await button('保存闭店实盘',modal()).click();
+    assert.equal(await amount.evaluate(el => el.validity.valueMissing),true);
+    await amount.fill('0');
+    await shot('stock-first-count-390');
+    await button('保存闭店实盘',modal()).click();
+    await button('重试原记录').click();
+    await page.getByText('本店目录内的货品都已实盘。').waitFor();
+    await button('查看全部').click();
+    await button(/护理油.*实盘 0 瓶/).click();
+    await modal().getByText('实盘 0 瓶',{exact:true}).waitFor();
+    assert.equal(await modal().getByText('建议采购',{exact:true}).count(),0);
+    await shot('stock-confirmed-count-390');
+    const openingPosts=report.http.filter(r=>r.kind==='count');
+    assert.equal(openingPosts.length,2);
+    assert.equal(openingPosts[0].id,openingPosts[1].id);
+    report.cases.push('search uncounted SKU; explicit physical unit and real zero before rules; blank prevented; retry once after lost confirmation; no invented estimate or suggestion');
     await button('库存规则',modal()).click();
     await modal().getByLabel('存放区域').fill('前台');
-    await modal().getByLabel('盘点单位',{exact:true}).fill('瓶');
+    const ruleUnit = modal().getByLabel('盘点单位',{exact:true});
+    assert.equal(await ruleUnit.inputValue(),'瓶');
+    assert.equal(await ruleUnit.evaluate(el => el.readOnly),true);
     await modal().getByLabel('每箱含多少盘点单位').fill('6');
     assert.equal(await modal().getByRole('option',{name:'按全店客量估用'}).count(),0);
     await modal().getByLabel('预警线').fill('3');
     await modal().getByLabel('补至数量').fill('12');
     await button('保存库存规则',modal()).click();
-    await button('登记期初实盘',modal()).click();
+    await button('闭店实盘',modal()).click();
     await modal().getByLabel('营业日').fill(yesterday);
     await modal().getByLabel('闭店实盘数量（瓶）').fill('12');
     await button('保存闭店实盘',modal()).click();
@@ -154,9 +186,10 @@ async function main() {
     await close();
     const observed = await (await ctx.request.get(api+'/fixture/observations')).json();
     assert.deepEqual(observed.traffic,[12,13]);
-    assert.deepEqual(observed.events.filter(e=>e.sku==='S2').map(e=>[e.kind,e.quantity]),[['count',12],['issue',2],['loss',1]]);
-    const posts=report.http.filter(r=>r.endpoint.endsWith('/events') && r.method==='POST');
-    assert.equal(posts[1].id,posts[2].id);
+    assert.deepEqual(observed.events.filter(e=>e.sku==='S2').map(e=>[e.kind,e.quantity]),[['count',0],['count',12],['issue',2],['loss',1]]);
+    const issues=report.http.filter(r=>r.kind==='issue');
+    assert.equal(issues.length,2);
+    assert.equal(issues[0].id,issues[1].id);
     assert.equal(day >= yesterday,true);
     report.cases.push('new manual SKU rule, opening count, issued quantity with lost HTTP response and scoped retry after reload, loss and physical event counts');
     assert.deepEqual(report.errors,[]);
