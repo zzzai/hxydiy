@@ -1,0 +1,54 @@
+{
+  "release": "server-51ce85b6a121-1796393738",
+  "source_sha": "51ce85b6a12170344889708f995cf756d1de5cc2",
+  "previous": "server-e1dae6b40b6a-1796390785",
+  "verified_at": "2026-12-04 22:28 Asia/Shanghai",
+  "manager_entry": "门店 → 货架 → 本店采购单 → 已入库发货批次",
+  "warehouse_data_source": "原商城只读退货单，按两店企微货架已确认的采购单、发货批次、商品和单位匹配",
+  "tests": {
+    "backend": "1703 passed, 61 skipped, 15 warnings, 105 subtests passed in 298.05s (0:04:58)",
+    "isolated_pg_and_original_source": "19 passed, 1 warning in 47.58s",
+    "browser_return_scenarios": 5,
+    "browser_stock_regression_scenarios": 6,
+    "frontend_unit_tests": 339
+  },
+  "migration": {
+    "business_tables_compared": 94,
+    "business_rows_compared": 13530,
+    "new_table_earliest_rows": {
+      "store_return_events": 0
+    },
+    "backup_sha256": "959947b9c80838855cb28c7da5343c10327c59ef06dd141eaa340aaba9a907cd",
+    "real_production_comparison_sha256": "d04bc150a281b951def20fc99a721da8bf73a93c24c44ee9885fec59b1aaa85d",
+    "isolation_proof_sha256": "1e7c1aa57ddd631c102eaab7d13f48c852c93e3e6bd8eff7636efaaf2b4a872c"
+  },
+  "public_entrances_and_api": "production health + public entry and asset hash + unauthorized protection passed",
+  "stores": [
+    {
+      "store": "hxy-anyang-ziwei-001",
+      "as_of": "2026-12-04T14:28:11.796681+00:00",
+      "products": 48,
+      "source_documents": 0,
+      "confirmed_orders": 0,
+      "registered_return_events": 0
+    },
+    {
+      "store": "hxy-anyang-huafu-002",
+      "as_of": "2026-12-04T14:28:11.796681+00:00",
+      "products": 48,
+      "source_documents": 0,
+      "confirmed_orders": 0,
+      "registered_return_events": 0
+    }
+  ],
+  "source_schema_and_checkout_build": "matched live base",
+  "source_compatibility": "V1 and V2",
+  "schedule": {
+    "shelf": "06:00 Asia/Shanghai daily",
+    "stock": "09:20 Asia/Shanghai daily"
+  },
+  "formal_acceptance_sha256": "da8e318a987f910547e7b101e4cb3f54dd587db88b631b3207a82359a9a6aca4",
+  "channel_observation_sha256": "dfcf7ae7383efd18a5a2b382ecd22aa759e464515f75dd6bdbe4c794717300e9",
+  "phone_acceptance": "两店隔离手机尺寸 Chromium 已验证，实体门店企微与实物退货待首笔发生",
+  "preflight_rehearsal": "首次发布前检测到企微身份表并发活动并停止。独立恢复核查只观察到一条身份核验时间变化，按最新生产状态重新备份和恢复后通过。"
+}
