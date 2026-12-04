@@ -1,0 +1,46 @@
+--- a/src/lib/fulfillment.ts
++++ b/src/lib/fulfillment.ts
+@@ -657,7 +657,5 @@
+-export async function receiveShipment(shipmentId: string) {
+-  const shipment = await prisma.shipment.findUnique({ where: { id: shipmentId } });
+-  if (!shipment) throw new Error("发货批次不存在");
+-  if (shipment.status !== "SHIPPED") throw new Error("该批次当前不能确认收货");
+-
+-  await prisma.shipment.update({
+-    where: { id: shipmentId },
++export async function receiveShipment(shipmentId: string, tx?: Prisma.TransactionClient): Promise<{ ok: boolean; missing: string[] }> {
++  if (!tx) return prisma.$transaction(db => receiveShipment(shipmentId, db));
++  // Claim before reading so concurrent store and DIY confirmations preserve the first timestamp.
++  await tx.shipment.updateMany({
++    where: { id: shipmentId, status: "SHIPPED" },
+@@ -666,2 +664,4 @@
+-
+-  return finalizeOrderIfReady(shipment.orderId);
++  const shipment = await tx.shipment.findUnique({ where: { id: shipmentId } });
++  if (!shipment) throw new Error("发货批次不存在");
++  if (shipment.status !== "RECEIVED" || !shipment.receivedAt) throw new Error("该批次当前不能确认收货");
++  return finalizeOrderIfReady(shipment.orderId, tx);
+@@ -671,2 +671,2 @@
+-export async function finalizeOrderIfReady(orderId: string) {
+-  const order = await prisma.order.findUnique({
++export async function finalizeOrderIfReady(orderId: string, db: Prisma.TransactionClient = prisma) {
++  const order = await db.order.findUnique({
+@@ -678,0 +679,2 @@
++  if (order.status === "COMPLETED") return { ok: true, missing: [] as string[] };
++
+@@ -683 +685 @@
+-  const openBackorders = await prisma.backorder.count({ where: { orderId, status: "OPEN" } });
++  const openBackorders = await db.backorder.count({ where: { orderId, status: "OPEN" } });
+@@ -699,2 +701,2 @@
+-    await prisma.order.update({
+-      where: { id: orderId },
++    await db.order.updateMany({
++      where: { id: orderId, status: { notIn: ["COMPLETED", "CANCELLED"] } },
+@@ -710,2 +712,2 @@
+-    await prisma.order.update({
+-      where: { id: orderId },
++    await db.order.updateMany({
++      where: { id: orderId, status: { notIn: ["RECEIVED", "COMPLETED", "CANCELLED"] } },
+@@ -715 +717 @@
+-    await prisma.order.update({ where: { id: orderId }, data: { status: "PARTIALLY_SHIPPED" } });
++    await db.order.updateMany({ where: { id: orderId, status: { notIn: ["PARTIALLY_SHIPPED", "COMPLETED", "CANCELLED"] } }, data: { status: "PARTIALLY_SHIPPED" } });

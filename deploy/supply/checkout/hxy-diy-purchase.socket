@@ -1,0 +1,12 @@
+[Unit]
+Description=HXY store purchase dispatch socket
+
+[Socket]
+ListenStream=/run/hxy-manager-purchase/checkout.sock
+Accept=yes
+DirectoryMode=0755
+SocketMode=0600
+MaxConnections=24
+
+[Install]
+WantedBy=sockets.target

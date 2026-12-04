@@ -1531,6 +1531,33 @@
         "title": "CloseIn",
         "type": "object"
       },
+      "Confirm": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "quote_id": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Quote Id",
+            "type": "string"
+          },
+          "store_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Store Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "store_id",
+          "confirmed",
+          "quote_id"
+        ],
+        "title": "Confirm",
+        "type": "object"
+      },
       "CounterCheckoutIn": {
         "properties": {
           "idempotency_key": {
@@ -2515,6 +2542,103 @@
         "title": "EventIn",
         "type": "object"
       },
+      "EventInput": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "count",
+              "receipt",
+              "issue",
+              "loss"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "previous_count_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Count Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,15}0*$)\\d{0,10}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sku": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Sku",
+            "type": "string"
+          },
+          "stock_unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Stock Unit",
+            "type": "string"
+          },
+          "store_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Store Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "store_id",
+          "sku",
+          "day",
+          "kind",
+          "quantity",
+          "stock_unit"
+        ],
+        "title": "EventInput",
+        "type": "object"
+      },
       "ExchangeRequest": {
         "properties": {
           "attempt_id": {
@@ -2849,6 +2973,37 @@
           "user_id"
         ],
         "title": "IssueHalfPriceIn",
+        "type": "object"
+      },
+      "Item": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9999.99,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,4}|(?=[\\d.]{1,7}0*$)\\d{0,4}\\.\\d{0,2}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          }
+        },
+        "required": [
+          "code",
+          "qty"
+        ],
+        "title": "Item",
         "type": "object"
       },
       "KioskSessionIn": {
@@ -5366,6 +5521,37 @@
         "title": "PosterLinkIn",
         "type": "object"
       },
+      "Preview": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "store_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Store Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "store_id",
+          "request_id",
+          "items"
+        ],
+        "title": "Preview",
+        "type": "object"
+      },
       "PriceOut": {
         "properties": {
           "amount_cents": {
@@ -6373,6 +6559,43 @@
         "title": "ProjectServiceRecord",
         "type": "object"
       },
+      "ReceiptLine": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,15}0*$)\\d{0,10}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "unit",
+          "quantity"
+        ],
+        "title": "ReceiptLine",
+        "type": "object"
+      },
       "RefundNoteIn": {
         "properties": {
           "amount_cents": {
@@ -6794,6 +7017,132 @@
           "name"
         ],
         "title": "RosterEntry",
+        "type": "object"
+      },
+      "RuleInput": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Area",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "guest",
+              "manual"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "pack_size": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,15}0*$)\\d{0,10}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Pack Size"
+          },
+          "per_guest": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,15}0*$)\\d{0,10}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Per Guest"
+          },
+          "previous_rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Rule Id"
+          },
+          "purchase_unit": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Purchase Unit",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "safety": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,15}0*$)\\d{0,10}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Safety"
+          },
+          "sku": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Sku",
+            "type": "string"
+          },
+          "stock_unit": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Stock Unit",
+            "type": "string"
+          },
+          "store_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Store Id",
+            "type": "integer"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,15}0*$)\\d{0,10}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "request_id",
+          "store_id",
+          "sku",
+          "area",
+          "basis",
+          "stock_unit",
+          "purchase_unit",
+          "pack_size",
+          "per_guest",
+          "safety",
+          "target"
+        ],
+        "title": "RuleInput",
         "type": "object"
       },
       "SegmentIn": {
@@ -8303,6 +8652,50 @@
         "title": "Share",
         "type": "object"
       },
+      "ShipmentInput": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptLine"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "purchase_id": {
+            "format": "uuid",
+            "title": "Purchase Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "shipment_id": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Shipment Id",
+            "type": "string"
+          },
+          "store_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Store Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "store_id",
+          "purchase_id",
+          "shipment_id",
+          "lines"
+        ],
+        "title": "ShipmentInput",
+        "type": "object"
+      },
       "SpotCheckIn": {
         "properties": {
           "hq_status": {
@@ -9248,6 +9641,53 @@
           "event"
         ],
         "title": "TrackEvent",
+        "type": "object"
+      },
+      "TrafficInput": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "guests": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Guests",
+            "type": "integer"
+          },
+          "previous_revision": {
+            "minimum": 0.0,
+            "title": "Previous Revision",
+            "type": "integer"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "store_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Store Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "store_id",
+          "day",
+          "guests",
+          "previous_revision",
+          "evidence"
+        ],
+        "title": "TrafficInput",
         "type": "object"
       },
       "TrustedDeviceRebindRequest": {
@@ -18461,6 +18901,667 @@
         "summary": "Manager Portion",
         "tags": [
           "admin-v2"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/inventory": {
+      "get": {
+        "operationId": "get_inventory_api_v1_admin_v2_manager_supply_inventory_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Inventory",
+        "tags": [
+          "manager-supply"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/inventory/events": {
+      "post": {
+        "operationId": "stock_event_api_v1_admin_v2_manager_supply_inventory_events_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stock Event",
+        "tags": [
+          "manager-supply"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/inventory/receipts": {
+      "post": {
+        "operationId": "shipment_receipt_api_v1_admin_v2_manager_supply_inventory_receipts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShipmentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shipment Receipt",
+        "tags": [
+          "manager-supply"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/inventory/rules": {
+      "post": {
+        "operationId": "set_rule_api_v1_admin_v2_manager_supply_inventory_rules_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Rule",
+        "tags": [
+          "manager-supply"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/inventory/traffic": {
+      "get": {
+        "operationId": "get_traffic_api_v1_admin_v2_manager_supply_inventory_traffic_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Traffic",
+        "tags": [
+          "manager-supply"
+        ]
+      },
+      "post": {
+        "operationId": "set_traffic_api_v1_admin_v2_manager_supply_inventory_traffic_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrafficInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Traffic",
+        "tags": [
+          "manager-supply"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/purchases/current": {
+      "get": {
+        "operationId": "current_api_v1_admin_v2_manager_supply_purchases_current_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Current",
+        "tags": [
+          "manager-purchase"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/purchases/orders": {
+      "get": {
+        "operationId": "orders_api_v1_admin_v2_manager_supply_purchases_orders_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Orders",
+        "tags": [
+          "manager-purchase"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/purchases/orders/{order_no}": {
+      "get": {
+        "operationId": "by_order_api_v1_admin_v2_manager_supply_purchases_orders__order_no__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_no",
+            "required": true,
+            "schema": {
+              "title": "Order No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "By Order",
+        "tags": [
+          "manager-purchase"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/purchases/preview": {
+      "post": {
+        "operationId": "preview_api_v1_admin_v2_manager_supply_purchases_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview",
+        "tags": [
+          "manager-purchase"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/purchases/{request_id}": {
+      "get": {
+        "operationId": "receipt_api_v1_admin_v2_manager_supply_purchases__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Receipt",
+        "tags": [
+          "manager-purchase"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/supply/purchases/{request_id}/confirm": {
+      "post": {
+        "operationId": "confirm_api_v1_admin_v2_manager_supply_purchases__request_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "manager-purchase"
         ]
       }
     },

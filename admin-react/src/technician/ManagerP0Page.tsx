@@ -37,8 +37,9 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   const storeId = Number(getStaff()?.store_id || 0);
   const staffId = Number(getStaff()?.id);
   const resume = location.state?.managerScope === staffId + '/' + storeId ? location.state : null;
-  const [tab, setTab] = useState<Tab>(resume?.tab || 'today');
-  const [section, setSection] = useState<StoreSection>(resume?.section || 'inspection');
+  const shelfLink = new URLSearchParams(location.search).get('section') === 'shelf';
+  const [tab, setTab] = useState<Tab>(resume?.tab || (shelfLink ? 'store' : 'today'));
+  const [section, setSection] = useState<StoreSection>(resume?.section || (shelfLink ? 'shelf' : 'inspection'));
   const [memberSection, setMemberSection] = useState<'followups' | 'coupons' | 'reviews'>(resume?.memberSection || 'followups');
   const [subview, setSubview] = useState<Subview>(resume?.subview || (location.state?.resumeInspection ? 'ops' : null));
   const [daily, setDaily] = useState<Awaited<ReturnType<typeof getManagerDaily>>['data'] | null>(null);

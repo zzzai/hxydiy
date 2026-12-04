@@ -1,0 +1,36 @@
+--- a/src/lib/orders.ts
++++ b/src/lib/orders.ts
+@@ -25 +25 @@
+-async function generateOrderNo(): Promise<string> {
++async function generateOrderNo(db: Prisma.TransactionClient): Promise<string> {
+@@ -31 +31 @@
+-    const exists = await prisma.order.findUnique({ where: { orderNo } });
++    const exists = await db.order.findUnique({ where: { orderNo } });
+@@ -56,2 +56,2 @@
+-export async function createOrder(input: CreateOrderInput) {
+-  const store = await prisma.store.findUnique({ where: { id: input.storeId }, select: { status: true } });
++export async function prepareOrder(input: CreateOrderInput, db: Prisma.TransactionClient = prisma) {
++  const store = await db.store.findUnique({ where: { id: input.storeId }, select: { status: true } });
+@@ -76 +76 @@
+-  const products = await prisma.product.findMany({
++  const products = await db.product.findMany({
+@@ -138 +137,0 @@
+-  const orderNo = await generateOrderNo();
+@@ -145 +144,2 @@
+-  const order = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
++  async function save(tx: Prisma.TransactionClient) {
++    const orderNo = await generateOrderNo(tx);
+@@ -185 +185 @@
+-  });
++  }
+@@ -187 +187,2 @@
+-  void notifyNewOrder(order.id);
++  return { detail, totalAmount, warnings, stockError: error, save };
++}
+@@ -189 +190,5 @@
+-  return { order, warnings, stockError: error };
++export async function createOrder(input: CreateOrderInput) {
++  const prepared = await prepareOrder(input);
++  const order = await prisma.$transaction(prepared.save);
++  void notifyNewOrder(order.id);
++  return { order, warnings: prepared.warnings, stockError: prepared.stockError };

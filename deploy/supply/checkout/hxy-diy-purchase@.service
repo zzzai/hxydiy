@@ -1,0 +1,16 @@
+[Unit]
+Description=HXY scoped purchase dispatch
+
+[Service]
+User=hxy-purchase-dispatch
+ExecStart=/usr/bin/python3 -Es /usr/local/lib/hxy-diy-purchase/dispatch.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RuntimeMaxSec=35

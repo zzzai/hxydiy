@@ -1,0 +1,9 @@
+model DiyPurchaseReceipt {
+  storeCode  String
+  requestId  String
+  intentHash String
+  receipt    String?
+  createdAt  DateTime @default(now())
+
+  @@id([storeCode, requestId])
+}

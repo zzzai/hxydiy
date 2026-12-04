@@ -1,0 +1,10 @@
+[Unit]
+Description=Check store stock once daily after the business-day close
+
+[Timer]
+OnCalendar=*-*-* 09:20:00 Asia/Shanghai
+Persistent=true
+Unit=hxy-manager-stock-daily.service
+
+[Install]
+WantedBy=timers.target

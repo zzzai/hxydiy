@@ -37,6 +37,10 @@ def manager_shelf(summary: bool = False, authorization: str | None = Header(None
     store = db.get(Store, staff.store_id)
     if store is None:
         raise HTTPException(404, detail="门店不存在")
+    return shelf_for_store(store, summary)
+
+
+def shelf_for_store(store: Store, summary: bool = False):
     result = {"store_id":store.id, "store_code":store.store_code, "available":False,
               "as_of":None, "stale":False, "products":[], "orders":[]}
     if store.store_code not in STORE_MAP:

@@ -8,6 +8,7 @@ import { commitStaffSession, getSessionEpoch } from '../src/wecomSession';
 import { writeStaffSession } from '../src/staffSession';
 import TechnicianMobileApp from '../src/technician/TechnicianMobileApp';
 
+const fixtureFetch = window.fetch.bind(window);
 const params = new URLSearchParams(location.search);
 const scenario = params.get('scenario') || 'normal';
 const technician = { id: 7, role: 'technician', technician_id: 7, store_id: 1, name: '合成技师', store_name: '合成门店' };
@@ -135,6 +136,19 @@ client.defaults.adapter = async config => {
     throw new AxiosError(message, 'SYNTHETIC_' + status, config, undefined, { status, statusText: 'Synthetic', headers: {}, config, data: { detail: { message } } });
   };
   const ok = (data: unknown) => ({ data: JSON.parse(JSON.stringify(data)), status: 200, statusText: 'OK', headers: {}, config });
+  if (scenario === 'shelf-http' && path.startsWith('/admin/v2/manager/supply/')) {
+    const target = new URL('/__stock_fixture' + path, location.origin);
+    for (const [key, value] of Object.entries(config.params || {})) target.searchParams.set(key, String(value));
+    const response = await fixtureFetch(target, {method, headers: {'Content-Type':'application/json'}, body: method === 'get' ? undefined : config.data});
+    const result = await response.json();
+    if (!response.ok) throw new AxiosError('Isolated stock HTTP', 'HTTP_' + response.status, config, undefined,
+      {status:response.status, statusText:'Fixture HTTP', headers:{}, config, data:result});
+    return ok(result);
+  }
+  if (method === 'get' && path.startsWith('/admin/v2/manager/supply/purchases/orders/')) return ok({purchase:null});
+  if (method === 'get' && path === '/admin/v2/manager/supply/inventory') return ok({
+    store_id:getStaff()!.store_id, business_day:inspectionDay, as_of:inspectionDay, rows:[], recent_guests:[],
+  });
   if (method === 'get' && path === '/staff-workbench/capabilities') {
     const staff = getStaff();
     if (scenario === 'expired' || !staff) return fail(401, '合成会话已失效');

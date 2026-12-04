@@ -1,0 +1,16 @@
+.manager-purchase { display: grid; min-width: 0; gap: 10px; }
+.manager-purchase fieldset { display: grid; min-width: 0; gap: 8px; border: 0; margin: 0; padding: 0; }
+.manager-purchase label { display: grid; min-width: 0; gap: 4px; }
+.manager-purchase input, .manager-purchase select, .manager-purchase button {
+  box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 6px 10px;
+  border: 1px solid var(--agenda-line); border-radius: 8px; background: white; color: var(--agenda-deep); font: inherit;
+}
+.manager-purchase button:disabled { opacity: .6; }
+.manager-purchase button.purchase-confirm { background: var(--agenda-deep); color: white; font-weight: 600; }
+.purchase-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; }
+.purchase-row small, .purchase-quote span { color: var(--agenda-muted); font-size: 13px; }
+.purchase-quote { padding: 10px; border: 1px solid var(--agenda-line); border-radius: 9px; }
+.purchase-quote h3, .purchase-quote p, .manager-purchase [aria-live] p { margin: 4px 0; }
+.purchase-quote > div { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 8px; padding: 7px 0; border-bottom: 1px solid var(--agenda-line); }
+.purchase-quote > div strong { grid-column: 1 / -1; }
+.purchase-quote > small { display: block; }

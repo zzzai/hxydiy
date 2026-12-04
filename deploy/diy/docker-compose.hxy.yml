@@ -102,6 +102,7 @@ services:
     volumes:
       - ${WXPAY_CERTS_DIR:-/root/hxy-diy-20260811/certs}:/etc/hxy/certs:ro
       - ${HXY_MANAGER_SHELF_DIR:-/var/lib/hxy-manager-shelf}:/var/lib/hxy-manager-shelf:ro
+      - /run/hxy-manager-purchase:/run/hxy-manager-purchase:ro
     networks:
       - default
       - hxy_edge

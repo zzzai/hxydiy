@@ -1,51 +1,138 @@
-import { useEffect, useState } from 'react';
-import { client } from '../api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { client, getStaff } from '../api';
+import { requestErrorMessage } from '../requestError';
+import ManagerInventoryEntry from './ManagerInventoryEntry';
+import ManagerPurchase from './ManagerPurchase';
+import ManagerStockBoard from './ManagerStockBoard';
+import ManagerStockDetail from './ManagerStockDetail';
+import ManagerSupplyOrders from './ManagerSupplyOrders';
+import { entryNames, inventoryPath, type EntryMode, type Inventory, type PendingStock, type StockProduct } from './managerInventory';
+import './manager-stock.css';
 
 export const supplyPath = '/admin/v2/manager/supply/shelf';
-const statuses: Record<string, string> = {PENDING:'待确认', CONFIRMED:'已确认', PARTIALLY_SHIPPED:'部分发货', SHIPPED:'已发货', RECEIVED:'已收货', COMPLETED:'已完成', CANCELLED:'已取消'};
-const storeTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
-function shownTime(value: string) {
-  const when = Date.parse(value);
-  return Number.isFinite(when) ? storeTime.format(when) : '未记录';
-}
 export type Supply = {
-  available: boolean; store_id: number; store_code: string; as_of: string; stale: boolean;
-  products: {code: string; name: string; spec: string; unit: string; category: string; image: string | null}[];
+  available: boolean; store_id: number; store_code: string; as_of: string; stale: boolean; products: StockProduct[];
   orders: {number: string; status: string; updated_at: string; lines: {code: string; name: string; unit: string; ordered: number; shipped: number}[]}[];
 };
-export default function ManagerSupplyShelf({storeId, order}: {storeId: number; order?: string}) {
+const storeTime = new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+function shownTime(value: string) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? storeTime.format(time) : '未记录';
+}
+type Panel = 'stock' | 'purchase' | 'orders';
+
+const pendingMemory = new Map<string, PendingStock>();
+function pendingFor(key: string, storeId: number) {
+  if (pendingMemory.has(key)) return pendingMemory.get(key);
+  try {
+    const raw = sessionStorage.getItem(key);
+    const value = raw && JSON.parse(raw) as PendingStock;
+    if (value && ['rules','events','traffic'].includes(value.path) && value.body.store_id === storeId && typeof value.body.request_id === 'string') return value;
+  } catch { /* An in-memory retry remains available when browser storage is disabled. */ }
+}
+function keepPending(key: string, value?: PendingStock) {
+  if (value) pendingMemory.set(key, value); else pendingMemory.delete(key);
+  try { if (value) sessionStorage.setItem(key, JSON.stringify(value)); else sessionStorage.removeItem(key); } catch { /* Retain the in-memory copy. */ }
+}
+
+function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staffId: number}) {
+  const [panel, setPanel] = useState<Panel>(order ? 'orders' : 'stock');
   const [shelf, setShelf] = useState<Supply>();
-  const [error, setError] = useState('');
+  const [stock, setStock] = useState<Inventory>();
+  const [shelfError, setShelfError] = useState(false);
+  const [stockError, setStockError] = useState(false);
   const [attempt, retry] = useState(0);
-  const [category, setCategory] = useState('');
-  useEffect(() => {
-    let active = true;
-    setError(''); setShelf(undefined);
-    void client.get<Supply>(supplyPath).then(({data}) => {
+  const [selected, setSelected] = useState('');
+  const [focusOrder, setFocusOrder] = useState(order);
+  const [purchaseOrder, setPurchaseOrder] = useState<string>();
+  const [mode, setMode] = useState<EntryMode>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const key = 'hxy-stock-pending:' + staffId + '/' + storeId;
+  const [pending, setPending] = useState(() => pendingFor(key, storeId));
+  const submitting = useRef(false);
+  const active = useRef(false);
+  const generation = useRef(0);
+  const refreshStock = useCallback(async () => {
+    const version = ++generation.current;
+    setStockError(false);
+    try {
+      const {data} = await client.get<Inventory>(inventoryPath);
       if (data.store_id !== storeId) throw new Error('Store mismatch');
-      if (active) setShelf(data);
-    }).catch(() => { if (active) setError('供货资料加载失败'); });
-    return () => { active = false; };
-  }, [storeId, attempt]);
-  if (error) return <div className="agenda-status">{error}<button onClick={() => retry(i => i + 1)}>重试</button></div>;
-  if (!shelf) return <p role="status">正在读取本店供货资料…</p>;
-  if (!shelf.available) return <p>本店暂未接入供货资料。</p>;
-  const categories = [...new Set(shelf.products.map(item => item.category).filter(Boolean))];
-  const orders = [...shelf.orders].sort((a,b) => Number(b.number === order) - Number(a.number === order));
-  const ordersView = <section><h2>本店供货订单</h2>{orders.map(row => <details key={row.number} open={row.number === order || undefined} className="agenda-detail">
-    <summary>{row.number} · {statuses[row.status] || '状态待核对'}</summary>
-    <small>单据更新于 {shownTime(row.updated_at)}</small>
-    {row.lines.map((line, i) => <p key={line.code + i}><strong>{line.name || line.code}</strong> · 下单 {line.ordered} {line.unit}，已发 {line.shipped} {line.unit}</p>)}
-  </details>)}{!orders.length && <p>当前资料中没有本店供货订单</p>}</section>;
-  return <div className="manager-shelf"><p className="agenda-status">{shelf.stale ? '供货资料更新延迟，上次更新于 ' : '供货资料更新于 '}{shownTime(shelf.as_of)}</p>
-    {order && ordersView}<h2>供货目录</h2><p>按供货品类查看。本店库位、区域和库存数量暂未接入。</p>
-    <div className="agenda-links" role="group" aria-label="供货品类">{['', ...categories].map(c => <button key={c}
-      aria-pressed={category === c} onClick={() => setCategory(c)}>{c || '全部'}</button>)}</div>
-    <div className="shelf-products">{shelf.products.filter(p => !category || p.category === category).map(p => <details key={p.code} className="shelf-product">
-      <summary>{p.image?.startsWith('data:image/webp;base64,') && <img loading="lazy" src={p.image} alt={p.name} />}
-        <strong>{p.name}</strong><small>{[p.spec, p.unit && '单位 ' + p.unit].filter(Boolean).join(' · ')}</small></summary>
-      <small>货号 {p.code} · {p.category || '未分类'}</small></details>)}</div>
-    {!shelf.products.length && <p>当前资料中没有可展示的供货商品</p>}{!order && ordersView}</div>;
+      if (active.current && generation.current === version) setStock(data);
+    } catch { if (active.current && generation.current === version) { setStock(undefined); setStockError(true); } }
+  }, [storeId]);
+  useEffect(() => {
+    let alive = true; active.current = true; setShelfError(false);
+    client.get<Supply>(supplyPath).then(({data}) => {
+      if (data.store_id !== storeId) throw new Error('Store mismatch');
+      if (alive) setShelf(data);
+    }).catch(() => { if (alive) setShelfError(true); });
+    void refreshStock();
+    return () => { alive = false; active.current = false; ++generation.current; };
+  }, [storeId, attempt, refreshStock]);
+
+  async function save(record: PendingStock) {
+    if (submitting.current || getStaff()?.store_id !== storeId || getStaff()?.id !== staffId) return;
+    if (pending && pending.body.request_id !== record.body.request_id) return;
+    submitting.current = true;
+    keepPending(key, record); setPending(record); setBusy(true); setError(''); setSaved('');
+    try {
+      const result = await client.post(inventoryPath + '/' + record.path, record.body);
+      if (result.data?.saved !== true || result.data?.request_id !== record.body.request_id) throw new Error('Unconfirmed save');
+      keepPending(key);
+      if (active.current) {
+        setPending(undefined); setMode(undefined); setSaved('已保存门店登记'); await refreshStock();
+      }
+    } catch (err) {
+      const status = Number((err as {response?: {status?: number}}).response?.status || 0);
+      const uncertain = !status || status >= 500 || status === 408;
+      if (!uncertain) keepPending(key);
+      if (active.current) {
+        if (!uncertain) setPending(undefined);
+        if (uncertain) setMode(undefined);
+        setError(uncertain ? '尚未确认上次保存结果，请按原记录重试。' : requestErrorMessage(err));
+      }
+    } finally { submitting.current = false; if (active.current) setBusy(false); }
+  }
+  const product = shelf?.products.find(item => item.code === selected);
+  const row = stock?.rows.find(item => item.code === selected);
+  const rows = new Map(stock?.rows.map(item => [item.code, item]));
+  const suggestions = Object.fromEntries((stock?.rows || []).filter(item => item.state === 'low' && Number(item.recommended_packs) > 0)
+    .map(item => [item.code, Number(item.recommended_packs)]));
+  const begin = (next: EntryMode) => { setError(''); setSaved(''); setMode(next); };
+  const close = () => { setMode(undefined); setSelected(''); setError(''); };
+  return <div className="manager-stock">
+    <div className="stock-switch" role="group" aria-label="货架业务">{([['stock','本店库存'],['purchase','采购下单'],['orders','供货单']] as const).map(([value,label]) =>
+      <button key={value} aria-pressed={panel === value} onClick={() => { close(); setPurchaseOrder(undefined); setPanel(value); }}>{label}</button>)}</div>
+    {shelfError && <div className="stock-notice" role="alert">供货资料加载失败<button onClick={() => retry(n => n + 1)}>重试</button></div>}
+    {!shelf && !shelfError && <p role="status">正在读取本店供货资料…</p>}
+    {shelf && !shelf.available && <p>本店暂未接入供货资料。</p>}
+    {shelf?.available && <>
+      <p className="stock-caption">{shelf.stale ? '供货资料更新延迟，上次更新于 ' : '供货资料更新于 '}{shownTime(shelf.as_of)}{saved && <span role="status"> · {saved}</span>}</p>
+      {pending && !busy && <div className="stock-notice" role="alert"><span>待确认的{entryNames[(pending.body.kind || pending.path) as EntryMode]}
+        {pending.body.sku ? ' · ' + pending.body.sku : ''}{pending.body.day ? ' · ' + pending.body.day : ''}{pending.body.quantity != null ? ' · ' + pending.body.quantity + ' ' + pending.body.stock_unit : ''}</span>
+        <button onClick={() => void save(pending)}>重试原记录</button></div>}
+      {error && !mode && <p role="alert" className="stock-error">{error}</p>}
+      {panel === 'stock' && <>
+        {stockError && <div className="stock-notice" role="alert">本店库存读取失败<button onClick={() => void refreshStock()}>重新读取库存</button></div>}
+        {!stock && !stockError && <p role="status">正在核对本店库存…</p>}
+        <ManagerStockBoard busy={!!pending || busy} products={shelf.products} data={stock} stale={shelf.stale} open={code => { setSelected(code); setError(''); }}
+          traffic={() => { if (!pending && !busy) begin('traffic'); }} purchase={() => setPanel('purchase')} />
+      </>}
+      {panel === 'orders' && <ManagerSupplyOrders shelf={shelf} focus={focusOrder} time={shownTime} openPurchase={number => { setPurchaseOrder(number); setPanel('purchase'); }} />}
+      {product && !mode && !pending && <ManagerStockDetail product={product} row={row} day={stock?.business_day} editable={!shelf.stale && !pending && !busy} close={close} edit={begin} />}
+      {mode && stock && <ManagerInventoryEntry key={mode + selected} mode={mode} data={stock} storeCode={shelf.store_code} row={row} product={product} busy={busy} error={error}
+        onClose={() => { close(); void refreshStock(); }} onSave={record => void save(record)} />}
+    </>}
+      {panel === 'purchase' && <><h2>{getStaff()?.store_name || '本店'}采购</h2><p className="stock-caption">提交前按本店当前报价核对单价和总额。</p><ManagerPurchase storeId={storeId}
+        items={(shelf?.available ? shelf.products : []).map(item => ({...item, area: rows.get(item.code)?.rule?.area || rows.get(item.code)?.last_rule?.area || ''}))}
+        suggestedCodes={shelf?.available && !shelf.stale ? Object.keys(suggestions) : []} suggestedQuantities={suggestions} orderNumber={purchaseOrder} onStocked={() => void refreshStock()} onOpenOrder={number => { setFocusOrder(number); setPanel('orders'); retry(n => n + 1); }} /></>}
+  </div>;
+}
+
+export default function ManagerSupplyShelf({storeId, order}: {storeId: number; order?: string}) {
+  const staffId = Number(getStaff()?.id);
+  return <Shelf key={staffId + '/' + storeId + '/' + (order || '')} storeId={storeId} staffId={staffId} order={order} />;
 }
