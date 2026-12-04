@@ -186,9 +186,14 @@ async function resumeManual(x) {
     return;
   }
   if (ui.cart.size && !window.confirm("重新办理会替换当前未提交的项目，继续？")) return;
+  const seq = ui.manualSeq;
+  notify("正在核对原卡余额和可办理的项目…");
+  const member = await api("member", { card: x.selection });
+  if (seq !== ui.manualSeq || ui.tab !== "manual") return;
+  notify();
   if (!(await openTab("sale"))) return;
   resetSale();
-  await selectMember(x.selection, ++ui.lookupSeq);
+  await showSelectedMember(x.selection, member);
   if (ui.number !== x.selection || !ui.member?.can_select_items) return;
   for (const item of x.items) {
     if (ui.menu.some((s) => s.sku === item.sku))

@@ -92,6 +92,7 @@ async function run(origin, width) {
       .waitFor();
     async function reopen() {
       await till.getByRole("button", { name: "重新办理本单" }).click();
+      await till.locator("#sale-layout").waitFor();
       if (width <= 760) await till.locator("#mobile-cart").click();
       assert.equal(await till.locator("#sum").innerText(), "¥379.70");
       if ((await till.locator("#manual-evidence").getAttribute("open")) === null)

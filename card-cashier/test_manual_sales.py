@@ -126,7 +126,8 @@ class ManualSaleTests(unittest.TestCase):
             self.assertEqual(self.get(who, "history?q=0002").json["items"][0]["id"], 1)
             self.assertEqual(self.get(who, "history?id=0002").json["items"], [])
             self.assertNotIn("379.70", self.get(who, "history/print?id=0002").get_data(as_text=True))
-            self.assertNotIn("379.70", self.get(who, "history/export?id=0002").get_data(as_text=True))
+            with self.get(who, "history/export?id=0002") as exported:
+                self.assertNotIn("379.70", exported.get_data(as_text=True))
             self.assertEqual(self.get(who, f"manual-sales?id={req}").json["items"][0]["receipt_id"], 1)
         for path in ["history?recent=1", "history?id=1", f"manual-sales?id={req}"]:
             self.assertEqual(self.get("other", path).json["items"], [])

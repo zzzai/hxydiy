@@ -655,6 +655,9 @@ async function selectMember(selection, seq) {
     return;
   }
   if (seq !== ui.lookupSeq || !ui.user) return;
+  await showSelectedMember(selection, c);
+}
+async function showSelectedMember(selection, c) {
   const order = pending();
   if (order && order.ref !== c.ref) {
     if (!$("matches").querySelector("button")) $("matches").replaceChildren();
