@@ -16,18 +16,19 @@ def search_filter(query, exact=False):
     if not query.isascii() or not query.isdigit() or len(query) > (19 if exact else 18):
         raise RuleError("请输入收银单号或卡号后四位")
     if len(query) == 4 and not exact:
-        return ["(d.id=? OR c.tail=?)"], [int(query), query]
+        return ["(d.id=? OR c.tail=? OR c.phone_tail=?)"], [int(query), query, query]
     return ["d.id=?"], [int(query)]
 
 
 def scope(staff, conditions, args, exact=False):
+    manual = "EXISTS(SELECT 1 FROM manual_debits md WHERE md.order_key=d.request_key)"
     if staff["role"] != "admin" and exact:
         conditions = [*conditions, "(d.staff_id=? OR EXISTS(SELECT 1 FROM receipt_assignments a WHERE a.debit_id=d.id AND a.cashier_id=?) "
                       "OR EXISTS(SELECT 1 FROM requests r WHERE (r.debit_id=d.id OR r.extra_debit=d.id) AND r.requester=?) "
-                      "OR EXISTS(SELECT 1 FROM debits root WHERE root.id=d.root_id AND root.staff_id=?))"]
+                      "OR EXISTS(SELECT 1 FROM debits root WHERE root.id=d.root_id AND root.staff_id=?) OR " + manual + ")"]
         args = [*args, *([staff["id"]] * 4)]
     elif staff["role"] != "admin":
-        conditions = [*conditions, "d.staff_id=?"]
+        conditions = [*conditions, "(d.staff_id=? OR " + manual + ")"]
         args = [*args, staff["id"]]
     return " AND ".join(conditions) or "1=1", args
 
@@ -35,16 +36,19 @@ def scope(staff, conditions, args, exact=False):
 def entries(db, staff, query, exact=False):
     where, args = scope(staff, *search_filter(query, exact), exact=exact)
     rows = db.execute("""SELECT d.id,d.root_id,d.created,COALESCE(os.username,s.username) AS username,c.tail,d.before_amount,d.amount,d.after_amount,
-        gt.external_paid,gt.note AS gift_note,d.lines,m.id AS manual_id,COALESCE(v.username,a.username) AS approver,u.username AS requester,
+        gt.external_paid,gt.note AS gift_note,d.lines,COALESCE(m.id,md.id) AS manual_id,
+        COALESCE(v.username,a.username,mad.username) AS approver,u.username AS requester,
         CASE WHEN d.root_id IS NULL THEN
             (SELECT last.proposed FROM requests last WHERE last.debit_id=d.id AND last.status='approved' ORDER BY last.id DESC LIMIT 1)
         END AS final_items,
         CASE WHEN r.id IS NOT NULL THEN COALESCE((SELECT prev.proposed FROM requests prev WHERE prev.debit_id=root.id
             AND prev.id<r.id AND prev.status='approved' ORDER BY prev.id DESC LIMIT 1),root.lines) END AS prior,
-        CASE WHEN m.id IS NOT NULL THEN '人工核验' WHEN p.order_key IS NOT NULL THEN '消费密码' ELSE '短信验证' END AS verification
+        CASE WHEN md.id IS NOT NULL THEN '管理员核验' WHEN m.id IS NOT NULL THEN '人工核验'
+             WHEN p.order_key IS NOT NULL THEN '消费密码' ELSE '短信验证' END AS verification
         FROM debits d JOIN cards c ON c.id=d.card_id LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key
         LEFT JOIN pin_authorizations p ON p.order_key=d.request_key
         JOIN staff s ON s.id=d.staff_id LEFT JOIN manual_sales m ON m.order_key=d.request_key
+        LEFT JOIN manual_debits md ON md.order_key=d.request_key LEFT JOIN staff mad ON mad.id=md.admin_id
         LEFT JOIN staff a ON a.id=m.reviewer LEFT JOIN debits root ON root.id=d.root_id
         LEFT JOIN staff os ON os.id=root.staff_id LEFT JOIN requests r ON r.extra_debit=d.id
         LEFT JOIN staff v ON v.id=r.reviewer LEFT JOIN staff u ON u.id=r.requester WHERE """ + where + " ORDER BY d.id DESC", args)

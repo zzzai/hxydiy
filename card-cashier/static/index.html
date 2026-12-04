@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
@@ -275,6 +275,22 @@
                     </button>
                   </form>
                 </div>
+                <button type="button" class="soft wide" id="admin-manual-open" hidden>
+                  无验证码结算
+                </button>
+                <div id="admin-manual" hidden>
+                  <p class="muted">仅管理员使用。必须核对店长签字小票，扣款会标记为“管理员核验”并记入审计。</p>
+                  <label>凭证编号或线索
+                    <input id="admin-evidence-ref" maxlength="160" placeholder="例如：店长签字小票 2026-12-04 合计699.80" />
+                  </label>
+                  <label>核销说明
+                    <textarea id="admin-reason" maxlength="240" placeholder="说明顾客已确认、店长小票已核验"></textarea>
+                  </label>
+                  <button type="button" class="primary wide" id="admin-manual-submit">
+                    确认无验证码结算
+                  </button>
+                  <p id="admin-manual-status" role="status" hidden></p>
+                </div>
                 <p id="checkout-status" role="status" hidden></p>
                 <button type="button" class="soft wide" id="recover" hidden>
                   查询本笔扣款结果
@@ -307,10 +323,10 @@
           <form class="list-search" id="history-search">
             <input
               id="history-query"
-              aria-label="查收银单号或卡号后四位"
+              aria-label="查收银单号、卡尾号或手机尾号"
               inputmode="numeric"
               maxlength="18"
-              placeholder="收银单号或卡号后四位"
+              placeholder="收银单号、卡尾号或手机尾号"
             />
             <button class="soft">查询记录</button
             ><button type="button" class="quiet" id="history-reset" hidden>清除</button>

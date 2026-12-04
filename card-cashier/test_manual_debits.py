@@ -47,4 +47,8 @@ class ManualGiftDebitTests(CashierHttpCase):
         self.assertEqual(self.post("till", "manual-debits", self.debit).status_code, 403)
         self.assertEqual(self.post("boss", "manual-debits", {**self.debit, "key": str(uuid.uuid4()),
                                                               "evidence_ref": ""}).status_code, 409)
-        self.assertEqual(self.get("boss", "history").json["items"][0]["verification"], "管理员核验")
+        for who in ("till", "boss"):
+            history = self.get(who, "history").json["items"]
+            self.assertEqual(history[0]["verification"], "管理员核验")
+        found = self.get("till", "history?q=9999").json["items"]
+        self.assertEqual((found[0]["id"], found[0]["verification"]), (receipt["id"], "管理员核验"))

@@ -694,7 +694,22 @@ function drawBasket() {
   }
   updatePayment();
 }
+function updateAdminManual() {
+  const total = totalOf(cartLines());
+  const ready =
+    ui.user?.role === "admin" &&
+    Boolean(ui.member) &&
+    ui.cart.size > 0 &&
+    total > 0 &&
+    ui.member.gift_balance >= total &&
+    !ui.busy &&
+    !ui.sending;
+  $("admin-manual-open").hidden = !ready;
+  $("admin-manual-submit").disabled = !ready;
+  if (!ready) $("admin-manual").hidden = true;
+}
 function updatePayment() {
+  updateAdminManual();
   if (ui.challenge && ui.expiresAt && Date.now() >= ui.expiresAt && !ui.busy && !ui.sending)
     expireProof("验证码已过期，请重新发送。");
   if (ui.member?.gift_checkout) {
@@ -992,6 +1007,46 @@ async function sendSaleCode() {
       ui.sending = false;
       updatePayment();
     }
+  }
+}
+async function submitAdminManual() {
+  if (ui.user?.role !== "admin" || !ui.member || !ui.cart.size || ui.busy || ui.sending) return;
+  const lines = cartLines();
+  const total = totalOf(lines);
+  const ref = $("admin-evidence-ref").value.trim();
+  const reason = $("admin-reason").value.trim();
+  const status = (message) => {
+    $("admin-manual-status").textContent = message;
+    $("admin-manual-status").hidden = !message;
+  };
+  if (total <= 0 || total > ui.member.gift_balance) return status("本单金额超过可用赠送金。");
+  if (ref.length < 2 || ref.length > 160) return status("请填写可核对的凭证编号或线索。");
+  if (reason.length < 2 || reason.length > 240) return status("请填写核销说明。");
+  if (!window.confirm("确认不发送验证码，直接从本卡赠送金扣减 " + money(total) + "？")) return;
+  ui.busy = true;
+  status("正在核销…");
+  try {
+    ui.order = ui.order || crypto.randomUUID();
+    const receipt = await api("manual-debits", {
+      card: ui.number,
+      items: lines,
+      before: ui.member.gift_balance,
+      expected_total: total,
+      key: ui.order,
+      evidence_type: "signed_receipt",
+      evidence_ref: ref,
+      reason,
+      verified: true,
+    });
+    $("admin-evidence-ref").value = "";
+    $("admin-reason").value = "";
+    receiptView(receipt);
+    recentRecords();
+  } catch (err) {
+    status(err.message);
+  } finally {
+    ui.busy = false;
+    updatePayment();
   }
 }
 async function debit() {
@@ -1900,6 +1955,11 @@ for (const id of ["gift-informed", "gift-other"])
     updatePayment();
   });
 on("send-code", "click", sendSaleCode);
+on("admin-manual-open", "click", () => {
+  $("admin-manual").hidden = !$("admin-manual").hidden;
+  if (!$("admin-manual").hidden) $("admin-evidence-ref").focus();
+});
+on("admin-manual-submit", "click", submitAdminManual);
 $("sms-code").addEventListener("input", updatePayment);
 on("confirmation", "submit", debit);
 on("recover", "click", recoverReceipt);
