@@ -38,6 +38,7 @@ async function verify(origin, width) {
       if (process.env.CARD_AUDIT_SHOTS)
         await page.screenshot({
           path: path.join(process.env.CARD_AUDIT_SHOTS, width + "-" + name + ".png"),
+          fullPage: true,
         });
     }
     async function login(page, role, pass = "synthetic-credential") {
@@ -265,6 +266,7 @@ async function verify(origin, width) {
     await ap("card-no").press("Enter");
     await ap("member-profile").waitFor();
     await ap("refresh-member").click();
+    await admin.waitForFunction(() => !document.getElementById("refresh-member").disabled);
     await waitText(ap("member"), "¥260.20");
     assert.equal(await ap("start-sale").isVisible(), false);
     await shot(admin, "member-details");
