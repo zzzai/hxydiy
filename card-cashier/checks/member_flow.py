@@ -1,0 +1,66 @@
+"""Run the Chromium member-selection regression on a disposable, local-only ledger."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from unittest.mock import patch
+
+from werkzeug.serving import WSGIRequestHandler, make_server
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cashier
+import member_profile
+from test_member_profile import open_fixture
+from webapp import create_app
+
+
+class Quiet(WSGIRequestHandler):
+    def log(self, *args):
+        pass
+
+
+def run(width, scenario):
+    with TemporaryDirectory() as tmp:
+        state = Path(tmp)
+        batch, key = open_fixture(state)
+        with cashier.write(state) as db:
+            member_profile.attach(db, key, batch)
+        for role in ("cashier", "admin"):
+            cashier.add_staff(state, role, "synthetic-credential", role)
+        messages = []
+        server = make_server("127.0.0.1", 0, None, threaded=True, request_handler=Quiet)
+        origin = f"http://127.0.0.1:{server.server_port}"
+        server.app = create_app(state, origin, sms_sender=lambda phone, code: messages.append((phone, code)))
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with patch("sms.secrets.randbelow", return_value=654321), patch("sms.RESEND", 0 if scenario == "operations_flow" else 60):
+                script = Path(__file__).with_name(scenario + ".cjs")
+                command = ["node", str(script), origin, str(width)]
+                if scenario == "member_flow":
+                    command += [str(state), sys.executable]
+                subprocess.run(command, env=os.environ, check=True, timeout=150)
+            with cashier.read(state) as db:
+                expected = {"operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (1, 37970)}[scenario]
+                assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
+                phones = {"operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],
+                          "manual_flow": []}[scenario]
+                assert messages == [(phone, "654321") for phone in phones]
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    scenarios = ("member_flow", "operations_flow", "manual_flow")
+    parser.add_argument("--scenario", choices=scenarios)
+    parser.add_argument("--width", type=int, choices=(1280, 390, 320))
+    args = parser.parse_args()
+    for scenario in ([args.scenario] if args.scenario else scenarios):
+        for width in ([args.width] if args.width else [1280, 390, 320]):
+            run(width, scenario)

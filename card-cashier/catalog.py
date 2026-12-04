@@ -1,0 +1,56 @@
+"""Prices from the Hetang Yuese service menu, in integer fen."""
+
+MAIN_MENU = (
+    ("basic70", "初级专业", 70, 19990, 9990),
+    ("basic90", "初级专业", 90, 25990, 9990),
+    ("advanced70", "高级国医", 70, 25990, 12990),
+    ("advanced90", "高级国医", 90, 29990, 12990),
+    ("star70", "明星足疗", 70, 28990, 14990),
+    ("star", "明星足疗", 90, 36990, 14990),
+    ("spa70", "SPA", 70, 37990, 19990),
+    ("model", "模特SPA", 90, 49990, 19990),
+    ("crew", "空乘SPA", 100, 79990, 23990),
+)
+SMALL_MENU = (
+    ("star-ear", "明星采耳", 30, 11990, 0),
+    ("model-ear", "模特采耳", 50, 15990, 0),
+    ("tea", "茶艺", 60, 23990, 0),
+    ("face", "洗脸", 60, 25990, 0),
+    ("feet", "修脚", 30, 7990, 0),
+)
+CATALOG = {sku: dict(sku=sku, name=name, minutes=minutes, price=price, extra_price=extra)
+           for sku, name, minutes, price, extra in MAIN_MENU + SMALL_MENU}
+
+
+def menu_items():
+    return [{**CATALOG[row[0]], "group": group}
+            for group, rows in (("main", MAIN_MENU), ("small", SMALL_MENU)) for row in rows]
+
+
+class RuleError(ValueError):
+    def __init__(self, message, status=400, *, code=None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def calculate(items):
+    if not isinstance(items, list) or not 1 <= len(items) <= len(CATALOG):
+        raise RuleError("请选择消费项目")
+    lines, seen = [], set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"sku", "qty", "extra"}:
+            raise RuleError("项目格式有误，请重新选择")
+        sku, qty, extra = item["sku"], item["qty"], item["extra"]
+        if not isinstance(sku, str) or sku not in CATALOG or sku in seen:
+            raise RuleError("项目无效或重复")
+        if type(qty) is not int or not 1 <= qty <= 99 or type(extra) is not int or not 0 <= extra <= 99:
+            raise RuleError("请核对项目份数和加钟次数")
+        service = CATALOG[sku]
+        if extra and not service["extra_price"]:
+            raise RuleError("该项目没有加钟价格")
+        seen.add(sku)
+        lines.append({**service, "qty": qty, "extra": extra,
+                      "subtotal": qty * service["price"] + extra * service["extra_price"]})
+    lines.sort(key=lambda line: line["sku"])
+    return lines, sum(line["subtotal"] for line in lines)

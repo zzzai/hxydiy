@@ -1,0 +1,377 @@
+import concurrent.futures
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+import cashier
+import member_profile
+import phonebook
+from test_member_profile import sample_member
+from catalog import calculate
+from webapp import create_app
+
+
+class CashierTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name)
+        cashier.initialize(self.state)
+        self.raw = "00990000001"
+        self.batch = {"sha256": "a" * 64, "source_rows": 2, "excluded": 1, "cards": [
+            {"number": self.raw, "holder": "张*", "phone": "1234", "expiry": "", "opening": 60000,
+             "name": "尊享卡", "type": "储值消费卡"}
+        ]}
+        cashier.import_batch(self.state, self.batch, primary=True)
+        self.phone = "13900001234"
+        self.key = (self.state / "lookup.key").read_bytes()
+        with cashier.write(self.state) as db:
+            phonebook.bind(db, self.key, [{"number": self.raw, "phone": self.phone}], cashier.card_hash)
+            member_profile.attach(db, self.key, {"sha256": self.batch["sha256"],
+                                  "profiles": [sample_member(self.raw, "张测试", self.phone)]})
+        cashier.set_mode(self.state, "exclusive")
+        cashier.add_staff(self.state, "till", "strong-test-password-1", "cashier")
+        cashier.add_staff(self.state, "manager", "strong-test-password-2", "admin")
+        self.messages = []
+        self.sender = lambda phone, code: self.messages.append((phone, code))
+        app = create_app(self.state, "https://store.test", sms_sender=self.sender)
+        self.client = app.test_client()
+        self.manager = app.test_client()
+        self.ct = self.login(self.client, "till", "strong-test-password-1")
+        self.mt = self.login(self.manager, "manager", "strong-test-password-2")
+        self.lines = [{"sku": "basic70", "qty": 1, "extra": 1},
+                      {"sku": "feet", "qty": 1, "extra": 0}]
+
+    def login(self, client, name, password):
+        res = self.post(client, "login", {"username": name, "password": password})
+        self.assertEqual(res.status_code, 200, res.json)
+        return res.json["csrf"]
+
+    @staticmethod
+    def post(client, path, body, csrf="", origin="https://store.test"):
+        return client.post("/card/api/" + path, json=body, base_url="https://store.test",
+                           headers={"Origin": origin, "X-Card-CSRF": csrf})
+
+    def charge_body(self):
+        return {"card": self.raw, "items": self.lines, "before": 60000,
+                "key": str(uuid.uuid4()), "verified": True}
+
+    def authorized(self, body=None, client=None, token=None):
+        body = body or self.charge_body()
+        request = {k: body[k] for k in ("card", "items", "before", "key")}
+        response = self.post(client or self.client, "debit-code", request, token or self.ct)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(self.messages[-1][0], self.phone)
+        return {**body, "challenge": response.json["challenge"], "code": self.messages[-1][1]}
+
+    def test_every_poster_price_and_no_client_price_override(self):
+        rows = [
+            ("basic70", 19990, 9990), ("basic90", 25990, 9990),
+            ("advanced70", 25990, 12990), ("advanced90", 29990, 12990),
+            ("star70", 28990, 14990), ("star", 36990, 14990),
+            ("spa70", 37990, 19990), ("model", 49990, 19990), ("crew", 79990, 23990),
+            ("star-ear", 11990, 0), ("model-ear", 15990, 0), ("tea", 23990, 0),
+            ("face", 25990, 0), ("feet", 7990, 0),
+        ]
+        menu = self.client.get("/card/api/catalog", base_url="https://store.test").json["items"]
+        self.assertEqual([(item["sku"], item["price"], item["extra_price"]) for item in menu], rows)
+        self.assertEqual([item["group"] for item in menu], ["main"] * 9 + ["small"] * 5)
+        for sku, price, extra in rows:
+            with self.subTest(sku=sku):
+                self.assertEqual(calculate([{"sku": sku, "qty": 2, "extra": int(extra > 0)}])[1],
+                                 price * 2 + extra)
+        for line in [dict(sku="feet", qty=-1, extra=0), dict(sku="feet", qty=1, extra=1),
+                     dict(sku="feet", qty=1, extra=0, price=1), dict(sku="bad", qty=1, extra=0)]:
+            response = self.post(self.client, "quote", {"card": self.raw, "items": [line]}, self.ct)
+            self.assertEqual(response.status_code, 400)
+
+    def test_spa_extension_prices_the_same_from_quote_through_receipt(self):
+        items = [{"sku": "spa70", "qty": 1, "extra": 1}]
+        quote = self.post(self.client, "quote", {"card": self.raw, "items": items}, self.ct).json
+        self.assertEqual((quote["total"], quote["after"]), (57980, 2020))
+        body = self.authorized({**self.charge_body(), "items": items})
+        receipt = self.post(self.client, "debits", body, self.ct).json
+        self.assertEqual((receipt["amount"], receipt["after"]), (57980, 2020))
+        self.assertEqual(receipt["items"][0]["extra_price"], 19990)
+
+    def test_charge_idempotent_and_cannot_overdraw_or_reset_on_import(self):
+        payload = self.charge_body()
+        quoted = self.post(self.client, "quote", {"card": self.raw, "items": self.lines}, self.ct)
+        self.assertEqual(quoted.json["total"], 37970)
+        payload = self.authorized(payload)
+        first = self.post(self.client, "debits", payload, self.ct)
+        self.assertEqual(first.status_code, 200, first.json)
+        self.assertEqual(first.json["after"], 22030)
+        self.assertEqual(self.post(self.client, "debits", payload, self.ct).json["id"], first.json["id"])
+        changed = {**payload, "items": [{"sku": "feet", "qty": 1, "extra": 0}]}
+        self.assertEqual(self.post(self.client, "debits", changed, self.ct).status_code, 409)
+        self.assertEqual(cashier.import_batch(self.state, self.batch, primary=True)["inserted"], 0)
+        more = {**payload, "key": str(uuid.uuid4()), "before": 22030}
+        self.assertEqual(self.post(self.client, "debits", more, self.ct).status_code, 409)
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM debits").fetchone()[0], 1)
+
+    def test_two_concurrent_cashiers_only_spend_once(self):
+        import threading
+        barrier = threading.Barrier(2)
+        cashier.add_staff(self.state, "till-two", "another-test-password", "cashier")
+        second = create_app(self.state, "https://store.test", sms_sender=self.sender).test_client()
+        token2 = self.login(second, "till-two", "another-test-password")
+        with patch("sms.RESEND", 0):
+            sales = [(self.client, self.ct, self.authorized()),
+                     (second, token2, self.authorized(client=second, token=token2))]
+        def checkout(index):
+            client, token, body = sales[index]
+            barrier.wait(timeout=5)
+            return self.post(client, "debits", body, token).status_code
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(checkout, [0, 1])), [200, 409])
+
+    def test_corrections_append_only_and_never_credit(self):
+        receipt = self.post(self.client, "debits", self.authorized(), self.ct).json
+        payload = {"debit_id": receipt["id"], "reason": "核对后补录修脚", "items": [
+            self.lines[0], {**self.lines[1], "qty": 2}]}
+        request = self.post(self.client, "requests", payload, self.ct)
+        self.assertEqual(request.status_code, 200, request.json)
+        decision = {"id": request.json["id"], "decision": "approve", "note": "已核对收银单"}
+        self.assertEqual(self.post(self.client, "review", decision, self.ct).status_code, 403)
+        self.assertEqual(self.post(self.manager, "review", decision, self.mt).status_code, 422)
+        with patch("sms.RESEND", 0):
+            sent = self.post(self.manager, "review-code", {"id": decision["id"]}, self.mt)
+        self.assertEqual(sent.status_code, 200, sent.json)
+        decision.update(challenge=sent.json["challenge"], code=self.messages[-1][1])
+        result = self.post(self.manager, "review", decision, self.mt)
+        self.assertEqual(result.status_code, 200, result.json)
+        self.assertEqual(result.json["delta"], 7990)
+        self.assertIn(self.post(self.manager, "review", decision, self.mt).status_code, (200, 409))
+        lower = self.post(self.client, "requests", {**payload, "base_revision": decision["id"], "items": self.lines}, self.ct).json
+        self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower["id"]}, self.mt).status_code, 409)
+        recorded = self.post(self.manager, "review", {**decision, "id": lower["id"], "decision": "record"}, self.mt)
+        self.assertEqual(recorded.json, {"status": "recorded", "delta": 0})
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT sum(amount) FROM debits").fetchone()[0], 45960)
+
+    def test_access_unknown_cards_and_unconfirmed_source(self):
+        payload = self.charge_body()
+        anon = create_app(self.state, "https://store.test").test_client()
+        self.assertEqual(self.post(anon, "lookup", {"card": self.raw}).status_code, 401)
+        self.assertEqual(self.post(self.client, "debits", payload, self.ct, "https://elsewhere.test").status_code, 403)
+        self.assertEqual(self.post(self.client, "debits", payload, "").status_code, 403)
+        self.assertEqual(self.post(self.manager, "debits", payload, self.mt).status_code, 403)
+        self.assertEqual(self.post(self.client, "debits", {**payload, "card": "00990000002"}, self.ct).status_code, 404)
+        self.assertEqual(self.post(self.client, "debits", {**payload, "verified": False}, self.ct).status_code, 400)
+        cashier.set_mode(self.state, "pending")
+        self.assertEqual(self.post(self.client, "debits", payload, self.ct).status_code, 409)
+
+    def test_search_masks_candidates_and_binds_only_existing_source_numbers(self):
+        self.assertEqual(self.post(self.client, "search", {"query": self.raw}, self.ct).status_code, 200)
+        for query in (self.raw, self.phone, self.phone[-4:]):
+            data = self.post(self.client, "search", {"query": query}, self.ct).json
+            match, = data["matches"]
+            self.assertNotIn(self.phone, str(data))
+            self.assertNotIn(self.raw, str(data))
+            selected = self.post(self.client, "lookup", {"card": match["selection"]}, self.ct).json
+            self.assertTrue(selected["sms_ready"])
+            self.assertEqual(selected["balance"], 60000)
+        with cashier.write(self.state) as db:
+            db.execute("INSERT INTO cards VALUES(2,?,'4444','王＊','1234','',9900,'尊享卡','储值消费卡',1)",
+                       (cashier.card_hash(self.key, '00004444'),))
+            stored = db.execute("SELECT encrypted FROM card_phones").fetchone()[0]
+            self.assertNotIn(self.phone.encode(), stored)
+            with self.assertRaises(ValueError):
+                phonebook.bind(db, self.key, [{"number": self.raw, "phone": "13800001234"}], cashier.card_hash)
+        self.assertEqual(len(self.post(self.client, "search", {"query": "1234"}, self.ct).json["matches"]), 2)
+        partial = self.post(self.client, "search", {"query": "13800001234"}, self.ct).json
+        self.assertTrue(partial["suffix_only"])
+        self.assertEqual([c["tail"] for c in partial["matches"]], ["4444"])
+        req = dict(card="00004444", before=9900, items=[dict(sku="feet",qty=1,extra=0)], key=str(uuid.uuid4()))
+        self.assertEqual(self.post(self.client, "debit-code", req, self.ct).status_code, 409)
+        self.assertEqual(self.post(self.client, "debit-code", {**req,"phone":self.phone}, self.ct).status_code, 400)
+        self.assertFalse(self.messages)
+
+    def test_sms_is_bound_to_order_and_persists_attempts_on_rejection(self):
+        body = self.charge_body()
+        self.assertEqual(self.post(self.client, "debits", body, self.ct).status_code, 422)
+        valid = self.authorized(body)
+        wrong = "999999" if valid["code"] != "999999" else "000000"
+        for altered in [{"key": str(uuid.uuid4())}, {"items": [{"sku":"feet","qty":1,"extra":0}]}]:
+            self.assertEqual(self.post(self.client, "debits", {**valid, **altered}, self.ct).status_code, 422)
+        for _ in range(5):
+            self.assertEqual(self.post(self.client, "debits", {**valid, "code":wrong}, self.ct).status_code, 422)
+        self.assertEqual(self.post(self.client, "debits", valid, self.ct).status_code, 422)
+        req = {k:body[k] for k in ("card","items","before","key")}
+        self.assertEqual(self.post(self.client,"debit-code",req,self.ct).status_code, 429)
+        with cashier.write(self.state) as db:
+            self.assertEqual(db.execute("SELECT attempts FROM sms_challenges").fetchone()[0], 5)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], 0)
+            db.execute("UPDATE sms_challenges SET created=created-65")
+        refreshed = self.authorized(body)
+        self.assertEqual(self.post(self.client, "debits", valid, self.ct).status_code, 422)
+        with cashier.write(self.state) as db:
+            db.execute("UPDATE sms_challenges SET created=created-301")
+        self.assertEqual(self.post(self.client, "debits", refreshed, self.ct).status_code, 422)
+
+    def test_provider_failure_produces_no_usable_approval(self):
+        def unavailable(phone, code):
+            raise RuntimeError("synthetic provider timeout")
+        offline = create_app(self.state, "https://store.test", sms_sender=unavailable).test_client()
+        token = self.login(offline, "till", "strong-test-password-1")
+        body = self.charge_body()
+        req = {k:body[k] for k in ("card","items","before","key")}
+        self.assertEqual(self.post(offline, "debit-code", req, token).status_code, 503)
+        with cashier.read(self.state) as db:
+            self.assertEqual(tuple(db.execute("SELECT status,proof FROM sms_challenges").fetchone()), ("failed",""))
+        self.assertEqual(self.post(offline, "debits", body, token).status_code, 422)
+
+    def test_successful_shifts_leave_only_actual_failed_logins_in_the_peer_bucket(self):
+        from webapp import digest
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT failures FROM login_limits WHERE bucket=?",
+                                        (digest("127.0.0.1"),)).fetchone()[0], 0)
+        self.assertEqual(self.post(self.client, "login", {"username":"till", "password":"typo"}).status_code, 401)
+        self.login(self.client, "till", "strong-test-password-1")
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT failures FROM login_limits WHERE bucket=?",
+                                        (digest("127.0.0.1"),)).fetchone()[0], 1)
+
+    def test_an_uncertain_order_closes_or_returns_its_one_posted_receipt(self):
+        def close(sale):
+            return self.post(self.client, "my-receipt/" + sale["key"] + "/close", {}, self.ct)
+        first = self.authorized()
+        self.assertEqual(close(first).json, {"closed": True, "receipt": None})
+        self.assertTrue(close(first).json["closed"])
+        self.assertEqual(self.post(self.client, "debits", first, self.ct).json["code"], "ORDER_CLOSED")
+        request = {k:first[k] for k in ("card","items","before","key")}
+        self.assertEqual(self.post(self.client, "debit-code", request, self.ct).json["code"], "ORDER_CLOSED")
+        with patch("sms.RESEND", 0):
+            second = self.authorized()
+        receipt = self.post(self.client, "debits", second, self.ct).json
+        self.assertEqual(close(second).json, {"closed": False, "receipt": receipt})
+        self.assertFalse(self.manager.get("/card/api/my-receipt/" + first["key"],
+                                          base_url="https://store.test").json["closed"])
+        with cashier.read(self.state) as db:
+            self.assertEqual((db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], cashier.balance(db, 1)), (1, 22030))
+
+    def test_close_and_charge_race_has_one_terminal_outcome(self):
+        import threading
+        other = create_app(self.state, "https://store.test").test_client()
+        token = self.login(other, "till", "strong-test-password-1")
+        sale = self.authorized()
+        barrier = threading.Barrier(2)
+        path = "my-receipt/" + sale["key"]
+        def close():
+            barrier.wait(timeout=5)
+            return self.post(other, path + "/close", {}, token).json
+        def pay():
+            barrier.wait(timeout=5)
+            return self.post(self.client, "debits", sale, self.ct)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            close_job, pay_job = pool.submit(close), pool.submit(pay)
+            outcome, payment = close_job.result(), pay_job.result()
+        self.assertEqual(outcome, other.get("/card/api/"+path, base_url="https://store.test").json)
+        self.assertEqual(payment.status_code, 409 if outcome["closed"] else 200)
+        with cashier.read(self.state) as db:
+            self.assertEqual(cashier.balance(db, 1), 60000 if outcome["closed"] else 22030)
+
+    def test_same_value_replacement_stale_revision_and_whole_order_inquiry(self):
+        def item(sku):
+            return [{"sku":sku,"qty":1,"extra":0}]
+        sale = self.authorized({**self.charge_body(), "items":item("basic90")})
+        receipt = self.post(self.client, "debits", sale, self.ct).json
+        def change(items, revision=0):
+            return self.post(self.client, "requests", {"debit_id":receipt["id"], "items":items,
+                             "base_revision":revision, "reason":"合成项目核对"}, self.ct)
+        def decide(rid, decision):
+            return self.post(self.manager, "review", {"id":rid,"decision":decision,"note":"合成审核记录"}, self.mt)
+        self.assertEqual(change(item("basic90")).status_code, 400)
+        rid = change(item("advanced70")).json["id"]
+        history = self.client.get("/card/api/history", base_url="https://store.test").json["items"]
+        self.assertEqual(history[0]["pending_request_id"], rid)
+        self.assertEqual(decide(rid, "approve").json, {"status":"approved","delta":0})
+        self.assertEqual(change([], 0).status_code, 409)
+        correction = change([], rid).json["id"]
+        self.assertEqual(decide(correction, "approve").status_code, 409)
+        self.assertEqual(decide(correction, "record").json, {"status":"recorded","delta":0})
+        latest = self.client.get("/card/api/requests", base_url="https://store.test").json["items"][0]
+        self.assertEqual((latest["previous_items"][0]["sku"],latest["reviewer_name"],latest["proposed"]),
+                         ("advanced70","manager",[]))
+        filtered = self.manager.get("/card/api/requests", query_string={"id":rid}, base_url="https://store.test")
+        self.assertEqual([row["id"] for row in filtered.json["items"]], [rid])
+        with cashier.read(self.state) as db:
+            self.assertEqual(cashier.balance(db, 1), 34010)
+
+    def test_database_rejects_legacy_writer_without_sms_proof(self):
+        import sqlite3
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "SMS"):
+            with cashier.write(self.state) as db:
+                card = db.execute("SELECT * FROM cards").fetchone()
+                cashier.record(db, card, 1, str(uuid.uuid4()), "legacy", 7990, [])
+
+    def test_history_matches_order_or_card_tail_with_cashier_isolation(self):
+        order = self.authorized()
+        receipt = self.post(self.client, "debits", order, self.ct).json
+        recovery_url = "/card/api/my-receipt/" + order["key"]
+        self.assertEqual(self.client.get(recovery_url, base_url="https://store.test").json["receipt"]["id"], receipt["id"])
+        url = "/card/api/history"
+        def history(client, query):
+            return client.get(url, query_string={"q": query}, base_url="https://store.test")
+        for query in (str(receipt["id"]), self.raw[-4:]):
+            self.assertEqual([r["id"] for r in history(self.client, query).json["items"]], [receipt["id"]])
+            self.assertEqual(len(history(self.manager, query).json["items"]), 1)
+        self.assertEqual(history(self.client, "no-such-receipt").status_code, 400)
+        cashier.add_staff(self.state, "other-cashier", "another-test-password", "cashier")
+        other = create_app(self.state, "https://store.test").test_client()
+        self.login(other, "other-cashier", "another-test-password")
+        self.assertEqual(history(other, self.raw[-4:]).json["items"], [])
+        self.assertIsNone(other.get(recovery_url, base_url="https://store.test").json["receipt"])
+        missing = "/card/api/my-receipt/" + str(uuid.uuid4())
+        self.assertIsNone(self.client.get(missing, base_url="https://store.test").json["receipt"])
+
+    def test_selected_card_history_paginates_and_preserves_receipt_permissions(self):
+        selection = self.post(self.client, "search", {"query": self.raw}, self.ct).json["matches"][0]["selection"]
+        for _ in range(6):
+            with cashier.write(self.state) as db:
+                db.execute("UPDATE sms_challenges SET created=created-3601")
+                current = cashier.balance(db, 1)
+            sale = {**self.charge_body(), "before": current, "items": [{"sku":"feet","qty":1,"extra":0}]}
+            self.assertEqual(self.post(self.client, "debits", self.authorized(sale), self.ct).status_code, 200)
+        data = {"card": selection}
+        first = self.post(self.client, "member", data, self.ct).json
+        self.assertEqual(first["balance"], 60000 - 6*7990)
+        self.assertEqual(first["spent"], 6*7990)
+        self.assertEqual([r["id"] for r in first["history"]["items"]], [6,5,4,3,2])
+        self.assertTrue(first["history"]["more"])
+        page = {**data, "before": 2}
+        for client, token in ((self.client, self.ct), (self.manager, self.mt)):
+            last = self.post(client, "member/history", page, token).json
+            self.assertEqual([r["id"] for r in last["items"]], [1])
+            self.assertFalse(last["more"])
+        cashier.add_staff(self.state, "other-till", "another-test-password", "cashier")
+        other = create_app(self.state, "https://store.test").test_client()
+        token = self.login(other, "other-till", "another-test-password")
+        view = self.post(other, "member", data, token).json
+        self.assertEqual((view["debit_count"], view["history"]["items"]), (6, []))
+        self.assertEqual(self.post(other, "member/history", page, token).json["items"], [])
+
+    def test_import_fails_closed_for_secondaries_and_changed_openings(self):
+        for name in ("赠卡", "CBD 店股东卡副卡", "尊享卡副卡", "富桥卡", ""):
+            batch = {**self.batch, "sha256": "b" * 64, "cards": [{**self.batch["cards"][0], "name": name}]}
+            with self.assertRaises(ValueError):
+                cashier.import_batch(self.state, batch, primary=True)
+        with self.assertRaises(ValueError):
+            cashier.import_batch(self.state, {**self.batch, "sha256": "d" * 64}, primary=True)
+
+    def test_change_password_invalidates_sessions_and_sql_ledger_is_immutable(self):
+        import sqlite3
+        self.assertEqual(self.post(self.client, "debits", self.authorized(), self.ct).status_code, 200)
+        with cashier.write(self.state) as db:
+            for statement in ("UPDATE cards SET opening=opening+1", "DELETE FROM debits", "UPDATE debits SET amount=1"):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(statement)
+        result = self.post(self.client, "password", {"current": "strong-test-password-1",
+                                                    "new": "replacement-test-password"}, self.ct)
+        self.assertEqual(result.status_code, 200, result.json)
+        self.assertEqual(self.post(self.client, "lookup", {"card": self.raw}, self.ct).status_code, 401)
+        self.login(self.client, "till", "replacement-test-password")

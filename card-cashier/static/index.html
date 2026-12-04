@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>尊享卡收银 · 荷塘悦色</title>
+    <link rel="stylesheet" href="/card/assets/style.css" />
+    <script src="/card/assets/app.js" defer></script>
+    <script src="/card/assets/manual.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <div class="identity">
+          <span class="seal" aria-hidden="true">荷</span><span>荷塘悦色</span
+          ><span class="divider"></span><span class="product">尊享卡收银</span>
+        </div>
+        <div id="account" hidden>
+          <span id="account-name"></span> <button class="quiet" id="show-password">改密</button
+          ><button class="quiet" id="logout">退出</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <p id="notice" role="status" aria-live="polite" hidden></p>
+      <section id="login-screen" class="login panel">
+        <h1>员工登录</h1>
+        <form id="login">
+          <label
+            >账号<input
+              id="username"
+              name="username"
+              autocomplete="username"
+              required
+              maxlength="32"
+          /></label>
+          <label
+            >密码<span class="password-entry"
+              ><input
+                id="password"
+                aria-label="密码"
+                name="password"
+                autocomplete="current-password"
+                type="password"
+                required
+                maxlength="160"
+              /><button
+                type="button"
+                class="quiet password-toggle"
+                data-field="password"
+                aria-label="显示登录密码"
+                aria-pressed="false"
+              >
+                显示
+              </button></span
+            ></label
+          >
+          <p id="login-status" class="attention" role="status" hidden></p>
+          <button class="primary" type="submit">登录</button>
+          <button class="soft" id="retry-session" type="button" hidden>重新加载工作台</button>
+        </form>
+      </section>
+      <section id="workspace" hidden>
+        <section id="password-panel" class="panel" hidden>
+          <h2>修改登录密码</h2>
+          <form id="password-form">
+            <label
+              >当前密码<input
+                id="old-pass"
+                type="password"
+                autocomplete="current-password"
+                required
+            /></label>
+            <label
+              >新密码（至少 12 位）<span class="password-entry"
+                ><input
+                  id="new-pass"
+                  aria-label="新密码"
+                  type="password"
+                  autocomplete="new-password"
+                  minlength="12"
+                  maxlength="128"
+                  required
+                /><button
+                  type="button"
+                  class="quiet password-toggle"
+                  data-field="new-pass"
+                  aria-label="显示新密码"
+                  aria-pressed="false"
+                >
+                  显示
+                </button></span
+              ></label
+            >
+            <label
+              >再次输入新密码<input
+                id="confirm-pass"
+                type="password"
+                autocomplete="new-password"
+                required
+                maxlength="128"
+            /></label>
+            <p id="password-status" class="attention" role="status" hidden></p>
+            <div class="actions">
+              <button class="primary" type="submit">保存并重新登录</button
+              ><button type="button" class="quiet" id="cancel-password">取消</button>
+            </div>
+          </form>
+        </section>
+        <nav id="workspace-nav" aria-label="工作台">
+          <button id="tab-sale">收银</button><button id="tab-history">扣款记录</button
+          ><button id="tab-manual">人工核验</button><button id="tab-requests">更正申请</button>
+        </nav>
+        <section id="sale">
+          <div id="receipt" aria-live="polite"></div>
+          <section class="panel lookup-panel" id="lookup-panel">
+            <div id="pending-banner" hidden>
+              <p id="pending-message" role="status"></p>
+              <button class="soft" type="button" id="pending-recover">查询上笔结果</button>
+              <button class="quiet" type="button" id="pending-close">结束未入账单</button>
+            </div>
+            <form id="lookup" class="search">
+              <label for="card-no">查询顾客主卡</label>
+              <small id="lookup-hint">可输原卡号、手机号或手机后四位</small>
+              <div class="search-controls">
+                <input
+                  id="card-no"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  enterkeyhint="search"
+                  aria-label="手机号后四位、完整手机号或原卡号"
+                  aria-describedby="lookup-hint"
+                  placeholder="请输入号码"
+                  required
+                  maxlength="32"
+                />
+                <button class="primary" type="submit">查卡</button>
+              </div>
+            </form>
+            <div id="matches" aria-live="polite"></div>
+            <section id="recent-records" aria-labelledby="recent-title">
+              <div class="panel-heading">
+                <h2 id="recent-title">最近扣款记录</h2>
+                <button type="button" class="quiet" id="recent-all">查看全部记录</button>
+              </div>
+              <div id="recent-rows" aria-live="polite"></div>
+            </section>
+          </section>
+          <section class="panel active-card" id="selected-card" hidden>
+            <div id="member"></div>
+            <div class="member-actions">
+              <button type="button" class="soft" id="view-profile" hidden>查看会员详情</button>
+              <button type="button" class="quiet" id="switch-card">换一张卡</button>
+            </div>
+          </section>
+          <section class="panel" id="member-profile" aria-labelledby="profile-title" hidden>
+            <div class="profile-heading">
+              <h2 id="profile-title" tabindex="-1">会员详情</h2>
+              <button type="button" class="soft" id="refresh-member">刷新资料</button>
+              <button type="button" class="primary" id="start-sale" hidden>选项目收银</button>
+            </div>
+            <p id="profile-status" role="status" hidden></p>
+            <button type="button" class="soft" id="profile-recover" hidden>
+              核对上一笔收银结果
+            </button>
+            <button type="button" class="quiet" id="profile-close" hidden>结束未入账单</button>
+            <div id="profile-fields"></div>
+            <section class="profile-group" aria-labelledby="member-history-title">
+              <h3 id="member-history-title">本卡消费明细</h3>
+              <div id="member-receipts"></div>
+              <button class="soft" id="more-member-receipts" type="button" hidden>
+                查看更多明细
+              </button>
+            </section>
+          </section>
+          <div class="layout" id="sale-layout" data-view="menu" hidden>
+            <section class="panel" id="menu-panel">
+              <div class="panel-heading">
+                <h2>选择项目</h2>
+                <div class="filters" aria-label="项目分类">
+                  <button type="button" data-group="all" aria-pressed="true">全部</button>
+                  <button type="button" data-group="main" aria-pressed="false">主项</button>
+                  <button type="button" data-group="small" aria-pressed="false">小项</button>
+                </div>
+              </div>
+              <div id="sale-menu"></div>
+            </section>
+            <aside class="panel" id="checkout">
+              <div class="panel-heading">
+                <h2>本单明细</h2>
+                <button type="button" id="back-menu" class="quiet">继续选项目</button>
+              </div>
+              <div id="basket"></div>
+              <div id="totals" hidden>
+                <div class="total"><span>项目合计</span><strong id="sum"></strong></div>
+                <div class="stat"><span>预计扣后余额</span><strong id="after"></strong></div>
+                <p id="shortfall" class="attention" hidden></p>
+                <div id="phone-required" hidden>
+                  <p class="attention">
+                    本单尚未扣款。本卡暂无可用于短信验证的号码，可凭原店凭证申请人工核验。
+                  </p>
+                  <details id="manual-evidence">
+                    <summary>凭原店凭证申请扣款</summary>
+                    <form id="manual-form">
+                      <label
+                        >原店凭证<select id="evidence-type" required>
+                          <option value="">选择凭证类型</option>
+                          <option value="enrollment">原店办卡凭据</option>
+                          <option value="topup">原店充值凭据</option>
+                          <option value="named_card">原店记名主卡</option>
+                        </select></label
+                      >
+                      <label
+                        >凭证核对线索<input
+                          id="evidence-ref"
+                          required
+                          minlength="2"
+                          maxlength="160"
+                          placeholder="如票据编号、办卡日期或原充值日期和金额"
+                          autocomplete="off"
+                      /></label>
+                      <label class="manual-check"
+                        ><input type="checkbox" id="evidence-shown" required />
+                        本卡无可用于短信验证的号码，顾客已出示与本卡相符的原店凭证</label
+                      >
+                      <button class="primary wide" id="submit-manual">提交管理员核验</button>
+                    </form>
+                  </details>
+                  <button type="button" class="soft wide" id="recheck-phone">重新检查手机号</button>
+                </div>
+                <div id="payment">
+                  <p id="sms-instruction"></p>
+                  <button type="button" class="primary wide" id="send-code">发送验证码</button>
+                  <form id="confirmation" hidden>
+                    <label for="sms-code">顾客短信验证码</label>
+                    <input
+                      id="sms-code"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="one-time-code"
+                      enterkeyhint="done"
+                      maxlength="6"
+                      placeholder="请顾客本人输入六位验证码"
+                    />
+                    <button type="submit" class="primary wide" id="charge" disabled>
+                      确认扣款
+                    </button>
+                  </form>
+                </div>
+                <p id="checkout-status" role="status" hidden></p>
+                <button type="button" class="soft wide" id="recover" hidden>
+                  查询本笔扣款结果
+                </button>
+                <button type="button" class="quiet wide" id="close-order" hidden>
+                  结束未入账单
+                </button>
+              </div>
+            </aside>
+            <button type="button" id="mobile-cart" hidden>
+              <span id="mobile-total"></span><strong>去结账 ›</strong>
+            </button>
+          </div>
+        </section>
+        <section id="history" class="panel" hidden>
+          <h1>扣款记录</h1>
+          <div class="actions">
+            <a class="report-link" id="history-export" href="/card/api/history/export" download
+              >导出 CSV</a
+            >
+            <a
+              class="report-link"
+              id="history-print"
+              href="/card/api/history/print"
+              target="_blank"
+              rel="noopener"
+              >打印记录</a
+            >
+          </div>
+          <form class="list-search" id="history-search">
+            <input
+              id="history-query"
+              aria-label="查收银单号或卡号后四位"
+              inputmode="numeric"
+              maxlength="18"
+              placeholder="收银单号或卡号后四位"
+            />
+            <button class="soft">查询记录</button
+            ><button type="button" class="quiet" id="history-reset" hidden>清除</button>
+          </form>
+          <p id="history-status" role="status" hidden></p>
+          <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
+          <div id="history-rows"></div>
+          <button id="history-more" class="soft" hidden>加载更多</button>
+        </section>
+        <section id="manual" class="panel" hidden>
+          <h1>人工核验扣款</h1>
+          <p class="muted" id="manual-guide"></p>
+          <button class="primary" type="button" id="manual-start" hidden>发起人工核验</button>
+          <div class="actions">
+            <button class="soft" id="manual-pending">待核验</button>
+            <button class="soft" id="manual-all">全部申请</button
+            ><button class="quiet" id="manual-refresh">刷新</button>
+          </div>
+          <p id="manual-status" role="status" hidden></p>
+          <div id="manual-outcome" aria-live="polite"></div>
+          <button type="button" class="soft" id="manual-retry" hidden>重新加载</button>
+          <div id="manual-rows"></div>
+          <button id="manual-more" class="soft" hidden>加载更多</button>
+        </section>
+        <section id="requests" class="panel" hidden>
+          <h1>更正申请</h1>
+          <p class="muted" id="request-guide"></p>
+          <button class="primary" type="button" id="request-start" hidden>选择原单申请更正</button>
+          <div id="request-filters" hidden>
+            <button class="soft" id="pending-only">待处理</button>
+            <button class="quiet" id="all-requests">全部申请</button>
+            <button class="quiet" id="request-refresh">刷新</button>
+          </div>
+          <p id="request-status" role="status" hidden></p>
+          <button class="soft" type="button" id="request-retry" hidden>重新加载申请</button>
+          <div id="request-rows"></div>
+          <button id="request-more" class="soft" hidden>加载更多</button>
+        </section>
+        <section id="correction" class="panel" hidden>
+          <h2 id="correction-title"></h2>
+          <p id="change-origin"></p>
+          <div id="change-menu"></div>
+          <div class="list-search">
+            <select id="change-add-sku" aria-label="选择要补录的项目"></select
+            ><button type="button" class="soft" id="change-add">添加项目</button>
+          </div>
+          <div class="change-totals" id="change-totals" aria-live="polite"></div>
+          <label
+            >更正原因<textarea
+              id="change-reason"
+              maxlength="240"
+              placeholder="请说明漏录或录错的项目"
+            ></textarea>
+          </label>
+          <p id="change-status" class="attention" role="status" hidden></p>
+          <div class="actions">
+            <button class="primary" id="send-change">提交管理员审核</button
+            ><button class="quiet" id="cancel-change">取消</button>
+          </div>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

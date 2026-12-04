@@ -20,6 +20,8 @@ pwsh -File tools/release/start-release-watch.ps1 -Commit <40位main-SHA>
 非 Windows 或前台执行：`python tools/release/watch_release.py --pr 123 --head <40位SHA> --merge`。
 无需安装 Python 第三方库或 GitHub CLI；使用已有 Git Credential Manager 凭证，仅保存在内存，禁止把凭证写入命令、报告或仓库。
 
+仓库 Actions 策略 `Owner-run trusted PR checks` 只允许所有者 `zzzai` 以 `pull_request_target` 触发 `.github/workflows/trusted-pr-gate.yml` 和 `.github/workflows/ai-pr-review.yml`。如果 GitHub 在分配作业前报告该事件被阻止，可在仓库 Settings → Actions → Policies 核对这两个文件和触发账号。策略修复后需重新触发 PR 事件，等待器按该次 PR 提交核对可信检查。
+
 ## 输出与安全边界
 
 - 报告存放在 Git 公共目录下 `hxy-release-reports/<提交或PR及head>/report.json`，跨 worktree 防重复等待、按任务隔离；操作系统锁在进程结束时自动释放。报告原子替换，不覆盖代码或生产数据。
