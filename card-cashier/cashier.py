@@ -336,7 +336,7 @@ def request_change(db, actor, body):
     if current["revision"] != revision:
         raise RuleError("该单已经更正，请返回扣款记录核对最新项目后再申请", 409)
     if lines == current["effective_items"]:
-        raise RuleError("项目与当前记录相同，请先修改项目、份数或加钟")
+        raise RuleError("项目与当前记录相同，请先调整项目、份数、加钟或自定义金额")
     row = db.execute("INSERT INTO requests(debit_id,requester,reason,proposed,proposed_total,previous_total,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
                      (original["id"], actor, reason, json.dumps(lines, ensure_ascii=False), total, previous, now())).fetchone()

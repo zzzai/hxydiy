@@ -159,7 +159,7 @@ async function resumeManual(x) {
   if (ui.number !== x.selection || !ui.member?.can_select_items) return;
   for (const item of x.items) {
     if (ui.menu.some((s) => s.sku === item.sku))
-      ui.cart.set(item.sku, { qty: item.qty, extra: item.extra });
+      ui.cart.set(item.sku, storedSelection(item));
   }
   startSale();
   drawBasket();

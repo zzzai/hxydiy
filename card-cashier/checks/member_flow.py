@@ -38,7 +38,7 @@ def run(width, scenario):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch("sms.secrets.randbelow", return_value=654321), patch("sms.RESEND", 0 if scenario == "operations_flow" else 60):
+            with patch("sms.secrets.randbelow", return_value=654321), patch("sms.RESEND", 0 if scenario in ("operations_flow", "custom_price_flow") else 60):
                 script = Path(__file__).with_name(("manual_flow" if scenario == "claim_phone_flow" else scenario) + ".cjs")
                 command = ["node", str(script), origin, str(width)]
                 if scenario == "member_flow":
@@ -48,10 +48,11 @@ def run(width, scenario):
                 subprocess.run(command, env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
                 expected = {"operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (2, 45960),
-                            "claim_phone_flow": (1, 7990), "recovery_flow": (1, 7990)}[scenario]
+                            "claim_phone_flow": (1, 7990), "recovery_flow": (1, 7990), "custom_price_flow": (1, 9224)}[scenario]
                 assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
                 phones = {"operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],
-                          "manual_flow": [], "claim_phone_flow": ["13955556666"] * 2, "recovery_flow": ["13900001234"]}[scenario]
+                          "manual_flow": [], "claim_phone_flow": ["13955556666"] * 2, "recovery_flow": ["13900001234"],
+                          "custom_price_flow": ["13900001234"] * 3}[scenario]
                 assert messages == [(phone, "654321") for phone in phones]
         finally:
             server.shutdown()
@@ -62,7 +63,7 @@ def run(width, scenario):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    scenarios = ("member_flow", "operations_flow", "manual_flow", "claim_phone_flow", "recovery_flow")
+    scenarios = ("member_flow", "operations_flow", "manual_flow", "claim_phone_flow", "recovery_flow", "custom_price_flow")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--width", type=int, choices=(1280, 390, 320))
     args = parser.parse_args()

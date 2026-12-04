@@ -2,6 +2,8 @@
 
 ## 2026-12-04 尊享卡转店收银
 
+收银选项含自定义金额项目。顾客确认时看到整单金额；小票和扣款记录保留当次手输金额。管理员按原单审批后续更正。[柜台产品规则](../product/hetang-transferred-card-cashier-prd.md)
+
 柜台办理短信回执查询、原号异常受理与凭据更换；管理员核实依据并可移交受理人。错单可单笔指派，导出显示本次项目变化。流程验证使用独立账本。[柜台产品规则](../product/hetang-transferred-card-cashier-prd.md)
 
 收银员与管理员在主域名 `/card/` 查卡、查看原档和本卡扣款记录。已核实独立号码可短信收银。无独立号码的尊享主卡支持首次到店认领，可绑定本人号码或设置消费密码。仅资料不足或归属争议交管理员复核。认领与扣款独立，补扣也须顾客确认。价格、历史扣款和原卡档案沿用独立账本。详见[逐页产品规则](../product/hetang-transferred-card-cashier-prd.md)和[接口契约](../contracts/hetang-transferred-card-cashier.md)。

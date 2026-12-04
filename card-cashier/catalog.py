@@ -21,10 +21,17 @@ SMALL_MENU = (
 CATALOG = {sku: dict(sku=sku, name=name, minutes=minutes, price=price, extra_price=extra)
            for sku, name, minutes, price, extra in MAIN_MENU + SMALL_MENU}
 
+CUSTOM_SKU = "custom-price"
+MAX_AMOUNT_FEN = 10**12
+CATALOG[CUSTOM_SKU] = dict(sku=CUSTOM_SKU, name="自定义金额项目", minutes=None, price=None, extra_price=0)
+
 
 def menu_items():
-    return [{**CATALOG[row[0]], "group": group}
-            for group, rows in (("main", MAIN_MENU), ("small", SMALL_MENU)) for row in rows]
+    items = [{**CATALOG[row[0]], "group": group}
+             for group, rows in (("main", MAIN_MENU), ("small", SMALL_MENU)) for row in rows]
+    if CUSTOM_SKU in CATALOG:
+        items.append({**CATALOG[CUSTOM_SKU], "group": "custom"})
+    return items
 
 
 class RuleError(ValueError):
@@ -39,7 +46,10 @@ def calculate(items):
         raise RuleError("请选择消费项目")
     lines, seen = [], set()
     for item in items:
-        if not isinstance(item, dict) or set(item) != {"sku", "qty", "extra"}:
+        fields = {"sku", "qty", "extra"}
+        if isinstance(item, dict) and item.get("sku") == CUSTOM_SKU:
+            fields.add("amount_fen")
+        if not isinstance(item, dict) or set(item) != fields:
             raise RuleError("项目格式有误，请重新选择")
         sku, qty, extra = item["sku"], item["qty"], item["extra"]
         if not isinstance(sku, str) or sku not in CATALOG or sku in seen:
@@ -47,6 +57,11 @@ def calculate(items):
         if type(qty) is not int or not 1 <= qty <= 99 or type(extra) is not int or not 0 <= extra <= 99:
             raise RuleError("请核对项目份数和加钟次数")
         service = CATALOG[sku]
+        if sku == CUSTOM_SKU:
+            amount = item["amount_fen"]
+            if qty != 1 or extra != 0 or type(amount) is not int or not 1 <= amount <= MAX_AMOUNT_FEN:
+                raise RuleError("请为自定义项目输入大于零、精确到分的金额，每单限一笔")
+            service = {**service, "price": amount}
         if extra and not service["extra_price"]:
             raise RuleError("该项目没有加钟价格")
         seen.add(sku)
