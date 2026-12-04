@@ -29,6 +29,8 @@ def run(width, scenario):
             member_profile.attach(db, key, batch)
         for role in ("cashier", "admin"):
             cashier.add_staff(state, role, "synthetic-credential", role)
+        if scenario == "recovery_flow":
+            cashier.add_staff(state, "relief", "synthetic-credential", "cashier")
         messages = []
         server = make_server("127.0.0.1", 0, None, threaded=True, request_handler=Quiet)
         origin = f"http://127.0.0.1:{server.server_port}"
@@ -46,10 +48,10 @@ def run(width, scenario):
                 subprocess.run(command, env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
                 expected = {"operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (2, 45960),
-                            "claim_phone_flow": (1, 7990)}[scenario]
+                            "claim_phone_flow": (1, 7990), "recovery_flow": (1, 7990)}[scenario]
                 assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
                 phones = {"operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],
-                          "manual_flow": [], "claim_phone_flow": ["13955556666"] * 2}[scenario]
+                          "manual_flow": [], "claim_phone_flow": ["13955556666"] * 2, "recovery_flow": ["13900001234"]}[scenario]
                 assert messages == [(phone, "654321") for phone in phones]
         finally:
             server.shutdown()
@@ -60,7 +62,7 @@ def run(width, scenario):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    scenarios = ("member_flow", "operations_flow", "manual_flow", "claim_phone_flow")
+    scenarios = ("member_flow", "operations_flow", "manual_flow", "claim_phone_flow", "recovery_flow")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--width", type=int, choices=(1280, 390, 320))
     args = parser.parse_args()

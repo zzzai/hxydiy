@@ -40,7 +40,7 @@ def payload(*fields, optional=()):
     return data
 
 
-def create_app(state=None, origin=None, *, sms_sender=None):
+def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     app = Flask(__name__, static_folder=None)
     state = Path(state or os.environ.get("CARD_STATE", "/var/lib/hxy-card-cashier"))
     origin = origin or os.environ.get("CARD_ORIGIN", "https://hexiaoyue.com")
@@ -200,6 +200,15 @@ def create_app(state=None, origin=None, *, sms_sender=None):
         db.execute("BEGIN")
         card = selected_card(db, payload("card")["card"])
         view = member_profile.detail(db, key, card, role=staff["role"])
+        recovery = member_claims.open_recovery(db, card["id"])
+        view["recovery_case"] = recovery["case_id"] if recovery and recovery["requester"] == staff["id"] else None
+        issue = db.execute("SELECT id FROM member_claims WHERE card_id=? AND basis='phone_issue' AND status='pending'",
+                           (card["id"],)).fetchone()
+        view["pending_phone_issue"] = issue["id"] if issue else None
+        view["credential_conflict"] = not (view["sms_ready"] or view["pin_ready"] or recovery) and bool(db.execute(
+            "SELECT 1 FROM member_claims WHERE card_id=? AND status='active' UNION ALL SELECT 1 FROM card_phones p "
+            "WHERE p.card_id=? AND NOT EXISTS(SELECT 1 FROM credential_recoveries k WHERE k.card_id=p.card_id)",
+            (card["id"],card["id"])).fetchone())
         view["history"] = receipt_page(db, staff, ["d.card_id=?"], [card["id"]], 5)
         return view
 
@@ -240,7 +249,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             reserved = tx.execute("SELECT amount,card_id FROM sms_challenges WHERE id=?", (challenge,)).fetchone()
             before = cashier.balance(tx, reserved["card_id"])
         try:
-            (sms_sender or sms.send_code)(phone, code)
+            business_id = (sms_sender or sms.send_code)(phone, code)
         except Exception:
             with cashier.write(state) as tx:
                 tx.execute("UPDATE sms_challenges SET status='failed',proof='' WHERE id=? AND status='sending'", (challenge,))
@@ -249,8 +258,16 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             sent = tx.execute("UPDATE sms_challenges SET status='sent' WHERE id=? AND status='sending'", (challenge,))
             if not sent.rowcount:
                 raise RuleError("短信请求已过期，请重新获取", 409)
+            if isinstance(business_id, str) and business_id:
+                tx.execute("INSERT INTO sms_dispatches(challenge,business_id,phone) VALUES(?,?,?)",
+                           (challenge, business_id, phonebook.cipher(key).encrypt(phone.encode("ascii"))))
         return {"challenge": challenge, "phone_tail": phone[-4:], "ttl": sms.TTL, "resend_after": sms.RESEND,
                 "amount": reserved["amount"], "before": before, "after": before - reserved["amount"]}
+
+    @api("sms-status", post=True)
+    def sms_status(db, staff):
+        card = selected_card(db, payload("card")["card"])
+        return sms.delivery_status(state, key, card, staff, sms_lookup or sms.query_delivery)
 
     @api("debit-code", post=True, roles=("cashier",))
     def debit_code(db, staff):
@@ -266,7 +283,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     def claim_data(*extra):
         return payload("card", "key", "basis", "evidence", "present", "method",
-                       optional=("original_number","original_date","original_total","phone",*extra))
+                       optional=("original_number","original_date","original_total","phone","case_id",*extra))
 
     @api("claim-code", post=True, roles=("cashier",))
     def claim_code(db, staff):
@@ -285,7 +302,11 @@ def create_app(state=None, origin=None, *, sms_sender=None):
 
     @api("claims/decision", post=True, mutation=True)
     def decide_claim(db, staff):
-        return member_claims.decide(db, key, staff, payload("id","decision",optional=("note","active_id")))
+        return member_claims.decide(db, key, staff, payload("id","decision",optional=("note","active_id","proof_kind","cashier_id")))
+
+    @api("claims/transfer", post=True, roles=("admin",), mutation=True)
+    def transfer_claim(db, staff):
+        return member_claims.transfer_recovery(db, staff, payload("id","cashier_id","expected","reason"))
 
     @api("manual-sales", post=True, roles=("cashier",), mutation=True)
     def apply_manual(db, staff):
@@ -321,11 +342,21 @@ def create_app(state=None, origin=None, *, sms_sender=None):
     def decide_manual(db, staff):
         return manual_sales.decision(db, staff, payload("id", "decision", optional=("verified", "note")))
 
-    def receipt_page(db, staff, conditions, args, limit):
-        where, args = ledger_reports.scope(staff, conditions, args)
+    def receipt_page(db, staff, conditions, args, limit, exact=False):
+        where, args = ledger_reports.scope(staff, conditions, args, exact)
         entries = db.execute("SELECT d.id FROM debits d JOIN cards c ON c.id=d.card_id WHERE " +
                              where + " ORDER BY d.id DESC LIMIT ?", [*args, limit + 1]).fetchall()
-        return {"items": [cashier.receipt(db, x[0]) for x in entries[:limit]], "more": len(entries) > limit}
+        items = []
+        for row in entries[:limit]:
+            item = cashier.receipt(db, row[0])
+            assignment = db.execute("SELECT a.cashier_id,s.username FROM receipt_assignments a JOIN staff s "
+                                    "ON s.id=a.cashier_id WHERE a.debit_id=?", (row[0],)).fetchone()
+            item["can_request_change"] = staff["role"] == "cashier" and (
+                item["staff"] == staff["username"] or bool(assignment and assignment[0] == staff["id"]))
+            if staff["role"] == "admin":
+                item["assignment"] = dict(assignment) if assignment else None
+            items.append(item)
+        return {"items": items, "more": len(entries) > limit}
 
     @api("history")
     def history(db, staff):
@@ -334,7 +365,7 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             raise RuleError("分页位置无效")
         conditions, args = ledger_reports.search_filter(*record_filter())
         limit = 5 if request.args.get("recent") == "1" else 30
-        return receipt_page(db, staff, [*conditions, "d.id<?"], [*args, before], limit)
+        return receipt_page(db, staff, [*conditions, "d.id<?"], [*args, before], limit, exact="id" in request.args)
 
     def record_filter():
         if "id" in request.args:
@@ -361,6 +392,14 @@ def create_app(state=None, origin=None, *, sms_sender=None):
     def close_unposted(db, staff, order_key):
         payload()
         return cashier.close_order(db, staff["id"], str(order_key))
+
+    @api("cashiers", roles=("admin",))
+    def assignable_cashiers(db, staff):
+        return {"items": [dict(r) for r in db.execute("SELECT id,username FROM staff WHERE active=1 AND role='cashier' ORDER BY username")]}
+
+    @api("assign", post=True, roles=("admin",), mutation=True)
+    def assign(db, staff):
+        return cashier.assign_receipt(db, staff["id"], payload("debit_id","cashier_id","expected","reason"))
 
     @api("requests", post=True, roles=("cashier",), mutation=True)
     def request_change(db, staff):
@@ -395,7 +434,11 @@ def create_app(state=None, origin=None, *, sms_sender=None):
             sql += " AND r.requester=?"
             args.append(staff["id"])
         rows = db.execute(sql + " ORDER BY r.id DESC LIMIT 31", args).fetchall()
-        return {"items": [{**dict(r), "status": "withdrawn" if r["withdrawn_at"] else r["status"],
+        assigned = []
+        if staff["role"] == "cashier" and not request_id and "before" not in request.args:
+            assigned = [dict(r) for r in db.execute("SELECT debit_id,reason FROM receipt_assignments WHERE cashier_id=? ORDER BY debit_id",
+                                                   (staff["id"],))]
+        return {"assigned": assigned, "items": [{**dict(r), "status": "withdrawn" if r["withdrawn_at"] else r["status"],
                            "sms_ready": bool(r["sms_ready"]), "proposed": json.loads(r["proposed"]), "original": json.loads(r["original"]),
                            "previous_items": json.loads(r["previous_items"])}
                           for r in rows[:30]], "more": len(rows) > 30}

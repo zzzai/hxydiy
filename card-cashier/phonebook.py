@@ -26,6 +26,15 @@ def cipher(key):
     return Fernet(base64.urlsafe_b64encode(derived))
 
 
+def independent(db, card_id, index):
+    return not db.execute(
+        "SELECT 1 FROM card_phones WHERE phone_hash=? AND card_id!=? UNION ALL "
+        "SELECT 1 FROM member_claims WHERE status='active' AND phone_hash=? AND card_id!=? UNION ALL "
+        "SELECT 1 FROM card_phone_reviews WHERE phone_hash=? AND (status='shared' OR card_id!=?)",
+        (index, card_id, index, card_id, index, card_id),
+    ).fetchone()
+
+
 def bind(db, key, contacts, lookup_hash):
     added = 0
     vault = cipher(key)
@@ -38,8 +47,7 @@ def bind(db, key, contacts, lookup_hash):
         if not card or (card["phone_tail"] and card["phone_tail"] != phone[-4:]):
             raise ValueError("Verified source disagrees with the opening card or its phone suffix")
         index = phone_index(key, phone)
-        if db.execute("SELECT 1 FROM member_claims WHERE method='sms' AND status='active' "
-                      "AND phone_hash=? AND card_id!=?", (index, card["id"])).fetchone():
+        if not independent(db, card["id"], index):
             raise ValueError("Verified source conflicts with another member's claimed payment phone")
         if db.execute("SELECT 1 FROM card_phone_reviews WHERE (status='shared' AND (card_id=? OR phone_hash=?)) "
                       "OR (status='unique' AND phone_hash=? AND card_id!=?)",
@@ -73,8 +81,8 @@ def search(db, key, value, lookup_hash):
         params.append(lookup_hash(key, value))
     if phone:
         index = phone_index(key, phone)
-        clauses.extend(["p.phone_hash=?", "r.phone_hash=?"])
-        params.extend([index, index])
+        clauses.extend(["p.phone_hash=?", "r.phone_hash=?", "h.phone_hash=?"])
+        params.extend([index, index, index])
     if re.fullmatch(r"[0-9]{4}", value):
         clauses.append("(p.tail=? OR c.phone_tail=?)")
         params.extend([value, value])
@@ -82,7 +90,7 @@ def search(db, key, value, lookup_hash):
         raise RuleError("请输入完整卡号、完整手机号或手机后四位")
     rows = db.execute("SELECT c.lookup,c.tail,c.holder,COALESCE(p.tail,c.phone_tail) AS phone_tail "
                       "FROM cards c LEFT JOIN payment_phones p ON p.card_id=c.id "
-                      "LEFT JOIN card_phone_reviews r ON r.card_id=c.id WHERE " +
+                      "LEFT JOIN card_phones h ON h.card_id=c.id LEFT JOIN card_phone_reviews r ON r.card_id=c.id WHERE " +
                       " OR ".join(clauses) + " ORDER BY c.tail,c.id LIMIT 51", params).fetchall()
     suffix_only = bool(phone and not rows)
     if suffix_only:

@@ -75,15 +75,17 @@ def sync(db, key, batch, expected_digest):
         elif registered != raw or bool(raw) != (status == "short") or original_mask(raw):
             raise ValueError("Short or missing number disagrees with the original record")
         if status == "unique":
-            if verified != registered or db.execute("SELECT 1 FROM card_phones WHERE phone_hash=? AND card_id!=?",
-                                                    (index, card["id"])).fetchone():
+            if verified != registered or not phonebook.independent(db, card["id"], index):
                 raise ValueError("Reviewed SMS contact is not unique to the selected card")
-        elif verified or card["phone_hash"] or (index and db.execute(
-                "SELECT 1 FROM card_phones WHERE phone_hash=? UNION ALL "
-                "SELECT 1 FROM member_claims WHERE method='sms' AND status='active' AND phone_hash=?",
-                (index, index)).fetchone()):
+        elif status == "shared":
+            if verified or (card["phone_hash"] and card["phone_hash"] != index):
+                raise ValueError("Shared number does not match the verified contact")
+        elif verified or card["phone_hash"]:
             raise ValueError("An unverified contact conflicts with an SMS binding")
-        if saved:
+        if saved and saved["status"] == "unique" and status == "shared" and saved["phone_hash"] == index:
+            db.execute("UPDATE card_phone_reviews SET status='shared' WHERE card_id=?", (card["id"],))
+            added += 1
+        elif saved:
             if (saved["status"], saved["phone_hash"]) != (status, index):
                 raise ValueError("Reviewed contact differs from the stored review")
         else:
@@ -91,6 +93,8 @@ def sync(db, key, batch, expected_digest):
             db.execute("INSERT INTO card_phone_reviews(card_id,status,phone_hash,encrypted) VALUES(?,?,?,?)",
                        (card["id"], status, index, encrypted))
             added += 1
+        if status == "shared":
+            db.execute("UPDATE sms_challenges SET status='replaced',proof='' WHERE phone_hash=? AND status IN ('sent','sending')", (index,))
         if status == "unique":
             bound += phonebook.bind(db, key, [{"number": row["number"], "phone": verified}], cashier.card_hash)
     if added or bound:

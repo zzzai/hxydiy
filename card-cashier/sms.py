@@ -8,6 +8,7 @@ import re
 import secrets
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from catalog import RuleError
 from phonebook import cipher
@@ -35,6 +36,7 @@ def reserve(db, key, actor, card, order, fingerprint, amount):
 
 def reserve_for_contact(db, key, actor, card, order, fingerprint, amount, phone_hash, phone):
     now = int(time.time())
+    db.execute("DELETE FROM sms_dispatches WHERE challenge IN (SELECT id FROM sms_challenges WHERE created<?)", (now - 86400,))
     db.execute("DELETE FROM sms_challenges WHERE created<? AND status!='used'", (now - 86400,))
     count, last = db.execute(
         "SELECT COUNT(*), MAX(CASE WHEN (debit_key LIKE 'claim-%')=? THEN created END) "
@@ -72,19 +74,69 @@ def consume(db, key, actor, card, order, fingerprint, body):
     db.execute("UPDATE sms_challenges SET status='used',proof='' WHERE id=?", (cid,))
 
 
-def send_code(phone, code):
+def provider():
     from alibabacloud_dysmsapi20170525.client import Client
-    from alibabacloud_dysmsapi20170525.models import SendSmsRequest
     from alibabacloud_tea_openapi.models import Config
     from alibabacloud_tea_util.models import RuntimeOptions
 
     config = Config(access_key_id=os.environ["ALIYUN_SMS_ACCESS_KEY_ID"],
                     access_key_secret=os.environ["ALIYUN_SMS_ACCESS_KEY_SECRET"])
     config.endpoint = "dysmsapi.aliyuncs.com"
+    return Client(config), RuntimeOptions(read_timeout=5000, connect_timeout=4000, autoretry=False)
+
+
+def send_code(phone, code):
+    from alibabacloud_dysmsapi20170525.models import SendSmsRequest
+
+    client, options = provider()
     message = SendSmsRequest(phone_numbers=phone, sign_name=os.environ["ALIYUN_SMS_SIGN_NAME"],
                              template_code=os.environ["ALIYUN_SMS_TEMPLATE_CODE"],
                              template_param=json.dumps({"code": code}))
-    response = Client(config).send_sms_with_options(
-        message, RuntimeOptions(read_timeout=5000, connect_timeout=4000, autoretry=False))
+    response = client.send_sms_with_options(message, options)
     if not response.body or response.body.code != "OK":
         raise RuntimeError("SMS provider did not accept the message")
+    return response.body.biz_id
+
+
+def query_delivery(phone, business_id, created):
+    from alibabacloud_dysmsapi20170525.models import QuerySendDetailsRequest
+
+    client, options = provider()
+    day = datetime.fromtimestamp(created, timezone(timedelta(hours=8))).strftime("%Y%m%d")
+    query = QuerySendDetailsRequest(phone_number=phone, biz_id=business_id, send_date=day, page_size=1, current_page=1)
+    result = client.query_send_details_with_options(query, options).body
+    if not result or result.code != "OK":
+        raise RuntimeError("SMS delivery report unavailable")
+    details = result.sms_send_detail_dtos
+    rows = details.sms_send_detail_dto if details else []
+    return {2: "failed", 3: "delivered"}.get(rows[0].send_status, "waiting") if rows else "waiting"
+
+
+def delivery_status(state, key, card, staff, lookup):
+    import cashier
+
+    now = int(time.time())
+    scope, args = ("", []) if staff["role"] == "admin" else (" AND s.staff_id=?", [staff["id"]])
+    with cashier.write(state) as db:
+        row = db.execute(
+            "SELECT s.id,s.created,s.status,p.business_id,p.phone,p.delivery,p.checked FROM sms_challenges s "
+            "LEFT JOIN sms_dispatches p ON p.challenge=s.id WHERE s.card_id=? AND s.created>=?" + scope +
+            " ORDER BY s.created DESC,s.rowid DESC LIMIT 1", [card["id"], now-86400, *args]
+        ).fetchone()
+        if not row:
+            return {"delivery": "none"}
+        if not row["business_id"]:
+            return {"delivery": "unconfirmed" if row["status"] == "failed" else "unknown", "created": row["created"]}
+        result = {"delivery": row["delivery"], "created": row["created"]}
+        if row["delivery"] != "waiting" or now-row["checked"] < 15:
+            return result
+        db.execute("UPDATE sms_dispatches SET checked=? WHERE challenge=?", (now, row["id"]))
+    try:
+        status = lookup(cipher(key).decrypt(row["phone"]).decode("ascii"), row["business_id"], row["created"])
+    except Exception:
+        return {**result, "delivery": "unknown"}
+    if status in ("delivered", "failed"):
+        with cashier.write(state) as db:
+            db.execute("UPDATE sms_dispatches SET delivery=? WHERE challenge=? AND delivery='waiting'", (status, row["id"]))
+        result["delivery"] = status
+    return result

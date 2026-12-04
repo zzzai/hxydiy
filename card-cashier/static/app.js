@@ -215,6 +215,9 @@ function resetSale(focus = false) {
   ui.number = "";
   ui.resendAt = 0;
   ui.cart.clear();
+  $("sms-help").open = false;
+  inlineStatus("delivery-result");
+  $("assigned-receipts").replaceChildren();
   ui.group = "all";
   resetProof();
   $("matches").replaceChildren();
@@ -294,7 +297,7 @@ function showProfile(focus = true) {
     "profile-status",
     [
       c.can_select_items && !c.sms_ready && !c.pin_ready ? "可先选项目并核对金额。" : "",
-      c.checkout_blocked,
+      c.pending_phone_issue ? "号码核对单 " + c.pending_phone_issue + " 待管理员审核。" : c.recovery_case ? "请完成已核准的换绑后继续收银。" : c.checkout_blocked,
       unresolved ? "上一笔收银结果待确认，请先核对。" : "",
     ]
       .filter(Boolean)
@@ -347,7 +350,7 @@ async function refreshProfile(keepCheckout = false) {
     if (ui.member !== member) return;
     ui.member = current;
     if (
-      (current.balance !== member.balance || current.sms_ready !== member.sms_ready || current.pin_ready !== member.pin_ready) &&
+      (current.balance !== member.balance || current.sms_ready !== member.sms_ready || current.credential_revision !== member.credential_revision || current.phone_tail !== member.phone_tail) &&
       !pending()
     )
       resetProof();
@@ -424,7 +427,7 @@ function startSale() {
     return;
   $("member-profile").hidden = true;
   $("view-profile").hidden = false;
-  resetClaimForm();
+  clearClaimSecrets();
   $("sale-layout").hidden = false;
   showMember();
   menuView("menu");
@@ -549,6 +552,7 @@ function drawBasket() {
   $("phone-required").hidden = ui.member.sms_ready || ui.member.pin_ready;
   $("payment").hidden = remaining < 0 || (!ui.member.sms_ready && !ui.member.pin_ready);
   const pin = ui.member.pin_ready;
+  $("checkout-sms-help").hidden = !ui.member.sms_ready;
   $("payment-proof-label").textContent = pin ? "请顾客本人输入消费密码" : "顾客短信验证码";
   $("sms-code").type = pin ? "password" : "text";
   $("sms-code").autocomplete = pin ? "off" : "one-time-code";
@@ -674,7 +678,11 @@ async function showSelectedMember(selection, c) {
     notify("上一笔结果待确认，请先查询卡尾号 " + order.tail + "。");
     return;
   }
-  if (ui.number !== selection) resetClaimForm();
+  if (ui.number !== selection) {
+    resetClaimForm();
+    $("sms-help").open = false;
+    inlineStatus("delivery-result");
+  }
   ui.member = c;
   ui.number = selection;
   $("receipt").replaceChildren();
@@ -828,7 +836,7 @@ async function sendSaleCode() {
     ui.challenge = sent.challenge;
     ui.expiresAt = Date.now() + sent.ttl * 1000;
     ui.resendAt = Date.now() + sent.resend_after * 1000;
-    $("sms-instruction").textContent = "验证码已发至尾号 " + sent.phone_tail + "，5 分钟内有效。";
+    $("sms-instruction").textContent = "消费短信已提交，接收号码尾号 " + sent.phone_tail + "，5 分钟内有效。";
     $("confirmation").hidden = false;
     $("sms-code").value = "";
     $("sms-code").focus();
@@ -944,7 +952,7 @@ function reviewDraft() {
 function hasDraft() {
   return (
     Boolean(ui.correction && (changedItems() || $("change-reason").value.trim())) ||
-    reviewDraft() ||
+    reviewDraft() || claimDirty ||
     Boolean(ui.cart.size && !pending())
   );
 }
@@ -966,7 +974,7 @@ async function openTab(id, focusId = null) {
   if (reviewDraft() && !window.confirm("离开会清除未提交的审核意见和验证码，确定离开？")) return;
   ui.tab = id;
   if (id !== "sale") {
-    resetClaimForm();
+    clearClaimSecrets();
     $("sms-code").value = "";
   }
   ui.focusId = focusId;
@@ -1172,7 +1180,8 @@ async function historyPage(append) {
           () => openTab("requests", x.last_request_id),
         ),
       );
-    if (!x.pending_request_id && !x.parent && ui.user.role === "cashier")
+    if (!x.parent && !x.pending_request_id && ui.user.role === "admin") row.append(assignmentForm(x));
+    if (!x.pending_request_id && !x.parent && x.can_request_change)
       row.append(
         button(
           "申请更正",
@@ -1186,6 +1195,41 @@ async function historyPage(append) {
     ui.historyBefore = x.id;
   }
   $("history-more").hidden = !r.more;
+}
+function assignmentForm(receipt, recovery = false) {
+  const form = el("details"), heading = el("summary", receipt.assignment ? "接手人 " + receipt.assignment.username + " · 重新指派" : recovery ? "变更换绑受理人" : "指派接手");
+  const select = el("select"), reason = el("input"), feedback = el("p");
+  select.setAttribute("aria-label", "接手收银员");
+  reason.setAttribute("aria-label", "指派原因");
+  reason.placeholder = "指派原因，例如原经手人已离岗";
+  reason.maxLength = 240;
+  const save = button("确认指派", async () => {
+    if (locked() || !select.value) return;
+    ui.submitting = true;
+    try {
+      const data = { cashier_id: Number(select.value), expected: recovery ? receipt.recovery_cashier : receipt.assignment?.cashier_id || 0, reason: reason.value.trim() };
+      if (recovery) {
+        await api("claims/transfer", { ...data, id: receipt.id });
+        await loadClaims();
+      } else {
+        await api("assign", { ...data, debit_id: receipt.id });
+        await historyPage(false);
+      }
+      notify("已指派给所选收银员。");
+    } catch (err) { feedback.textContent = err.message; }
+    finally { ui.submitting = false; }
+  }, "soft");
+  form.append(heading, select, reason, save, feedback);
+  form.addEventListener("toggle", async () => {
+    if (!form.open || select.options.length) return;
+    try {
+      const result = await api("cashiers");
+      select.add(new Option("选择在职收银员", ""));
+      for (const employee of result.items)
+        if (recovery || employee.username !== receipt.staff) select.add(new Option(employee.username, employee.id));
+    } catch (err) { feedback.textContent = err.message; }
+  });
+  return form;
 }
 function startChange(receipt) {
   ui.correction = receipt;
@@ -1277,6 +1321,13 @@ async function requestsPage(append, target = null) {
     ? await api("requests?" + qp)
     : await readList("request", "requests?" + qp, append, () => seq === ui.requestsSeq);
   if (!r || seq !== ui.requestsSeq || (target && !target.isConnected)) return;
+  if (!target && !append) {
+    const list = $("assigned-receipts");
+    list.replaceChildren();
+    if (r.assigned?.length) list.append(el("h2", "指派给我的原单"));
+    for (const item of r.assigned || [])
+      list.append(button("办理原单 " + item.debit_id + " · " + item.reason, () => openTab("history", item.debit_id), "soft"));
+  }
   if (target && !r.items.length) {
     target.remove();
     if (box.querySelector("article")) return;
@@ -1328,7 +1379,7 @@ async function requestsPage(append, target = null) {
             (x.extra_debit ? "　补扣单 " + x.extra_debit : ""),
         ),
       );
-    if (x.extra_debit && ui.user.role === "admin")
+    if (x.extra_debit)
       row.append(button("查看补扣记录 " + x.extra_debit, () => openTab("history", x.extra_debit)));
     if (ui.user.role === "cashier" && x.status === "pending") {
       row.append(
@@ -1676,7 +1727,7 @@ on("switch-card", "click", async () => {
     await recoverReceipt();
     return;
   }
-  if (ui.cart.size && !window.confirm("换卡会清空本单选择的项目，确定换卡？")) return;
+  if ((ui.cart.size || claimDirty) && !window.confirm("换卡会清空本单项目和未提交的认领资料，确定换卡？")) return;
   resetSale(true);
 });
 for (const tab of document.querySelectorAll("button[data-group]")) {

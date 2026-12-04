@@ -292,8 +292,8 @@ summary {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-#claim-panel, #legacy-manual { margin: 14px 0; }
-#claim-title, #legacy-manual > summary { color: #154e3c; font-weight: 650; cursor: pointer; padding: 8px 0; }
+#sms-help, #claim-panel, #legacy-manual { margin: 14px 0; }
+#claim-title, #sms-help > summary, #legacy-manual > summary { color: #154e3c; font-weight: 650; cursor: pointer; padding: 8px 0; }
 #claim-form, #claim-form > div, #claims-rows .record, #manual-rows .record { display: grid; gap: 10px; }
 #claim-form { max-width: 38rem; margin: 12px 0; }
 #claim-form > label:not(.manual-check), #claim-form > div > label { display: grid; gap: 4px; }
