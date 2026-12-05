@@ -208,6 +208,19 @@ CREATE TRIGGER IF NOT EXISTS manual_debit_immutable BEFORE UPDATE ON manual_debi
 BEGIN SELECT RAISE(ABORT,'immutable manual debit'); END;
 CREATE TRIGGER IF NOT EXISTS manual_debit_no_delete BEFORE DELETE ON manual_debits
 BEGIN SELECT RAISE(ABORT,'immutable manual debit'); END;
+CREATE TABLE IF NOT EXISTS manual_debit_meta (
+    order_key TEXT PRIMARY KEY REFERENCES manual_debits(order_key),
+    bill_no TEXT NOT NULL DEFAULT '',
+    hand_tag TEXT NOT NULL DEFAULT '',
+    room TEXT NOT NULL DEFAULT '',
+    technician TEXT NOT NULL DEFAULT '',
+    payment_label TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE TRIGGER IF NOT EXISTS manual_debit_meta_immutable BEFORE UPDATE ON manual_debit_meta
+BEGIN SELECT RAISE(ABORT,'immutable manual debit metadata'); END;
+CREATE TRIGGER IF NOT EXISTS manual_debit_meta_no_delete BEFORE DELETE ON manual_debit_meta
+BEGIN SELECT RAISE(ABORT,'immutable manual debit metadata'); END;
 DROP TRIGGER IF EXISTS debit_requires_sms;
 DROP TRIGGER IF EXISTS debit_requires_authorization;
 DROP TRIGGER IF EXISTS debit_requires_member_proof;

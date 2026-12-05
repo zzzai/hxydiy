@@ -328,7 +328,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     def manual_debit(db, staff):
         body = payload("card", "items", "before", "expected_total", "key", "evidence_type",
                        "evidence_ref", "reason", "verified",
-                       optional=("funding", "manager_informed", "external_paid"))
+                       optional=("funding", "manager_informed", "external_paid", "meta"))
         if body["verified"] is not True:
             raise RuleError("请先核对本单、凭证和扣减金额")
         posted = manual_debits.existing(db, body["key"], staff["id"])
@@ -356,7 +356,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         cashier.check_sale(db, card, body["before"], total, gift)
         debit_id = manual_debits.post(db, staff, card, key, fingerprint, total, lines,
                                       body["evidence_type"], body["evidence_ref"], body["reason"],
-                                      funding=funding)
+                                      funding=funding, meta=body.get("meta"))
         return cashier.receipt(db, debit_id)
 
     @api("manual-sales")

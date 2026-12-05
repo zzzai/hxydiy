@@ -26,6 +26,9 @@ class ManualGiftDebitTests(CashierHttpCase):
             "evidence_type": "signed_receipt",
             "evidence_ref": "合成测试店长签字小票 699.80",
             "reason": "顾客在店确认，店长签字小票已核验",
+            "meta": {"bill_no": "905824", "hand_tag": "8079", "room": "810",
+                     "technician": "888/803", "payment_label": "郑州2店",
+                     "note": "二店直接结"},
             "verified": True,
         }
 
@@ -39,6 +42,8 @@ class ManualGiftDebitTests(CashierHttpCase):
         self.assertEqual(receipt["funding_source"], "本卡主卡本金")
         self.assertEqual(receipt["manual"]["evidence_ref"], "合成测试店长签字小票 699.80")
         self.assertEqual(receipt["manual"]["operator"], "till")
+        self.assertEqual(receipt["manual_meta"]["bill_no"], "905824")
+        self.assertEqual(receipt["manual_meta"]["room"], "810")
         self.assertEqual(self.messages, [])
         with cashier.read(self.state) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM debits").fetchone()[0], 1)
@@ -57,3 +62,5 @@ class ManualGiftDebitTests(CashierHttpCase):
             self.assertEqual(history[0]["manual_reason"], "顾客在店确认，店长签字小票已核验")
         found = self.get("till", "history?q=9999").json["items"]
         self.assertEqual((found[0]["id"], found[0]["verification"]), (receipt["id"], "收银员凭证核销"))
+        by_bill = self.get("till", "history?q=905824").json["items"]
+        self.assertEqual(by_bill[0]["id"], receipt["id"])

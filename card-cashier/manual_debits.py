@@ -40,8 +40,25 @@ def existing(db, order_key, admin_id):
     return debit["id"]
 
 
+META_FIELDS = ("bill_no", "hand_tag", "room", "technician", "payment_label", "note")
+
+
+def meta_values(meta):
+    if meta is None:
+        return None
+    if not isinstance(meta, dict) or set(meta) - set(META_FIELDS):
+        raise RuleError("结账信息格式有误")
+    values = []
+    for name in META_FIELDS:
+        value = meta.get(name, "")
+        if not isinstance(value, str) or len(value.strip()) > 80:
+            raise RuleError("结账信息每项最多 80 字")
+        values.append(value.strip())
+    return tuple(values) if any(values) else None
+
+
 def post(db, admin, card, order_key, fingerprint, amount, lines,
-         evidence_type, evidence_ref, reason, funding=None):
+         evidence_type, evidence_ref, reason, funding=None, meta=None):
     """Post one receipt-backed debit inside the caller's transaction.
 
     ``funding`` is auto-selected when omitted: principal first, gift only when
@@ -51,6 +68,7 @@ def post(db, admin, card, order_key, fingerprint, amount, lines,
                   (admin["id"],)).fetchone() is None:
         raise RuleError("当前账号不能执行手工扣减", 403)
     evidence_type, evidence_ref, reason = evidence(evidence_type, evidence_ref, reason)
+    metadata = meta_values(meta)
     previous = existing(db, order_key, admin["id"])
     if previous:
         return previous
@@ -77,12 +95,15 @@ def post(db, admin, card, order_key, fingerprint, amount, lines,
         (order_key, card["id"], admin["id"], cashier.now(), fingerprint,
          json.dumps(lines, ensure_ascii=False), amount, before, evidence_type, evidence_ref, reason),
     )
+    if metadata:
+        db.execute("INSERT INTO manual_debit_meta(order_key,bill_no,hand_tag,room,technician,payment_label,note) "
+                   "VALUES(?,?,?,?,?,?,?)", (order_key, *metadata))
     debit_id = cashier.record(db, card, admin["id"], order_key, fingerprint, amount, lines,
                               gift=gift, external_paid=0)
     cashier.audit(db, admin["id"], "manual_gift_debit", json.dumps(
         {"order_key": order_key, "card_id": card["id"], "amount": amount,
          "funding": funding, "evidence_type": evidence_type, "evidence_ref": evidence_ref,
-         "reason": reason},
+         "reason": reason, "meta": metadata},
         ensure_ascii=False,
     ))
     return debit_id

@@ -855,7 +855,12 @@ function receiptView(r) {
     el("span", (fundingText(r) || r.funding_source || "扣款") + "　·　扣后余额 " + money(r.after)),
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ") + "　" + r.verification),
     details("本单项目与金额", r.items),
-    r.manual ? el("p", "核销凭证：" + r.manual.evidence_ref + "　说明：" + r.manual.reason, "muted") : "",
+    r.manual ? el("p", "核销凭证：" + (r.manual_meta?.bill_no || r.manual.evidence_ref) +
+      (r.manual_meta?.hand_tag ? "　手牌 " + r.manual_meta.hand_tag : "") +
+      (r.manual_meta?.room ? "　房间 " + r.manual_meta.room : "") +
+      (r.manual_meta?.technician ? "　技师 " + r.manual_meta.technician : "") +
+      (r.manual_meta?.payment_label ? "　付款门店 " + r.manual_meta.payment_label : "") +
+      "　" + r.manual.reason, "muted") : "",
     receiptPrintLink(r.id),
     button("查看扣款记录", () => openTab("history", r.id)),
   );
@@ -1017,6 +1022,14 @@ async function submitAdminManual() {
   const total = totalOf(lines);
   const ref = $("admin-evidence-ref").value.trim();
   const reason = $("admin-reason").value.trim();
+  const meta = {
+    bill_no: ref,
+    hand_tag: $("admin-hand-tag").value.trim(),
+    room: $("admin-room").value.trim(),
+    technician: $("admin-technician").value.trim(),
+    payment_label: $("admin-payment-label").value.trim(),
+    note: $("admin-note").value.trim(),
+  };
   const status = (message) => {
     $("admin-manual-status").textContent = message;
     $("admin-manual-status").hidden = !message;
@@ -1049,10 +1062,10 @@ async function submitAdminManual() {
       evidence_type: "signed_receipt",
       evidence_ref: ref,
       reason,
+      meta,
       verified: true,
     });
-    $("admin-evidence-ref").value = "";
-    $("admin-reason").value = "";
+    for (const id of ["admin-evidence-ref", "admin-hand-tag", "admin-room", "admin-technician", "admin-payment-label", "admin-note", "admin-reason"]) $(id).value = "";
     receiptView(receipt);
     recentRecords();
   } catch (err) {
@@ -1270,7 +1283,13 @@ async function recentRecords() {
         el("small", r.verification + " · " + (r.gift ? "本卡赠送金" : "主卡本金")),
         button("查看记录", () => openTab("history", r.id), "quiet"),
       );
-      if (r.manual) row.append(el("small", "凭证 " + r.manual.evidence_ref + " · " + r.manual.reason));
+      if (r.manual) {
+        const meta = r.manual_meta || {};
+        row.append(el("small", "凭证 " + (meta.bill_no || r.manual.evidence_ref) +
+          (meta.hand_tag ? " · 手牌 " + meta.hand_tag : "") +
+          (meta.room ? " · 房间 " + meta.room : "") +
+          " · " + r.manual.reason));
+      }
       box.append(row);
     }
     if (!data.items.length) box.append(el("p", "暂无扣款记录", "muted"));
@@ -1379,8 +1398,18 @@ async function historyPage(append) {
       receiptPrintLink(x.id),
     );
     if (x.gift) row.append(el("p", fundingText(x)));
-    if (x.manual_source === "receipt")
-      row.append(el("p", "凭证：" + x.manual_evidence_ref + "　经办：" + x.manual_operator + "　说明：" + x.manual_reason, "muted"));
+    if (x.manual_source === "receipt") {
+      const meta = x.manual_meta || {};
+      const parts = [
+        meta.bill_no ? "结账单号 " + meta.bill_no : "",
+        meta.hand_tag ? "手牌 " + meta.hand_tag : "",
+        meta.room ? "房间 " + meta.room : "",
+        meta.technician ? "技师 " + meta.technician : "",
+        meta.payment_label ? "付款门店 " + meta.payment_label : "",
+      ].filter(Boolean);
+      row.append(el("p", "经办：" + x.manual_operator + (parts.length ? "　" + parts.join("　") : "") +
+        (meta.note ? "　备注：" + meta.note : "") + "　说明：" + x.manual_reason, "muted"));
+    }
     if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items)) {
       const effective = details("更正后项目", x.effective_items);
       effective.open = true;

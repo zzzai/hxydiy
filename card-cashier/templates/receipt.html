@@ -14,7 +14,14 @@
   <dt>扣款来源</dt><dd>{{ "本卡赠送金" if r.gift else "本卡主卡本金" }}</dd>
   {% if r.gift %}<dt>收银备注</dt><dd>{{ r.gift.note }}</dd>{% endif %}
   <dt>核验方式</dt><dd>{{ r.verification }}</dd>
-  {% if r.manual %}<dt>核销凭证</dt><dd>{{ r.manual.evidence_ref }}</dd><dt>核销说明</dt><dd>{{ r.manual.reason }}</dd><dt>经办人</dt><dd>{{ r.manual.operator }}</dd>
+  {% if r.manual %}<dt>核销凭证</dt><dd>{{ r.manual.evidence_ref }}</dd>
+  {% if r.manual_meta and r.manual_meta.bill_no %}<dt>结账单号</dt><dd>{{ r.manual_meta.bill_no }}</dd>{% endif %}
+  {% if r.manual_meta and r.manual_meta.hand_tag %}<dt>手牌号</dt><dd>{{ r.manual_meta.hand_tag }}</dd>{% endif %}
+  {% if r.manual_meta and r.manual_meta.room %}<dt>房间</dt><dd>{{ r.manual_meta.room }}</dd>{% endif %}
+  {% if r.manual_meta and r.manual_meta.technician %}<dt>技师</dt><dd>{{ r.manual_meta.technician }}</dd>{% endif %}
+  {% if r.manual_meta and r.manual_meta.payment_label %}<dt>付款门店</dt><dd>{{ r.manual_meta.payment_label }}</dd>{% endif %}
+  {% if r.manual_meta and r.manual_meta.note %}<dt>备注</dt><dd>{{ r.manual_meta.note }}</dd>{% endif %}
+  <dt>核销说明</dt><dd>{{ r.manual.reason }}</dd><dt>经办人</dt><dd>{{ r.manual.operator }}</dd>
   {% elif r.manual_id %}<dt>批准人</dt><dd>{{ r.approver }} · 申请 {{ r.manual_id }}</dd>{% endif %}
 </dl>
 <h2>{{ "更正后的完整项目" if r.parent else "本单原始项目" }}</h2>

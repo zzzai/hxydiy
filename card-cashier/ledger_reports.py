@@ -15,9 +15,10 @@ def search_filter(query, exact=False):
         return [], []
     if not query.isascii() or not query.isdigit() or len(query) > (19 if exact else 18):
         raise RuleError("请输入收银单号或卡号后四位")
+    bill = "(EXISTS(SELECT 1 FROM manual_debit_meta mm WHERE mm.order_key=d.request_key AND mm.bill_no=?))"
     if len(query) == 4 and not exact:
-        return ["(d.id=? OR c.tail=? OR c.phone_tail=?)"], [int(query), query, query]
-    return ["d.id=?"], [int(query)]
+        return ["(d.id=? OR c.tail=? OR c.phone_tail=? OR " + bill + ")"], [int(query), query, query, query]
+    return ["(d.id=? OR " + bill + ")"], [int(query), query]
 
 
 def scope(staff, conditions, args, exact=False):

@@ -181,11 +181,15 @@ def receipt(db, debit_id):
                    "COALESCE(v.username,a.username,mad.username) AS approver,p.claim_id AS pin_claim,"
                    "md.id AS manual_debit_id,mad.role AS manual_role,md.evidence_type AS manual_evidence_type,"
                    "md.evidence_ref AS manual_evidence_ref,md.reason AS manual_reason,"
+                   "mm.bill_no AS manual_bill_no,mm.hand_tag AS manual_hand_tag,mm.room AS manual_room,"
+                   "mm.technician AS manual_technician,mm.payment_label AS manual_payment_label,"
+                   "mm.note AS manual_meta_note,"
                    "mad.username AS manual_operator,os.username AS original_staff,u.username AS change_requester "
                    "FROM debits d JOIN staff s ON d.staff_id=s.id JOIN cards c ON d.card_id=c.id "
                    "LEFT JOIN pin_authorizations p ON p.order_key=d.request_key "
                    "LEFT JOIN manual_sales m ON m.order_key=d.request_key LEFT JOIN staff a ON a.id=m.reviewer "
                    "LEFT JOIN manual_debits md ON md.order_key=d.request_key LEFT JOIN staff mad ON mad.id=md.admin_id "
+                   "LEFT JOIN manual_debit_meta mm ON mm.order_key=d.request_key "
                    "LEFT JOIN requests q ON q.extra_debit=d.id LEFT JOIN staff v ON v.id=q.reviewer "
                    "LEFT JOIN staff u ON u.id=q.requester LEFT JOIN debits root ON root.id=d.root_id "
                    "LEFT JOIN staff os ON os.id=root.staff_id WHERE d.id=?", (debit_id,)).fetchone()
@@ -212,6 +216,13 @@ def receipt(db, debit_id):
             "manual_evidence_ref": r["manual_evidence_ref"],
             "manual_reason": r["manual_reason"],
             "manual_operator": r["manual_operator"],
+            "manual_bill_no": r["manual_bill_no"], "manual_hand_tag": r["manual_hand_tag"],
+            "manual_room": r["manual_room"], "manual_technician": r["manual_technician"],
+            "manual_payment_label": r["manual_payment_label"], "manual_meta_note": r["manual_meta_note"],
+            "manual_meta": ({"bill_no": r["manual_bill_no"], "hand_tag": r["manual_hand_tag"],
+                             "room": r["manual_room"], "technician": r["manual_technician"],
+                             "payment_label": r["manual_payment_label"], "note": r["manual_meta_note"]}
+                            if r["manual_debit_id"] else None),
             "effective_items": json.loads(approved["proposed"]) if approved else items,
             "revision": approved["id"] if approved else 0, "last_request_id": latest["id"] if latest else None,
             "pending_request_id": latest["id"] if latest and latest["status"] == "pending" else None}
