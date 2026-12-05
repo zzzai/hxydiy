@@ -179,10 +179,23 @@ client.defaults.adapter = async config => {
     if (path === '/technician/my-tasks') return ok({ items: [] });
     ++stats.unexpected; return fail(403, '合成守卫：未列入白名单');
   }
+  if (method === 'get' && path === '/admin/v2/manager/member-insights') return ok({
+    store_id: getStaff()!.store_id, total: 1, coverage: null, items: [{id: 19, member: '样本会员' + getStaff()!.store_id,
+      cards:['annual'], stage:'card_only', strategy:'observe', visit_days:0, latest:null}]});
+  if (method === 'get' && path === '/admin/v2/manager/coupons/history') return ok({
+    summary: {issued:0,redeemed:0,unused:0,locked:0,expired:0}, items:[], next_offset:null});
+  if (method === 'get' && path === '/staff-learning/progress-board') return ok({rows:[]});
+  if (method === 'get' && path === '/staff-learning/bootstrap') {
+    const staff = getStaff()!;
+    return ok({actor:{id:staff.id,storeId:staff.store_id,role:'manager',name:staff.name},learningToday:inspectionDay,roster:[],courses:[],
+      assignments:[],dailyTasks:staff.store_id === 1 ? [{id:'only-this-store',dailyPlanId:'synthetic-day-plan',dailyStatus:'not_started',learningDate:inspectionDay,
+        storeId:staff.store_id,staffId:11,staffName:'合成学习技师',courseId:'synthetic',courseVersion:'1',attempts:[],sectionsRead:[]}] : []});
+  }
   if (method === 'get' && path === '/admin/v2/manager/today') {
     const staff = getStaff()!;
     const snapshot = {staff_id: staff.id, store_id: staff.store_id, business_date: inspectionDay, as_of: inspectionDay + 'T10:00:00+08:00',
       areas: inspectionAreas.filter(a => !a.photos.length).map(({key,label}) => ({key,label})),
+      checklist: inspectionAreas.map(area => ({key:area.key,label:area.label,group:area.group === 'spa_rooms' ? 'spa' : 'public',photographed:!!area.photos.length})),
       issues: staff.store_id === 1 ? backlogIssues.map(issue => ({id:issue.id,area:issue.area,label:issue.label,status:issue.status,...issue.original})) : [],
       followups_available: scenario.startsWith('agenda'), followups: scenario.startsWith('agenda') ? [{id:'scoped-' + staff.store_id, version:1, status:'pending', owned:true, available:true,
         owner_role:'manager', owner_label:staff.name, member_label:'约定顾客' + staff.store_id, reason:'核对已约时间',

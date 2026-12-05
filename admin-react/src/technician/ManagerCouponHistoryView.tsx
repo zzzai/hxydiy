@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Spin, Tag } from 'antd';
 import { getManagerCouponHistory, type ManagerCouponHistoryItem, type ManagerCouponHistoryKind, type ManagerCouponHistorySummary } from '../api';
 import './manager-coupon-history.css';
@@ -6,7 +6,6 @@ import { formatDateTime } from '../utils/couponFormat';
 
 type Filter = 'all' | ManagerCouponHistoryKind;
 
-const EMPTY_SUMMARY: ManagerCouponHistorySummary = { issued: 0, redeemed: 0, unused: 0, locked: 0, expired: 0 };
 
 function timeText(value: string) {
   return formatDateTime(value);
@@ -23,7 +22,7 @@ function kindLabel(kind: ManagerCouponHistoryKind) {
 export default function ManagerCouponHistoryView({ embedded = false }: { embedded?: boolean } = {}) {
   const [days, setDays] = useState(30);
   const [filter, setFilter] = useState<Filter>('all');
-  const [summary, setSummary] = useState<ManagerCouponHistorySummary>(EMPTY_SUMMARY);
+  const [summary, setSummary] = useState<ManagerCouponHistorySummary | null>(null);
   const [items, setItems] = useState<ManagerCouponHistoryItem[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,23 +30,26 @@ export default function ManagerCouponHistoryView({ embedded = false }: { embedde
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<ManagerCouponHistoryItem | null>(null);
 
+  const generation = useRef(0);
   const load = async (reset = true) => {
+    const read = ++generation.current;
     const offset = reset ? 0 : nextOffset ?? 0;
-    if (reset) { setLoading(true); setError(''); } else setLoadingMore(true);
+    if (reset) { setLoading(true); setSummary(null); setItems([]); setSelected(null); setNextOffset(null); setError(''); } else setLoadingMore(true);
     try {
       const response = await getManagerCouponHistory({ days, kind: filter, limit: 30, offset });
+      if (generation.current !== read) return;
       setSummary(response.data.summary);
       setItems((current) => reset ? response.data.items : [...current, ...response.data.items]);
       setNextOffset(response.data.next_offset);
     } catch {
+      if (generation.current !== read) return;
       setError('券记录加载失败，请重试');
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (generation.current === read) { setLoading(false); setLoadingMore(false); }
     }
   };
 
-  useEffect(() => { void load(true); }, [days, filter]);
+  useEffect(() => { void load(true); return () => { ++generation.current; }; }, [days, filter]);
 
   return <section className="manager-coupon-history" aria-label="券记录">
     {!embedded ? <div className="manager-coupon-history-head">
@@ -58,11 +60,11 @@ export default function ManagerCouponHistoryView({ embedded = false }: { embedde
     </div> : null}
 
     <div className="manager-coupon-history-summary">
-      <div><strong>{summary.issued}</strong><span>发券</span></div>
-      <div><strong>{summary.redeemed}</strong><span>核销</span></div>
-      <div><strong>{summary.unused}</strong><span>待使用</span></div>
-      <div><strong>{summary.locked}</strong><span>锁定中</span></div>
-      <div className="expired"><strong>{summary.expired}</strong><span>已过期</span></div>
+      <div><strong>{summary?.issued ?? '—'}</strong><span>发券</span></div>
+      <div><strong>{summary?.redeemed ?? '—'}</strong><span>核销</span></div>
+      <div><strong>{summary?.unused ?? '—'}</strong><span>待使用</span></div>
+      <div><strong>{summary?.locked ?? '—'}</strong><span>锁定中</span></div>
+      <div className="expired"><strong>{summary?.expired ?? '—'}</strong><span>已过期</span></div>
     </div>
 
     <div className="manager-coupon-history-toolbar">

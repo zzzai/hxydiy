@@ -1,5 +1,5 @@
 """Read-only agenda for the authenticated store manager."""
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,10 +9,11 @@ from app.api.manager_daily import _checkin, _checklist_version, _media_url, _tod
 from app.api.member_followups import manager as followup_manager
 from app.core.workbench_scope import store_enabled
 from app.db.session import get_db
-from app.domain.inspection_checklist import CHECKLISTS, new_checklist_version
+from app.domain.inspection_checklist import CHECKLISTS, HUAFU_SPA_ROOMS, new_checklist_version
 from app.models import DailyAreaPhoto, DailyStoreCheckin, MediaAsset, Store
 from app.models.member_followup import MemberFollowupTask
 from app.services import member_followups
+from app.services.manager_member_insights import member_insights
 from app.services.inspection_issues import followups_by_root, issue_status, latest_review, roots_query
 from app.services.inspection_reviews import review_view
 
@@ -37,7 +38,12 @@ def today(request: Request, response: Response, authorization: str | None = Head
         seen.update(db.scalars(select(DailyAreaPhoto.area).join(MediaAsset, MediaAsset.id == DailyAreaPhoto.media_id)
                     .where(DailyAreaPhoto.checkin_id == checkin.id, MediaAsset.store_id == store_id,
                            MediaAsset.media_type == "image", MediaAsset.deleted_at.is_(None))))
-    areas = [{"key": key, "label": label} for key, label in CHECKLISTS[version].items() if key not in seen]
+    checklist = [
+        {"key": key, "label": label, "group": "spa" if key in HUAFU_SPA_ROOMS else "public",
+         "photographed": key in seen}
+        for key, label in CHECKLISTS[version].items()
+    ]
+    areas = [{"key": row["key"], "label": row["label"]} for row in checklist if not row["photographed"]]
 
     roots = db.execute(roots_query().where(DailyStoreCheckin.store_id == store_id)
                        .order_by(DailyStoreCheckin.business_date, DailyAreaPhoto.id)).all()
@@ -75,4 +81,14 @@ def today(request: Request, response: Response, authorization: str | None = Head
                 followups.append(member_followups.summary(db, task, grant, actor))
 
     return {"staff_id": staff.id, "store_id": store_id, "business_date": day, "as_of": member_followups.now(), "areas": areas,
-            "issues": issues, "followups_available": actor is not None, "followups": followups}
+            "checklist": checklist, "issues": issues, "followups_available": actor is not None, "followups": followups}
+
+
+@router.get("/member-insights")
+def insights(request: Request, response: Response, offset: int = Query(0, ge=0),
+             limit: int = Query(12, ge=1, le=40), actor=Depends(followup_manager), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    if set(request.query_params) - {"limit", "offset"}:
+        raise HTTPException(422, "仅支持本店名单分页")
+    member_followups.check_actor(db, actor)
+    return member_insights(db, actor.store_id, member_followups.now(), offset, limit)

@@ -484,3 +484,6 @@ The controlled finance verifier binds newly inserted counts to the current previ
 
 - 两店复用正式日课名单与本人身份，新安排可以记录有效学习时长。足部识图按首答错项推荐补练，达到要求后的次日换图复测，再由店长现场确认。总部周报按门店汇总，旧课程、历史答卷和店长试学保留原归属。
 - 本次交付范围为上线功能。华富真人排课需等在岗名单与门店账号对应就绪，名单核验和排课回执分别记录。[学习契约](contracts/staff-learning-v1.md)
+
+
+- 企微店长端的四个目的地统一使用浅翠绿设计。见 `docs/contracts/manager-daily-inspection.md` 的清单与会员分析读取契约。每日正式排课、个人训练和本周考核分别读取。营销短信渠道尚未启用，门店回访权限沿用现有约束。

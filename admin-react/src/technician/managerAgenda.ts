@@ -5,6 +5,7 @@ import { displayTime, type Followup } from './memberFollowups';
 export type TodaySnapshot = {
   staff_id: number; store_id: number; business_date: string; as_of: string;
   areas: { key: string; label: string }[];
+  checklist?: { key: string; label: string; group: 'public' | 'spa'; photographed: boolean }[];
   issues: { id: number; area: string; label: string; status: InspectionStatus; image_url?: string; location: string; evidence: string; action: string }[];
   followups_available: boolean; followups: Followup[];
 };

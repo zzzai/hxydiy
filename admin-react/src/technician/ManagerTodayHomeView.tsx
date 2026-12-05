@@ -1,12 +1,9 @@
-import { useState } from 'react';
-import { AudioOutlined, RightOutlined } from '@ant-design/icons';
+import { AudioOutlined, RightOutlined, TeamOutlined, InboxOutlined, EnvironmentOutlined } from '@ant-design/icons';
 import { needsVisit, type InspectionEntry } from './inspectionAgenda';
 import type { Task, TodaySnapshot } from './managerAgenda';
 import type { useManagerAgenda } from './useManagerAgenda';
 
 type Agenda = ReturnType<typeof useManagerAgenda>;
-const domains = { 人: '会员与技师', 货: '货品耗材', 场: '区域巡检' } as const;
-const groups = Object.keys(domains) as Array<keyof typeof domains>;
 function TaskRow({ item, open }: { item: Task; open: (task: Task) => void }) {
   return <button className="agenda-row" onClick={() => open(item)}>
     <span><strong>{item.subject} · {item.business}</strong><small>{item.reason}</small></span><RightOutlined />
@@ -28,7 +25,7 @@ export function Handoff({ tasks, agenda, openTask, openRecordings }: {
       <span><strong>{item.decision!.note}</strong><small>{item.decision!.owner} · 跟进日期 {item.decision!.due}</small></span><RightOutlined /></button>)}
     {decisions && !decisions.length && <p>今天还没有已登记的会议决定</p>}</div>;
 }
-function RecordingEntry({agenda, open}: {agenda: Agenda; open: () => void}) {
+export function RecordingEntry({agenda, open}: {agenda: Agenda; open: () => void}) {
   const { meetings, draft } = agenda;
   const saved = meetings?.items.filter(row => row.status === 'saved') ?? [];
   const legacy = meetings?.legacy_count ?? 0;
@@ -66,45 +63,33 @@ export function InspectionAgenda({ snapshot, open }: { snapshot: TodaySnapshot |
       <span><strong>复查进度</strong><small>{waiting.length} 张照片</small></span><b>查看 <RightOutlined /></b></button>}
   </section>;
 }
-export default function ManagerTodayHomeView({agenda, tasks, openRecordings, openTask, openDomain, openInspection}: {
+export default function ManagerTodayHomeView({ agenda, tasks, openRecordings, openTask, openDomain, openInspection, handoff }: {
   agenda: Agenda; tasks: Task[]; openRecordings: () => void; openTask: (task: Task) => void;
-  openDomain: (group: Task['group']) => void; openInspection: (entry: InspectionEntry) => void;
+  openDomain: (group: Task['group']) => void; openInspection: (entry: InspectionEntry) => void; handoff: () => void;
 }) {
-  const [order, setOrder] = useState(false);
-  const active = tasks.filter(task => !task.later);
-  const first = active[0]?.group === '场' ? undefined : active[0];
-  const remaining = first ? active.slice(1) : active;
-  const nextGroup = remaining[0]?.group;
+  const first = tasks.find(task => !task.later);
+  const issue = first?.target === 'issue' ? agenda.snapshot?.issues.find(item => String(item.id) === first.ref) : null;
   const day = agenda.snapshot?.business_date || agenda.meetings?.business_date;
-  const date = day ? new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short', timeZone: 'Asia/Shanghai' }).format(new Date(day + 'T12:00:00+08:00')) : '';
-  const showGroup = (group: Task['group'], expanded: boolean) => {
-    if (group === '场') return <InspectionAgenda key={group} snapshot={agenda.snapshot} open={openInspection} />;
-    const rows = remaining.filter(task => task.group === group);
-    const lead = rows[0];
-    const later = tasks.filter(item => item.later && item.group === group);
-    return <section key={group} className={'agenda-domain' + (expanded ? ' expanded' : '')}>
-      <button className="agenda-domain-title" onClick={() => openDomain(group)}><b>{group}</b><strong>{domains[group]}</strong>
-        <small>{rows.length ? rows.length + ' 件' : '查看 ›'}</small></button>
-      {lead && <div className="agenda-next"><button onClick={() => openTask(lead)}>
-        {expanded && <small>接着办</small>}<strong>{lead.subject} · {lead.business}</strong>
-        {expanded && <span>{lead.reason}</span>}</button></div>}
-      {rows.length > 1 && <div className="agenda-links">{rows.slice(1).map(item =>
-        <button key={item.id} onClick={() => openTask(item)}>{item.subject} ›</button>)}</div>}
-      {later.length > 0 && <details className="agenda-later"><summary>稍后跟进 {later.length} 件</summary>
-        {later.map(item => <TaskRow key={item.id} item={item} open={openTask} />)}</details>}
-    </section>;
-  };
-  return <div className="agenda-home">
-    <div className="agenda-heading"><h1>今日</h1><span>{date}</span></div>
+  const date = day && new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'Asia/Shanghai' }).format(new Date(day + 'T12:00:00+08:00'));
+  const checklist = agenda.snapshot?.checklist;
+  const photographed = checklist?.filter(area => area.photographed).length;
+  const visits = agenda.snapshot?.followups.filter(row => row.available).length;
+  const shipped = tasks.filter(task => task.target === 'delivery').length;
+  return <div className="jade-page jade-today">
+    <header className="jade-title"><div>{date && <small>{date}</small>}<h1>今日</h1></div><button className="jade-link" onClick={handoff}>当班交接 <RightOutlined /></button></header>
     <RecordingEntry agenda={agenda} open={openRecordings} />
     <AgendaStatus agenda={agenda}/>
-    {first ? <section className="agenda-focus" aria-label="先办事项"><div><b>先办</b> {first.group} · {first.business}</div>
-      <h2>{first.subject}</h2><p>{first.reason}</p><button onClick={() => openTask(first)}>{first.action} →</button></section>
-      : !active.length && <div className="agenda-blank" role="status">{agenda.loading ? '正在读取本店安排…' : '已读取的业务中暂无需要先办的事项'}</div>}
-    <div className="agenda-section-title"><h2>本班安排</h2>{remaining.some(item => item.group !== '场') && <button aria-expanded={order} onClick={() => setOrder(!order)}>{order ? '收起顺序' : '查看办理顺序'} <RightOutlined /></button>}</div>
-    {order ? <section aria-label="本班办理顺序">{remaining.map((item, i) => item.group !== '场' ? <TaskRow key={item.id} item={item} open={openTask} />
-        : i === remaining.findIndex(task => task.group === '场') ? showGroup('场', true) : null)}
-      {!remaining.some(item => item.group === '场') && showGroup('场', false)}</section>
-      : <>{nextGroup && showGroup(nextGroup, true)}<div className="agenda-domains">{groups.filter(g => g !== nextGroup).map(g => showGroup(g, false))}</div></>}
+    {first ? <section className="jade-focus" aria-label="先办事项">
+      <span className="jade-kicker"><i/>优先处理 · {first.business}</span>
+      <div className="jade-focus-body"><div><h2>{first.subject}</h2><p>{issue?.evidence || first.reason}</p></div>
+        {issue?.image_url && <img src={issue.image_url} alt={issue.label + '巡检照片'} />}</div>
+      <button className="jade-primary" onClick={() => openTask(first)}>{first.action}<RightOutlined /></button></section>
+      : <section className="jade-empty-focus" role="status">{agenda.loading ? '正在读取本店安排…' : agenda.errors.length ? '部分事项待读取' : '当前没有优先事项'}</section>}
+    <div className="jade-section-head"><h2>门店工作</h2><button className="jade-link" onClick={handoff}>全部事项 <RightOutlined /></button></div>
+    <div className="jade-work"><div className="jade-work-pair">
+      <button onClick={() => openDomain('人')}><span><TeamOutlined /> 人</span><strong>会员与技师</strong><small>{visits == null || !agenda.snapshot?.followups_available ? '跟进与带教' : visits ? visits + ' 项服务约定' : '查看跟进与带教'}</small></button>
+      <button onClick={() => openDomain('货')}><span><InboxOutlined /> 货</span><strong>门店货架</strong><small>{shipped ? shipped + ' 张供货单待核对' : '库存与采购'}</small></button></div>
+      <button className="jade-work-field" onClick={() => openInspection('today')}><span><EnvironmentOutlined /> 场</span><div><strong>区域巡检</strong><small>{checklist ? '已拍 ' + photographed + ' / ' + checklist.length + ' 个区域' : '查看本店区域'}</small></div><RightOutlined /></button>
+    </div>
   </div>;
 }

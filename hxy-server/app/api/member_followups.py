@@ -41,6 +41,10 @@ def restrict_request(request: Request, response: Response):
     allowed = {"keyword"} if request.url.path.endswith("/options") else set()
     if request.method == "GET" and request.url.path.endswith("/member-followups"):
         allowed = {"due_only", "offset"}
+    if request.method == "GET" and "/manager/member-followups" in request.url.path:
+        suffix = request.url.path.partition("/manager/member-followups")[2].strip("/")
+        if not suffix or "/" not in suffix and suffix not in ("options", "assignees"):
+            allowed = allowed | {"read_only"}
     if set(request.query_params) - allowed:
         follow.fail(422, "FOLLOWUP_SCOPE_OVERRIDE", "回访范围由当前登录身份确定")
 
@@ -120,7 +124,7 @@ def store_assignees(db, staff):
     return {"grants": [], "staff": employees}
 
 
-def list_tasks(db, staff, due_only, offset):
+def list_tasks(db, staff, due_only, offset, read_only=False):
     query = select(Task.id).where(Task.store_id == staff.store_id)
     if staff.role == "technician":
         query = query.where(Task.owner_role == "technician", Task.owner_staff_id == staff.id)
@@ -130,7 +134,18 @@ def list_tasks(db, staff, due_only, offset):
                            Task.created_at.desc(), Task.id)
     ids = list(db.scalars(query)) if due_only else list(db.scalars(query.offset(offset).limit(41)))
     items = []
+    if read_only:
+        follow.check_actor(db, staff)
     for task_id in ids if due_only else ids[:40]:
+        if read_only:
+            task = db.scalar(select(Task).where(Task.id == task_id, Task.store_id == staff.store_id))
+            if task is not None:
+                grant = follow.active_grant(db, task)
+                if not due_only or grant:
+                    items.append(follow.summary(db, task, grant, staff))
+            if due_only and items:
+                break
+            continue
         task = follow.lock_task(db, task_id, staff.store_id)
         if not task:
             continue
@@ -145,7 +160,16 @@ def list_tasks(db, staff, due_only, offset):
     return {"items": items, "next_offset": offset + 40 if not due_only and len(ids) > 40 else None}
 
 
-def open_task(db, staff, task_id):
+def open_task(db, staff, task_id, read_only=False):
+    if read_only:
+        follow.check_actor(db, staff)
+        task = db.scalar(select(Task).where(Task.id == task_id, Task.store_id == staff.store_id))
+        if task is None:
+            follow.missing()
+        grant = follow.active_grant(db, task)
+        if not grant or task.status == "stopped":
+            follow.fail(410, "FOLLOWUP_AUTHORITY_ENDED", "本次联系授权已结束")
+        return follow.detail(db, task, grant, staff)
     task = follow.lock_task(db, task_id, staff.store_id)
     if not task:
         follow.missing()
@@ -219,8 +243,8 @@ def add_common_routes(router, actor):
         return store_options(db, staff, keyword)
 
     @router.get("", name=f"{router.tags[0]}_list")
-    def tasks(due_only: bool = False, offset: int = Query(0, ge=0), staff=Depends(actor), db: Session = Depends(get_db)):
-        return list_tasks(db, staff, due_only, offset)
+    def tasks(read_only: bool = False, due_only: bool = False, offset: int = Query(0, ge=0), staff=Depends(actor), db: Session = Depends(get_db)):
+        return list_tasks(db, staff, due_only, offset, read_only and staff.role == "manager")
 
     @router.post("", name=f"{router.tags[0]}_create")
     def create(body: MemberFollowupCreate, key: str | None = Header(None, alias="Idempotency-Key"),
@@ -232,8 +256,8 @@ def add_common_routes(router, actor):
         return open_notice(db, staff, delivery_id)
 
     @router.get("/{task_id}", name=f"{router.tags[0]}_detail")
-    def detail(task_id: str, staff=Depends(actor), db: Session = Depends(get_db)):
-        return open_task(db, staff, task_id)
+    def detail(task_id: str, read_only: bool = False, staff=Depends(actor), db: Session = Depends(get_db)):
+        return open_task(db, staff, task_id, read_only and staff.role == "manager")
 
     @router.post("/{task_id}/result", name=f"{router.tags[0]}_result")
     def result(task_id: str, body: MemberFollowupResult, key: str | None = Header(None, alias="Idempotency-Key"),

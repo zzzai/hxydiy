@@ -36,10 +36,10 @@ async function start(scenario = 'normal', width = 375, route = '/technician/stor
 async function loaded() { await page.locator('.manager-p0-page').waitFor(); }
 async function tab(label) { await page.locator('.manager-p0-nav button').filter({ hasText: label }).click(); }
 async function inspection() {
-  await tab('门店'); await page.getByRole('button', { name: /区域巡检/ }).click();
+  await tab('门店'); await page.getByRole('button', { name: '全部区域巡检', exact: true }).click();
 }
 async function positions() {
-  await tab('门店'); await page.getByRole('button', { name: '事务', exact: true }).click();
+  await tab('门店'); await page.getByRole('button', { name: '门店事务', exact: true }).click();
   await page.getByRole('button', { name: /选单与服务位/ }).click();
 }
 async function noOverflow() {
@@ -124,7 +124,7 @@ async function main() {
       assert.equal(await page.locator('.manager-p0-nav').count(), 0);
       await page.getByRole('button', {name:'返回',exact:true}).click();
       await page.getByRole('heading', {name:'今日',exact:true}).waitFor();
-      await tab('门店'); await page.getByRole('button', {name:'事务',exact:true}).click();
+      await tab('门店'); await page.getByRole('button', {name:'门店事务',exact:true}).click();
       await page.getByRole('button', {name:'打开录音室'}).click();
       await page.getByRole('button', {name:'返回',exact:true}).click();
       await page.getByRole('button', {name:'打开录音室'}).waitFor();
@@ -135,13 +135,14 @@ async function main() {
       const first = page.getByRole('region', {name:'先办事项'});
       await first.getByRole('heading', {name:'约定顾客1'}).waitFor();
       assert.deepEqual(await page.locator('.manager-p0-nav button').allTextContents(), ['今日','会员与券','技师','门店']);
-      assert.equal(await page.locator('.agenda-home > button.agenda-record + .agenda-focus').count(),1);
+      assert.equal(await page.locator('.jade-today > button.agenda-record + .jade-focus').count(),1);
       await page.getByRole('button', {name:/当班交接/}).click();
       await page.getByText('核对当班用品', {exact:true}).waitFor();
       await page.getByRole('button', {name:/测试供货单/}).click();
       await page.getByText(/下单 2 盒，已发 2 盒/).waitFor();
       await page.getByText('测试耗材', {exact:true}).first().waitFor();
       await tab('会员与券');
+      await page.getByRole('button', {name:'搜索会员'}).click();
       await page.getByLabel('查本店会员').fill('1234'); await page.getByRole('button', {name:'查询',exact:true}).click();
       await page.getByRole('button', {name:/合成会员.*1234/}).click();
       await page.getByText('原有会员权益有效').waitFor();
@@ -238,6 +239,8 @@ async function main() {
 
     await check('inspection-queue-groups-areas-and-binds-exact-photo', async () => {
       await start('inspection-backlog', 390); await loaded();
+      await page.getByRole('region', {name:'先办事项'}).waitFor();
+      await tab('门店');
       const card = page.getByRole('region', { name: '区域巡检安排' });
       await card.getByText('2 个区域 · 3 张需整改 · 1 张需补拍').waitFor();
       await card.getByText('12 个区域待拍').waitFor();
@@ -344,8 +347,41 @@ async function main() {
       assert.equal(await page.getByText('登录移动工作台').count(), 0);
     });
 
+    for (const [scenario, shop, areas] of [['agenda', 1, 6], ['huafu-inspection', 2, 12]]) {
+      await check('jade-four-destinations-store-' + shop, async () => {
+        await start(scenario, 390); await loaded();
+        await page.getByRole('heading', {name:'门店工作'}).waitFor();
+        await noOverflow(); await shot('jade-' + shop + '-today');
+        await tab('会员与券');
+        if (shop === 1) {
+          await page.getByRole('button', {name:'查看分析'}).click();
+          await page.getByText('样本会员1', {exact:true}).click();
+          await page.getByText('继续观察', {exact:true}).waitFor();
+        }
+        await page.getByRole('button', {name:'查看记录'}).click();
+        await page.getByText('暂无本系统的营销短信回执', {exact:false}).waitFor();
+        await noOverflow(); await shot('jade-' + shop + '-members');
+        await page.getByRole('button', {name:'券记录',exact:true}).click();
+        await page.getByRole('group', {name:'券记录筛选'}).waitFor();
+        await tab('技师');
+        if (shop === 1) {
+          await page.getByText('合成学习技师',{exact:true}).waitFor();
+          await page.getByRole('button',{name:'只看未完成'}).click();
+          await page.getByText('合成学习技师',{exact:true}).waitFor();
+        } else await page.getByText('今日尚未排课',{exact:true}).waitFor();
+        await noOverflow(); await shot('jade-' + shop + '-team');
+        await tab('门店');
+        await page.getByText('全部 ' + areas + ' 区',{exact:true}).waitFor();
+        await page.getByText('测试耗材',{exact:true}).waitFor();
+        await noOverflow(); await shot('jade-' + shop + '-store');
+        await page.getByText('测试耗材',{exact:true}).click();
+        await page.getByRole('dialog').waitFor();
+      });
+    }
+
     await check('team-overview', async () => {
       await start('normal'); await loaded(); await tab('技师');
+      await page.getByRole('button', {name:'本周学习与考核'}).click();
       await page.locator('.manager-p0-tech').first().waitFor();
       assert.equal(await page.locator('.manager-p0-tech').count(), 2);
       assert.match(await page.locator('.manager-p0-page').innerText(), /学习与考核|待总部抽检|待跟进/);

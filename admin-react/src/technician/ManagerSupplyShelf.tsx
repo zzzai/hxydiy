@@ -35,14 +35,15 @@ function keepPending(key: string, value?: PendingStock) {
   try { if (value) sessionStorage.setItem(key, JSON.stringify(value)); else sessionStorage.removeItem(key); } catch { /* Retain the in-memory copy. */ }
 }
 
-function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staffId: number}) {
-  const [panel, setPanel] = useState<Panel>(order ? 'orders' : 'stock');
+type Entry = {storeId: number; order?: string; product?: string; initialPanel?: Panel};
+function Shelf({storeId, order, product: initialProduct, initialPanel, staffId}: Entry & {staffId: number}) {
+  const [panel, setPanel] = useState<Panel>(order ? 'orders' : initialPanel || 'stock');
   const [shelf, setShelf] = useState<Supply>();
   const [stock, setStock] = useState<Inventory>();
   const [shelfError, setShelfError] = useState(false);
   const [stockError, setStockError] = useState(false);
   const [attempt, retry] = useState(0);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(initialProduct || '');
   const [focusOrder, setFocusOrder] = useState(order);
   const [purchaseOrder, setPurchaseOrder] = useState<string>();
   const [mode, setMode] = useState<EntryMode>();
@@ -141,7 +142,7 @@ function Shelf({storeId, order, staffId}: {storeId: number; order?: string; staf
   </div>;
 }
 
-export default function ManagerSupplyShelf({storeId, order}: {storeId: number; order?: string}) {
+export default function ManagerSupplyShelf(props: Entry) {
   const staffId = Number(getStaff()?.id);
-  return <Shelf key={staffId + '/' + storeId + '/' + (order || '')} storeId={storeId} staffId={staffId} order={order} />;
+  return <Shelf key={[staffId, props.storeId, props.order, props.product, props.initialPanel].join('/')} {...props} staffId={staffId} />;
 }

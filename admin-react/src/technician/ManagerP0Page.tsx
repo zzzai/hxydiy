@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { WorkbenchAccess } from './workbenchAccess';
 import { Button, Input, Modal, message } from 'antd';
@@ -7,7 +7,9 @@ import { createHalfPriceCouponLink, getManagerDaily, getStaff } from '../api';
 import { createCouponPoster } from './couponPoster';
 import { parseInspectionId, takeManagerPendingInspection, parseManagerReview, takeManagerPendingOrder, takeManagerPendingReview, type PendingReview } from '../wecomSession';
 import { useTechnicianSession } from './useTechnicianSession';
-import ManagerMemberLookup from './ManagerMemberLookup';
+import ManagerMemberHome, { type MemberSection } from './ManagerMemberHome';
+import ManagerTeamHome from './ManagerTeamHome';
+import ManagerStoreHome from './ManagerStoreHome';
 import ManagerSupplyShelf from './ManagerSupplyShelf';
 import ManagerStorePage from './ManagerStorePage';
 import { managerAgenda, type Task } from './managerAgenda';
@@ -26,10 +28,11 @@ import './manager-mobile.css';
 import './manager-p0.css';
 import './manager-home.css';
 import './manager-agenda.css';
+import './manager-jade.css';
 
 type Tab = 'today' | 'members' | 'team' | 'store';
-type StoreSection = 'inspection' | 'shelf' | 'business';
-type Subview = 'orders' | 'tasks' | 'reviews' | 'coupons' | 'coupon-history' | 'ops' | 'positions' | 'selections' | 'handoff' | null;
+type StoreSection = 'overview' | 'inspection' | 'shelf' | 'business';
+type Subview = 'orders' | 'tasks' | 'reviews' | 'coupons' | 'coupon-history' | 'ops' | 'positions' | 'selections' | 'handoff' | 'weekly' | 'people' | null;
 
 export default function ManagerP0Page({ workbenchAccess, learningEnabled = false }: { workbenchAccess?: WorkbenchAccess; learningEnabled?: boolean } = {}) {
   const navigate = useNavigate();
@@ -40,15 +43,17 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   const resume = location.state?.managerScope === staffId + '/' + storeId ? location.state : null;
   const shelfLink = new URLSearchParams(location.search).get('section') === 'shelf';
   const [tab, setTab] = useState<Tab>(resume?.tab || (shelfLink ? 'store' : 'today'));
-  const [section, setSection] = useState<StoreSection>(resume?.section || (shelfLink ? 'shelf' : 'inspection'));
-  const [memberSection, setMemberSection] = useState<'followups' | 'coupons' | 'reviews'>(resume?.memberSection || 'followups');
+  const [section, setSection] = useState<StoreSection>(resume?.section || (shelfLink ? 'shelf' : 'overview'));
+  const [memberSection, setMemberSection] = useState<MemberSection>(resume?.memberSection || 'followups');
   const [subview, setSubview] = useState<Subview>(resume?.subview || (location.state?.resumeInspection ? 'ops' : null));
   const [daily, setDaily] = useState<Awaited<ReturnType<typeof getManagerDaily>>['data'] | null>(null);
   const [inspectionEntry, setInspectionEntry] = useState<InspectionEntry>('today');
   const [areaFocus, setAreaFocus] = useState<string>();
   const [techFocus, setTechFocus] = useState<number>();
   const [supplyOrder, setSupplyOrder] = useState<string>();
-  const agenda = useManagerAgenda(staffId, storeId, !!workbenchAccess?.value?.training, !subview || subview === 'handoff');
+  const [supplyProduct, setSupplyProduct] = useState<string>();
+  const [supplyPanel, setSupplyPanel] = useState<'stock' | 'orders'>('stock');
+  const agenda = useManagerAgenda(staffId, storeId, !!workbenchAccess?.value?.training, !subview || subview === 'handoff' || subview === 'weekly');
   const tasks = managerAgenda(agenda.snapshot, agenda.team?.technicians ?? [], agenda.goals, agenda.supply);
   const openExternal = (path: string) => {
     const origin = { managerScope: staffId + '/' + storeId, tab, section, memberSection, subview };
@@ -68,8 +73,16 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   const [couponToken, setCouponToken] = useState('');
   const [inspectionFocus, setInspectionFocus] = useState<number | null>(null);
   const [reviewFocus, setReviewFocus] = useState<PendingReview | null>(null);
-  const uiState = useRef({ tab, subview });
-  uiState.current = { tab, subview };
+  const uiState = useRef({ tab, subview, section });
+  uiState.current = { tab, subview, section };
+  const scrollPositions = useRef(new Map<string, number>());
+  const scrollKey = [staffId, storeId, tab, subview || '', tab === 'store' ? section : '', tab === 'members' ? memberSection : ''].join('/');
+  useLayoutEffect(() => {
+    const remember = () => scrollPositions.current.set(scrollKey, window.scrollY);
+    window.scrollTo(0, scrollPositions.current.get(scrollKey) || 0);
+    window.addEventListener('scroll', remember, {passive: true});
+    return () => window.removeEventListener('scroll', remember);
+  }, [scrollKey]);
 
   useEffect(() => {
     // WeCom swipe-back is a browser history move. Keep one manager entry in
@@ -80,6 +93,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     const onPop = () => {
       const current = uiState.current;
       if (current.subview) setSubview(null);
+      else if (current.tab === 'store' && current.section !== 'overview') setSection('overview');
       else if (current.tab !== 'today') setTab('today');
       pushGuard();
     };
@@ -180,13 +194,14 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   };
 
   const openTab = (next: Tab) => {
-    setSubview(null); setTab(next); setAreaFocus(undefined); setInspectionFocus(null); setTechFocus(undefined); setSupplyOrder(undefined);
+    setSubview(null); setTab(next); setAreaFocus(undefined); setInspectionFocus(null); setTechFocus(undefined); setSupplyOrder(undefined); setSupplyProduct(undefined); setSupplyPanel('stock');
+    if (next === 'store') setSection('overview');
   };
   const inspection = (area?: string, issue?: number, entry: InspectionEntry = 'today') => {
     setInspectionEntry(entry); setAreaFocus(area); setInspectionFocus(issue ?? null); setSubview('ops');
   };
   const goDomain = (group: Task['group']) => {
-    if (group === '人') openTab('members');
+    if (group === '人') setSubview('people');
     else { openTab('store'); setSection(group === '货' ? 'shelf' : 'inspection'); }
   };
   const openTask = (task: Task) => {
@@ -195,54 +210,45 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
       case 'issue': inspection(undefined, Number(task.ref)); break;
       case 'followup': openExternal('/store/followups?task=' + encodeURIComponent(task.ref)); break;
       case 'goal': openExternal('/store/training?goal=' + encodeURIComponent(task.ref)); break;
-      case 'tech': openTab('team'); setTechFocus(Number(task.ref)); break;
-      case 'delivery': openTab('store'); setSection('shelf'); setSupplyOrder(task.ref); break;
+      case 'tech': openTab('team'); setTechFocus(Number(task.ref)); setSubview('weekly'); break;
+      case 'delivery': openTab('store'); setSection('shelf'); setSupplyOrder(task.ref); setSupplyPanel('orders'); break;
     }
   };
   const title = subview && {orders:'服务单与点名确认', tasks:'待处理', reviews:'顾客评价', coupons:'核销券',
-    'coupon-history':'券记录', ops:'区域巡检', positions:'服务位', selections:'DIY 选单', handoff:'当班交接'}[subview];
-  const followups = agenda.snapshot?.followups ?? [];
+    'coupon-history':'券记录', ops:'区域巡检', positions:'服务位', selections:'DIY 选单', handoff:'当班交接', weekly:'本周学习与考核', people:'会员与技师'}[subview];
   const openFollowups = () => openExternal('/store/followups');
 
-  return <section className="manager-p0-page">
+  return <section className="manager-p0-page manager-jade">
     {subview && <header className="manager-p0-head"><div>
       <button type="button" className="manager-p0-back" onClick={() => setSubview(null)}><ArrowLeftOutlined /> 返回</button><h1>{title}</h1>
     </div>{subview === 'ops' && <Button aria-label="刷新巡检" icon={<ReloadOutlined />} loading={loading} onClick={() => void refreshInspection()} />}</header>}
     {tab === 'today' && !subview && <ManagerTodayHomeView agenda={agenda} tasks={tasks} openRecordings={openRecordings}
-      openTask={openTask} openDomain={goDomain} openInspection={entry => inspection(undefined, undefined, entry)} />}
+      openTask={openTask} openDomain={goDomain} handoff={() => setSubview('handoff')} openInspection={entry => inspection(undefined, undefined, entry)} />}
 
-    {tab === 'members' && !subview && <section className="manager-destination">
-      <h1>会员与券</h1><ManagerMemberLookup storeId={storeId} />
-      <div className="manager-segments" role="group" aria-label="会员业务">
-        {([['followups','跟进'],['coupons','优惠券'],['reviews','评价']] as const).map(([key,text]) =>
-          <button key={key} aria-pressed={memberSection === key} onClick={() => setMemberSection(key)}>{text}</button>)}</div>
-      {memberSection === 'followups' && <section><h2>顾客服务约定</h2>
-        {workbenchAccess?.value?.followups && agenda.snapshot?.followups_available !== false ? <>
-          {agenda.errors.includes('回访与巡检') && <AgendaStatus agenda={agenda} />}
-          {followups.map(item => <button key={item.id} className="agenda-row" onClick={() => openExternal('/store/followups?task=' + encodeURIComponent(item.id))}>
-            <span><strong>{item.member_label}</strong><small>{item.reason} · {item.owner_label}</small></span>›</button>)}
-          {agenda.snapshot && !followups.length && <p>本店暂无进行中的服务约定</p>}
-          <button className="agenda-action" onClick={openFollowups}>打开会员回访</button></>
-          : <p>{workbenchAccess?.error ? '工作台权限暂未加载' : workbenchAccess?.value ? '当前账号暂未获得本店回访权限' : '正在核对本店权限…'}</p>}
-        {workbenchAccess?.error && <button onClick={workbenchAccess.reload}>重试权限</button>}
-      </section>}
-      {memberSection === 'coupons' && <><div className="agenda-links"><button disabled={couponBusy} onClick={() => void generateCoupon()}>生成领券海报</button>
-        <button onClick={() => { setCouponToken(''); setSubview('coupons'); }}>核验券码</button></div><ManagerCouponHistoryView embedded /></>}
-      {memberSection === 'reviews' && <ManagerReviewsView focus={null} onChanged={agenda.refresh} />}
-    </section>}
-
-    {tab === 'team' && !subview && <section className="manager-destination"><h1>技师</h1><div className="agenda-links">
-      {learningEnabled && <button onClick={() => openExternal('/store/learning')}>团队学习与每日安排</button>}
-      {workbenchAccess?.value?.training && <button onClick={() => openExternal('/store/training')}>个人训练与现场观察</button>}</div>
-      {agenda.errors.includes('团队学习') ? <AgendaStatus agenda={agenda} /> :
-        <ManagerTeamView team={agenda.team} onRefresh={agenda.refresh} focusStaff={techFocus} />}
-    </section>}
-
-    {tab === 'store' && !subview && <section className="manager-destination"><h1>门店</h1>
-      <div className="manager-segments" role="group" aria-label="门店业务">{([['inspection','巡检'],['shelf','货架'],['business','事务']] as const).map(([key,text]) =>
-        <button key={key} aria-pressed={section === key} onClick={() => { setSection(key); setSupplyOrder(undefined); }}>{text}</button>)}</div>
+    {tab === 'members' && !subview && <ManagerMemberHome key={staffId + '/' + storeId} storeId={storeId} section={memberSection} change={setMemberSection}
+      commitments={agenda.snapshot?.followups} day={agenda.snapshot?.business_date}
+      permitted={workbenchAccess?.value?.followups === false ? false : agenda.snapshot?.followups_available}
+      error={!!workbenchAccess?.error || agenda.errors.includes('回访与巡检')} retry={() => { void agenda.refresh(); if (workbenchAccess?.error) workbenchAccess.reload(); }}
+      openTask={id => openExternal('/store/followups?task=' + encodeURIComponent(id))} followups={openFollowups}
+      reviews={() => { setReviewFocus(null); setSubview('reviews'); }} createCoupon={() => void generateCoupon()} couponBusy={couponBusy}
+      redeem={() => { setCouponToken(''); setSubview('coupons'); }}/>}
+    {tab === 'team' && !subview && <ManagerTeamHome key={staffId + '/' + storeId} storeId={storeId} staffId={staffId} enabled={learningEnabled}
+      training={!!workbenchAccess?.value?.training} goals={agenda.goals} open={openExternal} weekly={() => setSubview('weekly')}/>}
+    {subview === 'people' && <section className="jade-paper">
+      <button className="jade-row" onClick={() => { openTab('members'); setMemberSection('followups'); }}><span><strong>会员跟进</strong><small>服务约定与本店会员策略</small></span>›</button>
+      <button className="jade-row" onClick={() => openTab('team')}><span><strong>技师带教</strong><small>每日学习、训练和现场复评</small></span>›</button></section>}
+    {subview === 'weekly' && (agenda.errors.includes('团队学习') ? <AgendaStatus agenda={agenda}/> :
+      <ManagerTeamView team={agenda.team} onRefresh={agenda.refresh} focusStaff={techFocus}/>)}
+    {tab === 'store' && !subview && section === 'overview' && <ManagerStoreHome key={staffId + '/' + storeId} storeId={storeId} agenda={agenda}
+      recording={openRecordings} inspect={inspection}
+      shelf={product => { setSupplyProduct(product); setSupplyPanel('stock'); setSupplyOrder(undefined); setSection('shelf'); }}
+      orders={() => { setSupplyProduct(undefined); setSupplyOrder(undefined); setSupplyPanel('orders'); setSection('shelf'); }}
+      business={() => setSection('business')}/>}
+    {tab === 'store' && !subview && section !== 'overview' && <section className="jade-page manager-destination">
+      <button className="jade-back" onClick={() => setSection('overview')}><ArrowLeftOutlined/> 门店</button>
+      <header className="jade-title"><h1>{{shelf: '区域货架', inspection: '区域巡检', business: '门店事务'}[section]}</h1></header>
       {section === 'inspection' && <InspectionAgenda snapshot={agenda.snapshot} open={entry => inspection(undefined, undefined, entry)} />}
-      {section === 'shelf' && <ManagerSupplyShelf storeId={storeId} order={supplyOrder} />}
+      {section === 'shelf' && <ManagerSupplyShelf storeId={storeId} order={supplyOrder} product={supplyProduct} initialPanel={supplyPanel} />}
       {section === 'business' && <div className="manager-business">
         <button className="agenda-row" onClick={openRecordings}><strong>打开录音室</strong>›</button>
         {([['handoff','当班交接'],['selections','DIY 选单'],['positions','选单与服务位 · 座位和房间'],['orders','服务单与顾客点名确认'],['tasks','现场待处理']] as const).map(([key,text]) =>

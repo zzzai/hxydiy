@@ -281,3 +281,34 @@ def test_price_comparison_uses_existing_facts_without_refund_backfill(consumptio
         assert row.payment_evidence_complete is False
         assert row.card_principal_debit_cents is None
         assert row.content_sha256 == original_sha
+
+
+def test_manager_visit_evidence_requires_eligible_batches_and_owned_days(consumption_env):
+    from app.services.manager_member_insights import member_insights
+
+    _, factory, _, _, owner, _ = consumption_env
+    at = datetime.now(UTC) + timedelta(seconds=2)
+    with factory.begin() as db:
+        batch = db.scalar(select(MembershipConsumptionBatch))
+        store_id = batch.store_id
+        batch.page_count = None
+        assert member_insights(db, store_id, at, 0, 10)["coverage"] is None
+        batch.page_count = 1
+        batch.coverage_gaps = {}
+        db.flush()
+        data = member_insights(db, store_id, at, 0, 10)
+        assert data["coverage"] is not None
+        row = next(item for item in data["items"] if item["id"] == owner)
+        assert row["stage"] == "unavailable" and row["visit_days"] == 0
+        conflict = db.scalars(select(MembershipConsumptionBill).where(MembershipConsumptionBill.source_bill_no == "SYN-CONFLICT")).first()
+        conflict.source_bill_no = "SYN-SEPARATE"
+        lines = list(db.scalars(select(MembershipConsumptionLine).where(MembershipConsumptionLine.bill_id == conflict.id)))
+        conflict.content_sha256 = content_sha256_for(conflict, lines)
+        db.flush()
+        row = member_insights(db, store_id, at, 0, 10)["items"][0]
+        assert row["visit_days"] == 1 and row["stage"] == "first_visible"
+        bill = db.scalar(select(MembershipConsumptionBill).where(MembershipConsumptionBill.user_id == owner))
+        bill.content_sha256 = "0" * 64
+        db.flush()
+        row = member_insights(db, store_id, at, 0, 10)["items"][0]
+        assert row["stage"] == "unavailable" and row["latest"] is None and row["strategy"] == "observe"

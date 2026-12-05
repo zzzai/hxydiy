@@ -29,6 +29,12 @@ def test_today_is_read_only_and_scoped(env):
     two = client.get(PATH, headers=header(2))
     assert [f["id"] for f in two.json()["followups"]] == [second]
     assert len(two.json()["areas"]) == 12
+    for response, public, spa in [(one, 6, 0), (two, 8, 4)]:
+        checklist = response.json()["checklist"]
+        assert len({area["key"] for area in checklist}) == public + spa
+        assert sum(area["group"] == "public" for area in checklist) == public
+        assert sum(area["group"] == "spa" for area in checklist) == spa
+        assert not any(area["photographed"] for area in checklist)
     for store, count in [(1, 6), (2, 12)]:
         daily = client.get(PATH.replace("/today", "/daily"), params={"read_only": True}, headers=header(store))
         assert daily.status_code == 200, daily.text
@@ -91,3 +97,53 @@ def test_legacy_and_read_only_inspection_reads_preserve_expired_original(env):
         assert db.get(DailyStoreCheckin, ids[0]) is not None
         assert db.get(DailyAreaPhoto, ids[1]).media_id == ids[2]
         assert db.get(MediaAsset, ids[2]).deleted_at is None
+
+
+def test_member_insights_never_contact_or_read_another_store(env):
+    from app.models import MembershipCard, User
+
+    client, sessions, provider = env
+    client.app.include_router(router, prefix="/api/v1")
+    Base.metadata.create_all(sessions.kw["bind"])
+    stamp = now() - timedelta(days=1)
+    with sessions.begin() as db:
+        for store in (1, 2):
+            user = User(openid=f"jade-{store}", nickname=f"Scoped {store}", phone=f"1390000060{store:02}")
+            db.add(user)
+            db.flush()
+            db.add(MembershipCard(user_id=user.id, store_id=store, source="meiguanjia_export",
+                source_card_key=f"jade-{store}", card_type="annual", status="active", started_at=stamp,
+                expires_at=stamp + timedelta(days=365), observed_at=stamp, balance_cents=0))
+    path = PATH.replace("today", "member-insights")
+    for store in (1, 2):
+        response = client.get(path, headers=header(store))
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["store_id"] == store and payload["coverage"] is None
+        assert payload["items"][0]["member"] == f"Scoped {store}"
+        assert payload["items"][0]["stage"] == "card_only" and payload["items"][0]["strategy"] == "observe"
+        assert "1390000060" not in response.text and "no-store" in response.headers["cache-control"]
+        assert client.get(path + "?offset=20", headers=header(store)).json()["items"] == []
+        assert client.get(path + "?store_id=2", headers=header(store)).status_code == 422
+    assert client.get(path, headers=header(11)).status_code == 403
+    assert client.post(path, headers=header(1)).status_code == 405
+    assert not provider.calls
+
+
+def test_manager_browsing_expired_followup_keeps_the_old_task(env):
+    client, sessions, _ = env
+    task_id = make(env)
+    with sessions.begin() as db:
+        grant = db.get(Grant, db.get(Task, task_id).grant_id)
+        grant.followup_expires_at = now() - timedelta(minutes=2)
+        old_version = db.get(Task, task_id).version
+        old_events = list(db.scalars(select(Event.id).where(Event.task_id == task_id)))
+    path = "/api/v1/admin/v2/manager/member-followups"
+    items = client.get(path + "?read_only=true", headers=header(1)).json()["items"]
+    assert any(item["id"] == task_id and not item["available"] for item in items)
+    assert client.get(path + "/" + task_id + "?read_only=true", headers=header(1)).status_code == 410
+    assert client.get(path + "/" + task_id + "?read_only=true", headers=header(2)).status_code == 404
+    with sessions() as db:
+        task = db.get(Task, task_id)
+        assert task.version == old_version and task.status == "pending"
+        assert list(db.scalars(select(Event.id).where(Event.task_id == task_id))) == old_events

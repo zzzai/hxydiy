@@ -177,8 +177,10 @@ function Workspace({role, token, taskId, deliveryId, grantId, compact}: Props) {
     return () => {document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pageshow', show); window.removeEventListener('pagehide', hide);};
   }, []);
-  const list = useRead<List>(role, token, !create && !chosen ? compact ? '?due_only=true' : '?offset=' + offset : null, revision, visible);
-  const detail = useRead<Detail>(role, token, chosen || null, revision, visible);
+  const listQuery = (compact ? '?due_only=true' : '?offset=' + offset) + (role === 'manager' ? '&read_only=true' : '');
+  const list = useRead<List>(role, token, !create && !chosen ? listQuery : null, revision, visible);
+  const readDetail = chosen && role === 'manager' && !chosen.startsWith('/notices/') ? chosen + '?read_only=true' : chosen;
+  const detail = useRead<Detail>(role, token, readDetail || null, revision, visible);
   const entry = useRead<GrantEntry>(role, token, create && entryId ? '/grants/' + entryId : null, revision, visible);
   const options = useRead<Options>(role, token, create && !entryId
     ? '/options?keyword=' + encodeURIComponent(keyword) : null, revision, visible);
