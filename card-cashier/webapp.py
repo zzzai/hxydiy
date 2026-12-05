@@ -334,8 +334,6 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             key = str(uuid.UUID(key))
         except (ValueError, TypeError, AttributeError):
             raise RuleError("小票扫描标识无效，请刷新页面") from None
-        if db.execute("SELECT 1 FROM debits WHERE request_key=?", (key,)).fetchone():
-            raise RuleError("这笔单已经扣款，不能再扫描小票", 409)
         upload = request.files.get("receipt")
         if upload is None:
             raise RuleError("请选择小票照片")
