@@ -11,9 +11,11 @@
   {% if r.parent and r.original_staff %}<dt>原经手人</dt><dd>{{ r.original_staff }}</dd>
   <dt>更正申请人</dt><dd>{{ r.change_requester }}</dd><dt>审批人</dt><dd>{{ r.approver }}</dd>
   {% else %}<dt>经手人</dt><dd>{{ r.staff }}</dd>{% endif %}
-  {% if r.gift %}<dt>扣款来源</dt><dd>本卡赠送金</dd><dt>收银备注</dt><dd>{{ r.gift.note }}</dd>{% endif %}
+  <dt>扣款来源</dt><dd>{{ "本卡赠送金" if r.gift else "本卡主卡本金" }}</dd>
+  {% if r.gift %}<dt>收银备注</dt><dd>{{ r.gift.note }}</dd>{% endif %}
   <dt>核验方式</dt><dd>{{ r.verification }}</dd>
-  {% if r.manual_id %}<dt>批准人</dt><dd>{{ r.approver }} · 申请 {{ r.manual_id }}</dd>{% endif %}
+  {% if r.manual %}<dt>核销凭证</dt><dd>{{ r.manual.evidence_ref }}</dd><dt>核销说明</dt><dd>{{ r.manual.reason }}</dd><dt>经办人</dt><dd>{{ r.manual.operator }}</dd>
+  {% elif r.manual_id %}<dt>批准人</dt><dd>{{ r.approver }} · 申请 {{ r.manual_id }}</dd>{% endif %}
 </dl>
 <h2>{{ "更正后的完整项目" if r.parent else "本单原始项目" }}</h2>
 {% for line in r["items"] %}<div class="item"><span>{{ line_label(line) }}</span><b>¥{{ yuan(line.subtotal) }}</b></div>{% endfor %}

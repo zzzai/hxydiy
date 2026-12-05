@@ -852,9 +852,10 @@ function receiptView(r) {
   const box = el("div", undefined, "receipt-banner");
   box.append(
     el("strong", "已扣款 " + money(r.amount)),
-    el("span", (fundingText(r) || "卡尾号 " + r.tail) + "　·　扣后余额 " + money(r.after)),
+    el("span", (fundingText(r) || r.funding_source || "扣款") + "　·　扣后余额 " + money(r.after)),
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ") + "　" + r.verification),
     details("本单项目与金额", r.items),
+    r.manual ? el("p", "核销凭证：" + r.manual.evidence_ref + "　说明：" + r.manual.reason, "muted") : "",
     receiptPrintLink(r.id),
     button("查看扣款记录", () => openTab("history", r.id)),
   );
@@ -1266,9 +1267,10 @@ async function recentRecords() {
           "small",
           "收银单 " + r.id + " · 卡尾号 " + r.tail + " · " + r.at.slice(0, 16).replace("T", " "),
         ),
+        el("small", r.verification + " · " + (r.gift ? "本卡赠送金" : "主卡本金")),
         button("查看记录", () => openTab("history", r.id), "quiet"),
       );
-      if (r.gift) row.append(el("small", fundingText(r)));
+      if (r.manual) row.append(el("small", "凭证 " + r.manual.evidence_ref + " · " + r.manual.reason));
       box.append(row);
     }
     if (!data.items.length) box.append(el("p", "暂无扣款记录", "muted"));
@@ -1372,16 +1374,19 @@ async function historyPage(append) {
           (x.parent ? "　对应原单 " + x.parent : ""),
       ),
       el("div", "扣前 " + money(x.before) + "　扣后 " + money(x.after)),
+      el("small", "核验：" + x.verification + "　扣款来源：" + (x.gift ? "本卡赠送金" : "主卡本金")),
       lines,
       receiptPrintLink(x.id),
     );
     if (x.gift) row.append(el("p", fundingText(x)));
+    if (x.manual_source === "receipt")
+      row.append(el("p", "凭证：" + x.manual_evidence_ref + "　经办：" + x.manual_operator + "　说明：" + x.manual_reason, "muted"));
     if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items)) {
       const effective = details("更正后项目", x.effective_items);
       effective.open = true;
       row.append(effective);
     }
-    if (x.manual_id)
+    if (x.manual_id && x.manual_source !== "receipt")
       row.append(button("查看人工核验 " + x.manual_id, () => openTab("manual", x.manual_id)));
     if (x.last_request_id)
       row.append(
