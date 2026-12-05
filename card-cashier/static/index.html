@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261205f" />
-    <script src="/card/assets/app.js?v=20261205f" defer></script>
-    <script src="/card/assets/manual.js?v=20261205f" defer></script>
-    <script src="/card/assets/claims.js?v=20261205f" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261205g" />
+    <script src="/card/assets/app.js?v=20261205g" defer></script>
+    <script src="/card/assets/manual.js?v=20261205g" defer></script>
+    <script src="/card/assets/claims.js?v=20261205g" defer></script>
   </head>
   <body>
     <header>
@@ -281,29 +281,47 @@
                 <button type="button" class="quiet wide" id="admin-manual-open" hidden>
                   无验证码结算（凭证）
                 </button>
-                <div id="admin-manual" hidden>
-                  <p class="muted">先扣主卡本金，本金为 0 后才扣赠送金。使用前必须核对店长签字小票，扣款会写入审计。</p>
-                  <label>上传结账小票
-                    <input id="admin-receipt-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" />
-                  </label>
-                  <button type="button" class="soft wide" id="admin-receipt-scan">识别小票并填入</button>
-                  <p id="admin-scan-status" role="status" hidden></p>
-                  <label>凭证编号或线索
-                    <input id="admin-evidence-ref" maxlength="160" placeholder="例如：结账单号 905824" />
-                  </label>
-                  <label>手牌号<input id="admin-hand-tag" maxlength="40" placeholder="例如：8079" /></label>
-                  <label>房间号<input id="admin-room" maxlength="40" placeholder="例如：810" /></label>
-                  <label>技师<input id="admin-technician" maxlength="40" placeholder="例如：888/803" /></label>
-                  <label>付款门店<input id="admin-payment-label" maxlength="40" placeholder="例如：郑州2店" /></label>
-                  <label>备注<input id="admin-note" maxlength="80" placeholder="例如：二店直接结" /></label>
-                  <label>核销说明
-                    <textarea id="admin-reason" maxlength="240" placeholder="说明顾客已确认、店长小票已核验"></textarea>
-                  </label>
-                  <button type="button" class="primary wide" id="admin-manual-submit">
-                    确认无验证码结算
-                  </button>
-                  <p id="admin-manual-status" role="status" hidden></p>
-                </div>
+                <dialog id="admin-manual" class="manual-dialog" aria-labelledby="admin-manual-title">
+                  <div class="manual-dialog-head">
+                    <h2 id="admin-manual-title">无验证码结算（凭证核销）</h2>
+                    <button type="button" class="quiet" id="admin-manual-close">关闭</button>
+                  </div>
+                  <p class="muted note">先扣主卡本金，本金为 0 后才扣赠送金。使用前必须核对店长签字小票，扣款会写入审计。未上传小票可稍后在扣款记录补传。</p>
+                  <p id="admin-manual-summary" class="manual-summary"></p>
+                  <div class="manual-grid">
+                    <section class="manual-section">
+                      <h3>1. 上传小票</h3>
+                      <label>选择结账小票
+                        <input id="admin-receipt-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" />
+                      </label>
+                      <button type="button" class="soft wide" id="admin-receipt-scan">识别小票并填入</button>
+                      <p id="admin-scan-status" role="status" hidden></p>
+                    </section>
+                    <section class="manual-section">
+                      <h3>2. 票面信息</h3>
+                      <label>结账单号或凭证
+                        <input id="admin-evidence-ref" maxlength="160" placeholder="例如：905824" />
+                      </label>
+                      <label>手牌号<input id="admin-hand-tag" maxlength="40" placeholder="例如：8079" /></label>
+                      <div class="manual-pair">
+                        <label>房间号<input id="admin-room" maxlength="40" placeholder="例如：810" /></label>
+                        <label>技师<input id="admin-technician" maxlength="40" placeholder="例如：888/803" /></label>
+                      </div>
+                      <div class="manual-pair">
+                        <label>付款门店<input id="admin-payment-label" maxlength="40" placeholder="例如：郑州2店" /></label>
+                        <label>备注<input id="admin-note" maxlength="80" placeholder="例如：二店直接结" /></label>
+                      </div>
+                    </section>
+                    <section class="manual-section wide">
+                      <h3>3. 核销说明</h3>
+                      <label>说明
+                        <textarea id="admin-reason" maxlength="240" placeholder="说明顾客已确认、店长小票已核验"></textarea>
+                      </label>
+                      <button type="button" class="primary wide" id="admin-manual-submit">确认无验证码结算</button>
+                      <p id="admin-manual-status" role="status" hidden></p>
+                    </section>
+                  </div>
+                </dialog>
                 <p id="checkout-status" role="status" hidden></p>
                 <button type="button" class="soft wide" id="recover" hidden>
                   查询本笔扣款结果

@@ -225,6 +225,7 @@ function resetProof() {
 }
 function resetSale(focus = false) {
   if ($("custom-dialog").open) $("custom-dialog").close();
+  if ($("admin-manual").open) $("admin-manual").close();
   clearTimeout(ui.lookupTimer);
   clearInterval(ui.tick);
   ui.lookupSeq++;
@@ -708,7 +709,15 @@ function updateAdminManual() {
     !ui.sending;
   $("admin-manual-open").hidden = !ready;
   $("admin-manual-submit").disabled = !ready;
-  if (!ready) $("admin-manual").hidden = true;
+  if (ready) {
+    const funding = ui.member.balance > 0 ? "主卡本金" : "赠送金";
+    const available = funding === "主卡本金" ? ui.member.balance : ui.member.gift_balance;
+    $("admin-manual-summary").textContent =
+      "本单 " + money(total) + " · 将从" + funding + "扣减 · 扣后 " + money(Math.max(0, available - total));
+  } else {
+    $("admin-manual-summary").textContent = "";
+  }
+  if (!ready && $("admin-manual").open) $("admin-manual").close();
 }
 function updatePayment() {
   updateAdminManual();
@@ -1139,6 +1148,7 @@ async function submitAdminManual() {
       verified: true,
     });
     for (const id of ["admin-evidence-ref", "admin-hand-tag", "admin-room", "admin-technician", "admin-payment-label", "admin-note", "admin-reason"]) $(id).value = "";
+    $("admin-manual").close();
     receiptView(receipt);
     recentRecords();
   } catch (err) {
@@ -2115,11 +2125,12 @@ on("checkout-upload-receipt", "click", () => {
   pickReceipt(ui.order);
 });
 on("admin-manual-open", "click", () => {
-  $("admin-manual").hidden = !$("admin-manual").hidden;
-  if (!$("admin-manual").hidden) {
-    $("admin-manual").scrollIntoView({ block: "nearest" });
-    $("admin-evidence-ref").focus();
-  }
+  if (!$("admin-manual").open) $("admin-manual").showModal();
+  $("admin-evidence-ref").focus();
+});
+on("admin-manual-close", "click", () => $("admin-manual").close());
+$("admin-manual").addEventListener("click", (event) => {
+  if (event.target === $("admin-manual")) $("admin-manual").close();
 });
 on("admin-manual-submit", "click", submitAdminManual);
 on("admin-receipt-scan", "click", scanReceipt);
