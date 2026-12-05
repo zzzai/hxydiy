@@ -31,6 +31,8 @@ const ui = {
   historyRange: "",
   historySource: "",
   historyStaff: "",
+  recent: [],
+  scanMismatch: false,
   focusId: null,
   recentSeq: 0,
   countSeq: 0,
@@ -469,29 +471,39 @@ function updateMenu() {
     choice.lastChild.textContent = qty ? "已选 " + qty : "＋";
   }
 }
+function menuCard(s) {
+  const pick = el("button", undefined, "service-pick");
+  pick.type = "button";
+  pick.dataset.sku = s.sku;
+  pick.setAttribute("aria-label", "添加" + s.name + s.minutes + "分钟");
+  pick.append(
+    el("strong", s.name),
+    el("small", s.minutes + " 分钟"),
+    el("span", money(s.price), "unit-price"),
+    el("span", "＋", "pick-mark"),
+  );
+  pick.addEventListener("click", () => changeLine(s.sku, "qty", 1));
+  return pick;
+}
 function drawMenu() {
   const box = $("sale-menu");
   box.replaceChildren();
   for (const tab of document.querySelectorAll("button[data-group]"))
     tab.setAttribute("aria-pressed", String(tab.dataset.group === ui.group));
+  if (ui.group === "all" && ui.recent.length) {
+    const recent = ui.recent.map((sku) => ui.menu.find((s) => s.sku === sku)).filter(Boolean);
+    if (recent.length) {
+      box.append(el("h3", "最近使用"));
+      const grid = el("div", undefined, "service-grid");
+      for (const s of recent) grid.append(menuCard(s));
+      box.append(grid);
+    }
+  }
   for (const group of ["main", "small"]) {
     if (ui.group !== "all" && group !== ui.group) continue;
     box.append(el("h3", group === "main" ? "主项" : "小项"));
     const grid = el("div", undefined, "service-grid");
-    for (const s of ui.menu.filter((item) => item.group === group)) {
-      const pick = el("button", undefined, "service-pick");
-      pick.type = "button";
-      pick.dataset.sku = s.sku;
-      pick.setAttribute("aria-label", "添加" + s.name + s.minutes + "分钟");
-      pick.append(
-        el("strong", s.name),
-        el("small", s.minutes + " 分钟"),
-        el("span", money(s.price), "unit-price"),
-        el("span", "＋", "pick-mark"),
-      );
-      pick.addEventListener("click", () => changeLine(s.sku, "qty", 1));
-      grid.append(pick);
-    }
+    for (const s of ui.menu.filter((item) => item.group === group)) grid.append(menuCard(s));
     box.append(grid);
   }
   updateMenu();
@@ -511,7 +523,13 @@ function changeLine(key, field, step) {
   const next = data[field] + step;
   if (next < 0 || next > 99) return;
   data[field] = next;
+  if (field === "qty" && next > 0 && key !== customSku) rememberSku(key);
   setCartLine(key, data);
+}
+function rememberSku(sku) {
+  if (!ui.user || sku === customSku) return;
+  ui.recent = [sku, ...ui.recent.filter((item) => item !== sku)].slice(0, 6);
+  try { localStorage.setItem("card-recent:" + ui.user.username, JSON.stringify(ui.recent)); } catch { /* ignore */ }
 }
 function setCartLine(key, data) {
   if (data.qty) ui.cart.set(key, data);
@@ -1064,9 +1082,11 @@ async function scanReceipt() {
     set("admin-payment-label", data.payment_label);
     set("admin-note", data.note);
     const total = totalOf(cartLines());
+    ui.scanMismatch = Boolean(data.total_cents && data.total_cents !== total);
     const parts = ["识别完成，请核对票面字段。"];
     if (data.total_cents) parts.push("票面合计 " + money(data.total_cents) + (data.total_cents === total ? "，与本单一致" : "，与本单 " + money(total) + " 不一致"));
     if (data.warnings?.length) parts.push("注意：" + data.warnings.join("；"));
+    $("admin-scan-status").classList.toggle("mismatch", ui.scanMismatch);
     status(parts.join(" "));
   } catch (err) {
     status(err.message || "识别失败，请手工填写");
@@ -2020,6 +2040,8 @@ async function signIn(user) {
   $("account-name").textContent =
     user.username + " · " + (user.role === "admin" ? "管理员" : "收银员");
   $("tab-sale").textContent = user.role === "admin" ? "查会员" : "收银";
+  try { ui.recent = JSON.parse(localStorage.getItem("card-recent:" + user.username) || "[]").slice(0, 6); }
+  catch { ui.recent = []; }
   $("tab-overview").hidden = user.role !== "admin";
   $("tab-manual").hidden = user.role !== "admin";
   $("tab-requests").hidden = user.role !== "admin";
@@ -2196,6 +2218,8 @@ on("checkout-upload-receipt", "click", () => {
   pickReceipt(ui.order);
 });
 on("admin-manual-open", "click", () => {
+  ui.scanMismatch = false;
+  $("admin-scan-status").classList.remove("mismatch");
   if (!$("admin-manual").open) $("admin-manual").showModal();
   $("admin-evidence-ref").focus();
 });

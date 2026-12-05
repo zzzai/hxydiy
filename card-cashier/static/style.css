@@ -1018,3 +1018,5 @@ details {
 .overview-card { text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .overview-card:hover { border-color: var(--green); }
 .history-summary { margin: 0 0 10px; padding: 9px 12px; border-radius: 8px; background: var(--soft); color: var(--green); font-weight: 600; }
+
+#admin-scan-status.mismatch { color: #9a2d1f; font-weight: 700; }
