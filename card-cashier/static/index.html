@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261205h" />
-    <script src="/card/assets/app.js?v=20261205h" defer></script>
-    <script src="/card/assets/manual.js?v=20261205h" defer></script>
-    <script src="/card/assets/claims.js?v=20261205h" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261205i" />
+    <script src="/card/assets/app.js?v=20261205i" defer></script>
+    <script src="/card/assets/manual.js?v=20261205i" defer></script>
+    <script src="/card/assets/claims.js?v=20261205i" defer></script>
   </head>
   <body>
     <header>
@@ -110,9 +110,28 @@
           </form>
         </section>
         <nav id="workspace-nav" aria-label="工作台">
-          <button id="tab-sale">收银</button><button id="tab-history">扣款记录</button
-          ><button id="tab-manual">会员认领</button><button id="tab-requests">更正申请</button>
+          <button id="tab-overview" hidden>工作台</button><button id="tab-sale">收银</button
+          ><button id="tab-history">扣款记录</button><button id="tab-manual">会员认领</button
+          ><button id="tab-requests">更正申请</button>
         </nav>
+        <section id="overview" class="panel" hidden>
+          <div class="overview-heading">
+            <div>
+              <h1>店长工作台</h1>
+              <p class="muted" id="overview-date"></p>
+            </div>
+            <button type="button" class="soft" id="overview-refresh">刷新</button>
+          </div>
+          <div class="overview-stats" id="overview-stats"></div>
+          <div class="overview-actions">
+            <button type="button" class="primary" id="overview-sale">查会员 / 收银</button>
+            <button type="button" class="soft" id="overview-history">扣款记录</button>
+            <button type="button" class="soft" id="overview-claims">会员认领</button>
+            <button type="button" class="soft" id="overview-requests">更正申请</button>
+          </div>
+          <h2>最近扣款</h2>
+          <div id="overview-recent"></div>
+        </section>
         <section id="sale">
           <div id="receipt" aria-live="polite"></div>
           <section class="panel lookup-panel" id="lookup-panel">

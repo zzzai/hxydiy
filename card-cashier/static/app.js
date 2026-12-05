@@ -1272,6 +1272,42 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = "";
   }
 });
+async function loadOverview() {
+  const stats = $("overview-stats"), recent = $("overview-recent");
+  stats.textContent = "正在加载…";
+  recent.textContent = "";
+  try {
+    const data = await api("admin/overview");
+    $("overview-date").textContent = data.date + " · 全店";
+    const cards = [
+      ["今日扣款", data.today_count + " 笔", money(data.today_amount)],
+      ["小票待补", data.pending_receipts + " 笔", "需要补传小票"],
+      ["会员认领", data.pending_claims + " 条", "待处理"],
+      ["更正申请", data.pending_requests + " 条", "待审核"],
+    ];
+    stats.replaceChildren();
+    for (const [label, value, hint] of cards) {
+      const card = el("div", undefined, "overview-card");
+      card.append(el("span", label), el("strong", value), el("small", hint));
+      stats.append(card);
+    }
+    recent.replaceChildren();
+    if (!data.recent.length) recent.append(el("p", "今天还没有扣款记录。", "muted"));
+    for (const r of data.recent) {
+      const row = el("div", undefined, "overview-recent-row");
+      row.append(
+        el("strong", money(r.amount) + " · 卡尾号 " + r.tail),
+        el("span", r.at.slice(0, 16).replace("T", " ") + " · " + r.verification),
+        r.has_receipt_image ? el("span", "小票已核验", "record-verified") : el("span", "小票待补", "record-pending"),
+        button("查看记录", () => openTab("history", r.id), "quiet"),
+      );
+      recent.append(row);
+    }
+  } catch (err) {
+    stats.textContent = err.message;
+    recent.textContent = "";
+  }
+}
 async function openTab(id, focusId = null) {
   if (locked()) return;
   if (ui.correction) {
@@ -1309,10 +1345,11 @@ async function openTab(id, focusId = null) {
   ui.manualSeq++;
   clearTimeout(ui.lookupTimer);
   ui.lookupSeq++;
-  for (const tab of ["sale", "history", "manual", "requests"]) {
+  for (const tab of ["overview", "sale", "history", "manual", "requests"]) {
     $(tab).hidden = tab !== id;
     $("tab-" + tab).setAttribute("aria-current", tab === id ? "page" : "false");
   }
+  if (id === "overview") await loadOverview();
   $("correction").hidden = true;
   ui.correction = null;
   refreshCounts();
@@ -1962,6 +1999,7 @@ async function signIn(user) {
   $("account-name").textContent =
     user.username + " · " + (user.role === "admin" ? "管理员" : "收银员");
   $("tab-sale").textContent = user.role === "admin" ? "查会员" : "收银";
+  $("tab-overview").hidden = user.role !== "admin";
   $("tab-manual").hidden = user.role !== "admin";
   $("tab-requests").hidden = user.role !== "admin";
   resetSale();
@@ -1978,7 +2016,7 @@ async function signIn(user) {
   ui.manualPending = false;
   ui.claimsPending = !cashier;
   ui.pendingOnly = !cashier;
-  await openTab(user.role === "admin" ? "requests" : "sale");
+  await openTab(user.role === "admin" ? "overview" : "sale");
   if (user.role === "cashier") {
     const p = pending();
     if (p) {
@@ -2152,6 +2190,11 @@ on("recover", "click", recoverReceipt);
 ["sale", "history", "manual", "requests"].forEach((id) =>
   on("tab-" + id, "click", () => openTab(id)),
 );
+on("overview-refresh", "click", loadOverview);
+on("overview-sale", "click", () => openTab("sale"));
+on("overview-history", "click", () => openTab("history"));
+on("overview-claims", "click", () => openTab("manual"));
+on("overview-requests", "click", () => openTab("requests"));
 on("history-search", "submit", () => {
   ui.focusId = null;
   ui.historyReceiptPending = false;

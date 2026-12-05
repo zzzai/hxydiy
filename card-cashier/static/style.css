@@ -999,3 +999,18 @@ details {
 .history-filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; align-items: center; }
 .history-filter-row select { min-height: 38px; flex: 0 0 140px; }
 .history-filter-row input { min-height: 38px; flex: 0 1 240px; width: auto; }
+
+.overview-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.overview-heading h1 { margin-bottom: 4px; }
+.overview-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+.overview-card { display: grid; gap: 5px; padding: 16px; border: 1px solid var(--line); border-radius: 11px; background: #fbfdfb; }
+.overview-card span { color: var(--muted); font-size: 13px; }
+.overview-card strong { font-size: 24px; color: var(--green); }
+.overview-card small { color: var(--muted); }
+.overview-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.overview-recent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.overview-recent-row strong { font-size: 17px; }
+.overview-recent-row span { color: var(--muted); font-size: 13px; }
+.overview-recent-row .record-pending, .overview-recent-row .record-verified { justify-self: start; }
+.overview-recent-row button { justify-self: end; }
+@media (max-width: 760px) { .overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .overview-recent-row { grid-template-columns: 1fr; } .overview-recent-row button { justify-self: start; } }

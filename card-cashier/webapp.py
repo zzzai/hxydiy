@@ -447,6 +447,25 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             items.append(item)
         return {"items": items, "more": len(entries) > limit}
 
+    @api("admin/overview", roles=("admin",))
+    def admin_overview(db, staff):
+        today = db.execute("SELECT date('now','localtime')").fetchone()[0]
+        count, amount = db.execute(
+            "SELECT COUNT(*),COALESCE(SUM(amount),0) FROM debits WHERE substr(created,1,10)=?",
+            (today,)).fetchone()
+        pending_receipts = db.execute(
+            "SELECT COUNT(*) FROM debits d WHERE NOT EXISTS "
+            "(SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)").fetchone()[0]
+        pending_claims = db.execute(
+            "SELECT COUNT(*) FROM member_claims WHERE status='pending'").fetchone()[0]
+        pending_requests = db.execute(
+            "SELECT COUNT(*) FROM requests WHERE status='pending'").fetchone()[0]
+        recent = [cashier.receipt(db, row[0]) for row in db.execute(
+            "SELECT id FROM debits ORDER BY id DESC LIMIT 5").fetchall()]
+        return {"date": today, "today_count": count, "today_amount": amount,
+                "pending_receipts": pending_receipts, "pending_claims": pending_claims,
+                "pending_requests": pending_requests, "recent": recent}
+
     @api("history")
     def history(db, staff):
         before = request.args.get("before", 2**63 - 1, type=int)
