@@ -274,9 +274,11 @@ async function main() {
       await queue.getByRole('button',{name:/打水房.*2 张/}).click();
       assert.equal(await queue.getByRole('button',{name:/照片 2 · 需补拍/}).count(),0);
       await queue.getByRole('button',{name:/2026-11-07 · 照片 1 · 需整改/}).waitFor();
-      await start('inspection-backlog', 390); await loaded();
+      await page.getByRole('button',{name:'返回',exact:true}).click();
+      await card.getByText('2 个区域 · 3 张需整改').waitFor();
       await card.getByRole('button',{name:/去拍摄/}).click();
-      assert.equal(await page.getByRole('button',{name:'待拍 12'}).getAttribute('aria-pressed'),'true');
+      const filters = page.getByRole('group',{name:'筛选拍摄点'});
+      assert.equal(await filters.getByRole('button',{name:/^待拍\s*12$/}).getAttribute('aria-pressed'),'true');
       assert.equal(await page.locator('.manager-p0-area').count(),12);
       assert.equal(await queue.count(),0);
       await start('inspection-backlog', 390, '/technician/store?inspection=404'); await loaded();
