@@ -927,3 +927,8 @@ details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.receipt-block { margin: 8px 0 4px; }
+.receipt-preview { display: inline-block; max-width: 220px; max-height: 280px; overflow: hidden; border: 1px solid var(--line, #d8ddd7); border-radius: 8px; background: #fff; }
+.receipt-preview img { display: block; width: 100%; height: auto; max-height: 280px; object-fit: contain; }
+.receipt-preview:hover { border-color: var(--green, #1d5c45); }

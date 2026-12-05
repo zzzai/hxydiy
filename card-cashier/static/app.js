@@ -856,11 +856,7 @@ function receiptView(r) {
     el("span", (fundingText(r) || r.funding_source || "扣款") + "　·　扣后余额 " + money(r.after)),
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ") + "　" + r.verification),
     details("本单项目与金额", r.items),
-    r.has_receipt_image ? (() => {
-      const link = el("a", "查看原始小票", "report-link");
-      link.href = r.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
-      return link;
-    })() : button("上传小票", () => pickReceipt(r.request_key, () => openTab("history", r.id)), "soft"),
+    r.has_receipt_image ? receiptFigure(r.receipt_image_url) : button("上传小票", () => pickReceipt(r.request_key, () => openTab("history", r.id)), "soft"),
     r.manual ? el("p", "核销凭证：" + (r.manual_meta?.bill_no || r.manual.evidence_ref) +
       (r.manual_meta?.hand_tag ? "　手牌 " + r.manual_meta.hand_tag : "") +
       (r.manual_meta?.room ? "　房间 " + r.manual_meta.room : "") +
@@ -1390,6 +1386,18 @@ function button(text, fn, cls = "soft") {
   });
   return b;
 }
+function receiptFigure(url) {
+  const link = el("a", undefined, "receipt-preview");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener";
+  const image = el("img");
+  image.src = url;
+  image.alt = "原始小票";
+  image.loading = "lazy";
+  link.append(image);
+  return link;
+}
 function receiptPrintLink(id) {
   const link = el("a", "打印小票", "report-link");
   link.href = "/card/api/receipts/" + id + "/print";
@@ -1473,9 +1481,12 @@ async function historyPage(append) {
       lines,
       receiptPrintLink(x.id),
       x.has_receipt_image ? (() => {
-        const link = el("a", "查看原始小票", "report-link");
+        const wrap = el("div", undefined, "receipt-block");
+        wrap.append(receiptFigure(x.receipt_image_url));
+        const link = el("a", "查看原图", "report-link");
         link.href = x.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
-        return link;
+        wrap.append(link);
+        return wrap;
       })() : button("补传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"),
     x.has_receipt_image ? "" : el("small", "小票待补", "attention"),
     );

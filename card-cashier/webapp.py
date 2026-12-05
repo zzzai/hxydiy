@@ -64,6 +64,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
+                                       "img-src 'self' data: https://img.hexiaoyue.com; "
                                        "connect-src 'self'; object-src 'none'; base-uri 'none'; "
                                        "form-action 'self'; frame-ancestors 'none'",
         })
