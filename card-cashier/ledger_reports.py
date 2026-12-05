@@ -34,8 +34,11 @@ def scope(staff, conditions, args, exact=False):
     return " AND ".join(conditions) or "1=1", args
 
 
-def entries(db, staff, query, exact=False):
+def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
     where, args = scope(staff, *search_filter(query, exact), exact=exact)
+    if conditions:
+        where = " AND ".join([where, *conditions])
+        args = [*args, *extra_args]
     rows = db.execute("""SELECT d.id,d.root_id,d.created,COALESCE(os.username,s.username) AS username,c.tail,d.before_amount,d.amount,d.after_amount,
         gt.external_paid,gt.note AS gift_note,d.lines,COALESCE(m.id,md.id) AS manual_id,
         COALESCE(v.username,a.username,mad.username) AS approver,u.username AS requester,
@@ -116,8 +119,8 @@ def sheet_text(value):
     return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")) else value
 
 
-def export_csv(db, staff, query, exact=False):
-    rows = entries(db, staff, query, exact)
+def export_csv(db, staff, query, exact=False, *, conditions=(), extra_args=()):
+    rows = entries(db, staff, query, exact, conditions=conditions, extra_args=extra_args)
     file = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     text = io.TextIOWrapper(file, encoding="utf-8-sig", newline="")
     try:
@@ -142,8 +145,8 @@ def export_csv(db, staff, query, exact=False):
                      download_name="hetang-debits-" + cashier.now()[:10] + ".csv", conditional=False, etag=False)
 
 
-def print_ledger(db, staff, query, exact=False):
-    rows = list(entries(db, staff, query, exact))
+def print_ledger(db, staff, query, exact=False, *, conditions=(), extra_args=()):
+    rows = list(entries(db, staff, query, exact, conditions=conditions, extra_args=extra_args))
     return render_template("ledger.html", rows=rows, query=query, yuan=yuan, lines=line_summary,
                            scope="全店" if staff["role"] == "admin" else "经手人 " + staff["username"],
                            total=sum(r["amount"] for r in rows), generated=cashier.now())

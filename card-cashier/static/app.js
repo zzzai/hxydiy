@@ -28,6 +28,9 @@ const ui = {
   tab: "sale",
   historyQuery: "",
   historyReceiptPending: false,
+  historyRange: "",
+  historySource: "",
+  historyStaff: "",
   focusId: null,
   recentSeq: 0,
   countSeq: 0,
@@ -1288,7 +1291,13 @@ async function openTab(id, focusId = null) {
   if (id === "history") {
     ui.historyQuery = "";
     ui.historyReceiptPending = false;
+    ui.historyRange = "";
+    ui.historySource = "";
+    ui.historyStaff = "";
     $("history-pending-receipt").setAttribute("aria-pressed", "false");
+    $("history-range").value = "";
+    $("history-source").value = "";
+    $("history-staff").value = "";
     $("history-query").value = focusId || "";
     $("history-reset").hidden = !focusId;
   }
@@ -1463,6 +1472,9 @@ async function historyPage(append) {
   if (ui.focusId) query.set("id", ui.focusId);
   else if (ui.historyQuery) query.set("q", ui.historyQuery);
   if (ui.historyReceiptPending) query.set("receipt", "pending");
+  if (ui.historyRange) query.set("range", ui.historyRange);
+  if (ui.historySource) query.set("source", ui.historySource);
+  if (ui.historyStaff) query.set("staff", ui.historyStaff);
   const filter = query.size ? "?" + query : "";
   $("history-export").href = "/card/api/history/export" + filter;
   $("history-print").href = "/card/api/history/print" + filter;
@@ -2154,12 +2166,29 @@ on("history-pending-receipt", "click", () => {
   $("history-pending-receipt").setAttribute("aria-pressed", String(ui.historyReceiptPending));
   return historyPage(false);
 });
+for (const [id, key] of [["history-range", "historyRange"], ["history-source", "historySource"]])
+  on(id, "change", () => {
+    ui[key] = $(id).value;
+    ui.focusId = null;
+    return historyPage(false);
+  });
+$("history-staff").addEventListener("change", () => {
+  ui.historyStaff = $("history-staff").value.trim();
+  ui.focusId = null;
+  historyPage(false);
+});
 on("history-reset", "click", () => {
   ui.focusId = null;
   $("history-query").value = "";
   ui.historyQuery = "";
   ui.historyReceiptPending = false;
+  ui.historyRange = "";
+  ui.historySource = "";
+  ui.historyStaff = "";
   $("history-pending-receipt").setAttribute("aria-pressed", "false");
+  $("history-range").value = "";
+  $("history-source").value = "";
+  $("history-staff").value = "";
   $("history-reset").hidden = true;
   $("history-query").focus();
   return historyPage(false);

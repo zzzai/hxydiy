@@ -453,10 +453,32 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
         conditions, args = ledger_reports.search_filter(*record_filter())
+        extra, extra_args = history_filters()
+        limit = 5 if request.args.get("recent") == "1" else 30
+        return receipt_page(db, staff, [*conditions, *extra, "d.id<?"], [*args, *extra_args, before],
+                            limit, exact="id" in request.args)
+
+    def history_filters():
+        conditions, args = [], []
         if request.args.get("receipt") == "pending":
             conditions.append("NOT EXISTS (SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)")
-        limit = 5 if request.args.get("recent") == "1" else 30
-        return receipt_page(db, staff, [*conditions, "d.id<?"], [*args, before], limit, exact="id" in request.args)
+        period = request.args.get("range", "")
+        if period == "today":
+            conditions.append("substr(d.created,1,10)=date('now','localtime')")
+        elif period == "7d":
+            conditions.append("substr(d.created,1,10)>=date('now','localtime','-6 days')")
+        elif period == "30d":
+            conditions.append("substr(d.created,1,10)>=date('now','localtime','-29 days')")
+        source = request.args.get("source", "")
+        if source == "gift":
+            conditions.append("EXISTS (SELECT 1 FROM gift_tenders gt WHERE gt.order_key=d.request_key)")
+        elif source == "principal":
+            conditions.append("NOT EXISTS (SELECT 1 FROM gift_tenders gt WHERE gt.order_key=d.request_key)")
+        staff_name = request.args.get("staff", "").strip()
+        if staff_name:
+            conditions.append("EXISTS (SELECT 1 FROM staff hs WHERE hs.id=d.staff_id AND hs.username=?)")
+            args.append(staff_name)
+        return conditions, args
 
     def record_filter():
         if "id" in request.args:
@@ -465,11 +487,15 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
 
     @api("history/export")
     def export_history(db, staff):
-        return ledger_reports.export_csv(db, staff, *record_filter())
+        conditions, args = history_filters()
+        return ledger_reports.export_csv(db, staff, *record_filter(),
+                                         conditions=conditions, extra_args=args)
 
     @api("history/print")
     def print_history(db, staff):
-        return ledger_reports.print_ledger(db, staff, *record_filter())
+        conditions, args = history_filters()
+        return ledger_reports.print_ledger(db, staff, *record_filter(),
+                                           conditions=conditions, extra_args=args)
 
     @api("receipts/<int:receipt_id>/print")
     def print_receipt(db, staff, receipt_id):

@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261205g" />
-    <script src="/card/assets/app.js?v=20261205g" defer></script>
-    <script src="/card/assets/manual.js?v=20261205g" defer></script>
-    <script src="/card/assets/claims.js?v=20261205g" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261205h" />
+    <script src="/card/assets/app.js?v=20261205h" defer></script>
+    <script src="/card/assets/manual.js?v=20261205h" defer></script>
+    <script src="/card/assets/claims.js?v=20261205h" defer></script>
   </head>
   <body>
     <header>
@@ -363,6 +363,20 @@
             ><button type="button" class="soft" id="history-pending-receipt" aria-pressed="false">小票待补</button
             ><button type="button" class="quiet" id="history-reset" hidden>清除</button>
           </form>
+          <div class="history-filter-row" aria-label="记录筛选">
+            <select id="history-range" aria-label="时间范围">
+              <option value="">全部时间</option>
+              <option value="today">今天</option>
+              <option value="7d">近 7 天</option>
+              <option value="30d">近 30 天</option>
+            </select>
+            <select id="history-source" aria-label="扣款来源">
+              <option value="">全部来源</option>
+              <option value="principal">主卡本金</option>
+              <option value="gift">本卡赠送金</option>
+            </select>
+            <input id="history-staff" maxlength="32" placeholder="经手人（可选）" aria-label="经手人" />
+          </div>
           <p id="history-status" role="status" hidden></p>
           <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
           <div id="history-rows"></div>

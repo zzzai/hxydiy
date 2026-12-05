@@ -995,3 +995,7 @@ details {
   .manual-grid { grid-template-columns: 1fr; }
   .manual-section.wide { grid-column: auto; }
 }
+
+.history-filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; align-items: center; }
+.history-filter-row select { min-height: 38px; flex: 0 0 140px; }
+.history-filter-row input { min-height: 38px; flex: 0 1 240px; width: auto; }
