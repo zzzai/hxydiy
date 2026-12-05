@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261205e" />
-    <script src="/card/assets/app.js?v=20261205e" defer></script>
-    <script src="/card/assets/manual.js?v=20261205e" defer></script>
-    <script src="/card/assets/claims.js?v=20261205e" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261205f" />
+    <script src="/card/assets/app.js?v=20261205f" defer></script>
+    <script src="/card/assets/manual.js?v=20261205f" defer></script>
+    <script src="/card/assets/claims.js?v=20261205f" defer></script>
   </head>
   <body>
     <header>
@@ -278,8 +278,8 @@
                 <button type="button" class="quiet wide" id="checkout-upload-receipt" hidden>
                   上传小票
                 </button>
-                <button type="button" class="soft wide" id="admin-manual-open" hidden>
-                  无验证码结算
+                <button type="button" class="quiet wide" id="admin-manual-open" hidden>
+                  无验证码结算（凭证）
                 </button>
                 <div id="admin-manual" hidden>
                   <p class="muted">先扣主卡本金，本金为 0 后才扣赠送金。使用前必须核对店长签字小票，扣款会写入审计。</p>
@@ -342,6 +342,7 @@
               placeholder="收银单号、结账单号、卡尾号或手机尾号"
             />
             <button class="soft">查询记录</button
+            ><button type="button" class="soft" id="history-pending-receipt" aria-pressed="false">小票待补</button
             ><button type="button" class="quiet" id="history-reset" hidden>清除</button>
           </form>
           <p id="history-status" role="status" hidden></p>

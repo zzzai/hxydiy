@@ -453,6 +453,8 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
         conditions, args = ledger_reports.search_filter(*record_filter())
+        if request.args.get("receipt") == "pending":
+            conditions.append("NOT EXISTS (SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)")
         limit = 5 if request.args.get("recent") == "1" else 30
         return receipt_page(db, staff, [*conditions, "d.id<?"], [*args, before], limit, exact="id" in request.args)
 

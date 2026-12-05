@@ -27,6 +27,7 @@ const ui = {
   group: "all",
   tab: "sale",
   historyQuery: "",
+  historyReceiptPending: false,
   focusId: null,
   recentSeq: 0,
   countSeq: 0,
@@ -1276,6 +1277,8 @@ async function openTab(id, focusId = null) {
   ui.focusId = focusId;
   if (id === "history") {
     ui.historyQuery = "";
+    ui.historyReceiptPending = false;
+    $("history-pending-receipt").setAttribute("aria-pressed", "false");
     $("history-query").value = focusId || "";
     $("history-reset").hidden = !focusId;
   }
@@ -1391,11 +1394,16 @@ function receiptFigure(url) {
   link.href = url;
   link.target = "_blank";
   link.rel = "noopener";
+  const placeholder = el("span", "小票加载中…", "receipt-loading");
   const image = el("img");
   image.src = url;
   image.alt = "原始小票";
   image.loading = "eager";
-  link.append(image);
+  image.addEventListener("load", () => placeholder.remove());
+  image.addEventListener("error", () => {
+    placeholder.textContent = "小票加载失败，点此查看原图";
+  });
+  link.append(placeholder, image);
   return link;
 }
 function receiptPrintLink(id) {
@@ -1443,6 +1451,7 @@ async function historyPage(append) {
     query = new URLSearchParams();
   if (ui.focusId) query.set("id", ui.focusId);
   else if (ui.historyQuery) query.set("q", ui.historyQuery);
+  if (ui.historyReceiptPending) query.set("receipt", "pending");
   const filter = query.size ? "?" + query : "";
   $("history-export").href = "/card/api/history/export" + filter;
   $("history-print").href = "/card/api/history/print" + filter;
@@ -1464,7 +1473,7 @@ async function historyPage(append) {
     const row = el("article", undefined, "record");
     row.dataset.receiptId = x.id;
     const lines = details(x.parent ? "获批的完整项目清单" : "原始项目明细", x.items);
-    lines.open = true;
+    lines.open = false;
     row.append(
       el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id + "　" + money(x.amount)),
       el(
@@ -1928,6 +1937,8 @@ async function signIn(user) {
   $("account-name").textContent =
     user.username + " · " + (user.role === "admin" ? "管理员" : "收银员");
   $("tab-sale").textContent = user.role === "admin" ? "查会员" : "收银";
+  $("tab-manual").hidden = user.role !== "admin";
+  $("tab-requests").hidden = user.role !== "admin";
   resetSale();
   const cashier = user.role === "cashier";
   $("request-filters").hidden = false;
@@ -2117,14 +2128,24 @@ on("recover", "click", recoverReceipt);
 );
 on("history-search", "submit", () => {
   ui.focusId = null;
+  ui.historyReceiptPending = false;
+  $("history-pending-receipt").setAttribute("aria-pressed", "false");
   ui.historyQuery = $("history-query").value.trim();
   $("history-reset").hidden = !ui.historyQuery;
+  return historyPage(false);
+});
+on("history-pending-receipt", "click", () => {
+  ui.focusId = null;
+  ui.historyReceiptPending = !ui.historyReceiptPending;
+  $("history-pending-receipt").setAttribute("aria-pressed", String(ui.historyReceiptPending));
   return historyPage(false);
 });
 on("history-reset", "click", () => {
   ui.focusId = null;
   $("history-query").value = "";
   ui.historyQuery = "";
+  ui.historyReceiptPending = false;
+  $("history-pending-receipt").setAttribute("aria-pressed", "false");
   $("history-reset").hidden = true;
   $("history-query").focus();
   return historyPage(false);
