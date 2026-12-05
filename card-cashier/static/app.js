@@ -1394,7 +1394,7 @@ function receiptFigure(url) {
   const image = el("img");
   image.src = url;
   image.alt = "原始小票";
-  image.loading = "lazy";
+  image.loading = "eager";
   link.append(image);
   return link;
 }
