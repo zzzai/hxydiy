@@ -236,8 +236,60 @@ async function main() {
       assert.equal(await page.locator('.manager-p0-area').count(), 6);
     });
 
+    await check('inspection-queue-groups-areas-and-binds-exact-photo', async () => {
+      await start('inspection-backlog', 390); await loaded();
+      const card = page.getByRole('region', { name: '区域巡检安排' });
+      await card.getByText('2 个区域 · 3 张需整改 · 1 张需补拍').waitFor();
+      await card.getByText('12 个区域待拍').waitFor();
+      assert.equal(await card.locator('img').count(), 0);
+      for (const width of [320, 390, 768]) {
+        await page.setViewportSize({width,height:812});
+        await noOverflow();
+        for (const row of await card.getByRole('button').all()) assert.ok((await row.boundingBox()).height >= 44);
+      }
+      await page.setViewportSize({width:390,height:812});
+      await card.scrollIntoViewIfNeeded();
+      await card.screenshot({path:path.join(out, 'inspection-agenda-card.png'), animations:'disabled'});
+      report.screenshots.push('inspection-agenda-card.png');
+      await card.getByRole('button', { name: /去处理/ }).click();
+      const queue = page.getByRole('region', { name:'本店待处理巡检' });
+      await queue.getByRole('button', {name:'待处理 4'}).waitFor();
+      assert.equal(await queue.getByRole('button', {name:/打水房/}).count(),1);
+      await queue.getByRole('button', {name:/打水房/}).click();
+      await queue.getByRole('button', {name:/2026-11-07 · 照片 2 · 需补拍/}).click();
+      const detail = queue.getByRole('region', {name:'打水房照片详情'});
+      await detail.getByText('对准水槽左角复拍').waitFor();
+      const original = detail.getByRole('img', {name:'打水房原图'});
+      assert.ok((await original.boundingBox()).width >= 100);
+      await original.click();
+      await page.locator('.ant-image-preview-img').waitFor();
+      await page.keyboard.press('Escape');
+      await noOverflow(); await shot('inspection-selected-photo');
+      await context.grantPermissions(['camera'], {origin});
+      await detail.getByRole('button',{name:'现场复拍'}).click();
+      await page.getByRole('button',{name:'拍摄并保存'}).click();
+      await detail.getByRole('heading',{name:'打水房 · 复查中'}).waitFor();
+      await detail.getByRole('button',{name:'继续处理其他区域'}).click();
+      await queue.getByRole('button',{name:'待处理 3'}).waitFor();
+      await queue.getByRole('button',{name:/打水房.*2 张/}).click();
+      assert.equal(await queue.getByRole('button',{name:/照片 2 · 需补拍/}).count(),0);
+      await queue.getByRole('button',{name:/2026-11-07 · 照片 1 · 需整改/}).waitFor();
+      await start('inspection-backlog', 390); await loaded();
+      await card.getByRole('button',{name:/去拍摄/}).click();
+      assert.equal(await page.getByRole('button',{name:'待拍 12'}).getAttribute('aria-pressed'),'true');
+      assert.equal(await page.locator('.manager-p0-area').count(),12);
+      assert.equal(await queue.count(),0);
+      await start('inspection-backlog', 390, '/technician/store?inspection=404'); await loaded();
+      await queue.getByRole('heading',{name:'仓库 · 需整改'}).waitFor();
+      await start('inspection-backlog', 390, '/technician/store?inspection=9999'); await loaded();
+      await queue.getByText('这张照片已不在本店待办列表。').waitFor();
+      assert.equal(await queue.getByRole('button',{name:'现场复拍'}).count(),0);
+    });
+
     await check('inspection-ai-automatic-current-and-past-photos', async () => {
       await start('inspection-ai', 375, '/technician/store?inspection=101'); await loaded();
+      assert.equal(await page.getByRole('button', { name: '整改复查', exact: true }).getAttribute('aria-pressed'), 'true');
+      await page.getByRole('button', { name: '今日巡检', exact: true }).click();
       await page.getByRole('heading', { name: '拍摄进度' }).waitFor();
       await page.getByRole('button', { name: '卫生间照片与审核' }).click();
       const area = page.getByRole('region', { name: '卫生间已拍照片' });
@@ -248,16 +300,19 @@ async function main() {
       await area.getByText('清走纸巾后擦净台面').waitFor();
       await noOverflow(); await shot('inspection-automatic-result');
       assert.equal(await area.getByRole('button', { name: /保存更正|结果有误/ }).count(), 0);
-      const tasks = page.getByRole('region', { name: '本店待处理巡检' });
-      await tasks.getByText('卫生间 · 需整改').waitFor();
       assert.equal(await area.getByRole('button', { name: '更换卫生间第 1 张' }).count(), 0);
+      await area.getByRole('button', { name: '查看这张照片的整改记录' }).click();
+      const tasks = page.getByRole('region', { name: '本店待处理巡检' });
+      await tasks.getByRole('heading', { name: '卫生间 · 需整改' }).waitFor();
       await context.grantPermissions(['camera'], { origin });
       await tasks.getByRole('button', { name: '现场复拍' }).click();
       await page.getByRole('button', { name: '拍摄并保存' }).click();
       await tasks.getByText('卫生间 · 复查中').waitFor();
-      await area.getByText('复查通过 · 已结案').waitFor({ timeout: 26000 });
-      await page.getByRole('status').filter({ hasText: '卫生间复查通过，已结案。' }).waitFor();
-      assert.equal(await tasks.count(), 0);
+      await tasks.getByRole('button', { name: '继续处理其他区域' }).waitFor();
+      await tasks.getByRole('status').filter({ hasText: '卫生间复查通过，已结案。' }).waitFor({ timeout: 26000 });
+      await page.getByRole('button', { name: '今日巡检', exact: true }).click();
+      await page.getByRole('button', { name: '卫生间照片与审核' }).click();
+      await area.getByText('复查通过 · 已结案').waitFor();
       await area.getByText('AI 审核 · 需整改').waitFor();
       await noOverflow(); await shot('inspection-original-and-verified-recapture');
       await page.getByRole('button', { name: '历史巡检', exact: true }).click();

@@ -1,29 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Image, message, Modal } from 'antd';
+import { message, Modal } from 'antd';
 import { CameraOutlined, DownOutlined } from '@ant-design/icons';
-import { client, saveInspectionFollowup, saveManagerAreaPhoto, uploadInspectionCapture, type InspectionArea, type InspectionIssue, type InspectionPhoto } from '../api';
-import { mediaPreviewSource } from '../mediaPreview';
+import { saveInspectionFollowup, saveManagerAreaPhoto, uploadInspectionCapture, type InspectionArea, type InspectionIssue, type InspectionPhoto } from '../api';
+import PhotoPreview from './InspectionPhotoPreview';
+import ManagerInspectionQueue from './ManagerInspectionQueue';
 import { requestErrorMessage } from '../requestError';
 import InspectionPhotoReview from './InspectionPhotoReview';
 import { attachCameraPreview } from './cameraPreview';
-
-export function PhotoPreview({ photo, label }: { photo: Pick<InspectionPhoto, 'media'>; label: string }) {
-  const url = photo.media?.url;
-  const [src, setSrc] = useState<string>();
-  useEffect(() => {
-    const source = mediaPreviewSource(url);
-    setSrc(undefined);
-    if (!source?.authenticated) { setSrc(source?.url); return; }
-    let active = true;
-    let objectUrl: string | undefined;
-    client.get(source.url, { responseType: 'blob' }).then(({ data }) => {
-      if (active) { objectUrl = URL.createObjectURL(data); setSrc(objectUrl); }
-    }).catch(() => undefined);
-    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [url]);
-  return src ? <Image src={src} alt={label} width={64} height={64} preview={{ mask: false }} />
-    : <span className="inspection-photo-unavailable">暂无预览</span>;
-}
 
 function InspectionCamera({ label, emptyRoom, onSave, onClose }: {
   label: string; emptyRoom: boolean; onSave: (frame: Blob) => Promise<void>; onClose: () => void;
@@ -102,19 +85,19 @@ function InspectionCamera({ label, emptyRoom, onSave, onClose }: {
 type Props = {
   areas: InspectionArea[]; reviewEnabled: boolean; limit?: number; businessDate: string; submitted: boolean; disabled: boolean;
   issues?: InspectionIssue[]; focusIssue?: number | null; focusArea?: string;
+  worklist?: 'actions' | 'progress'; missingOnly?: boolean; onOpenIssue?: (id: number) => void;
   historical?: boolean; onBusy?: (value: boolean) => void; onRefresh: () => Promise<void>;
 };
 
-export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, businessDate, submitted, disabled, historical = false, issues = [], focusIssue, focusArea, onBusy, onRefresh }: Props) {
+export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, businessDate, submitted, disabled, historical = false, issues = [], focusIssue, focusArea, worklist, missingOnly, onOpenIssue, onBusy, onRefresh }: Props) {
   const [target, setTarget] = useState<{ area: Pick<InspectionArea, 'key' | 'label' | 'group'>; photo?: InspectionPhoto; issue?: InspectionIssue }>();
   const [busyArea, setBusyArea] = useState('');
-  const [filter, setFilter] = useState<'all' | 'missing' | 'done'>('all');
+  const [filter, setFilter] = useState<'all' | 'missing' | 'done'>(missingOnly ? 'missing' : 'all');
   const [expanded, setExpanded] = useState<string | null>(focusArea ?? (historical && areas.length === 1 ? areas[0].key : null));
   const focusedArea = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (focusArea) focusedArea.current?.scrollIntoView({ block: 'center' });
   }, [focusArea]);
-  const focusedPhoto = focusIssue ? areas.flatMap(area => area.photos ?? []).find(photo => photo.issue?.id === focusIssue) : null;
   const panelId = useId();
   const saving = useRef(false);
   const writable = !historical && limit === 3;
@@ -194,6 +177,8 @@ export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, busines
         <div className="inspection-thumb"><PhotoPreview key={p.media_id} photo={p} label={area.label + '照片 ' + (p.slot || i + 1)} />
           {writable && !p.issue && <button type="button" disabled={locked} aria-label={'更换' + area.label + '第 ' + p.slot + ' 张'} onClick={() => pick(area, p)}>更换</button>}</div>
         <div><InspectionPhotoReview key={p.media_id} photo={p} enabled={reviewEnabled} />
+          {p.issue && p.issue.status !== 'closed' && onOpenIssue && !historical && <button type="button" className="manager-p0-text-link"
+            onClick={() => onOpenIssue(p.issue!.id)}>查看这张照片的整改记录</button>}
           {p.issue?.status === 'closed' && <strong className="inspection-verdict pass">复查通过 · 已结案</strong>}</div>
       </div>)}</div>
     </section>;
@@ -211,29 +196,15 @@ export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, busines
     return <div className="manager-p0-area-grid inspection-point-grid">{rows}</div>;
   }
 
+  const camera = target && writable && <InspectionCamera key={target.area.key + businessDate}
+    label={(target.area.group === 'spa_rooms' ? 'SPA 房·' : '') + target.area.label}
+    emptyRoom={target.area.group === 'spa_rooms' || target.area.key === 'shower_room'}
+    onSave={save} onClose={() => { if (!saving.current) setTarget(undefined); }} />;
+  if (worklist && !historical) return <>{camera}<ManagerInspectionQueue issues={issues} areas={areas} initial={worklist} focusIssue={focusIssue}
+    locked={locked || !writable} retake={issue => setTarget({area: {key: issue.area, label: issue.label,
+      group: issue.area.startsWith('spa_') ? 'spa_rooms' : undefined}, issue})} /></>;
+
   return <section className="inspection-checklist" aria-label={historical ? '历史巡检照片' : '拍摄清单'}>
-    {!historical && issues.length > 0 && <section className="inspection-issue-list" aria-label="本店待处理巡检">
-      <h3>待处理巡检 <small>{issues.length}</small></h3>
-      {[...issues].sort((a, b) => Number(b.id === focusIssue) - Number(a.id === focusIssue)).map(issue => {
-        const latest = issue.last_review.result ?? issue.original;
-        const reviewing = issue.status === 'reviewing' || issue.last_review.retry_scheduled;
-        const status = reviewing ? '复查中' : issue.status === 'fix' ? '需整改' : issue.status === 'retake' ? '需补拍' : '审核未完成';
-        return <article key={issue.id} className="inspection-issue">
-          <div><strong>{issue.label} · {status}</strong><small>{issue.business_date}</small></div>
-          <p>{latest.location} · {latest.evidence}</p>{latest.action && <p>{latest.action}</p>}
-          <div className="inspection-issue-evidence"><PhotoPreview photo={{ media: issue.original_media }} label={issue.label + '原图'} />
-            {issue.last_media && <PhotoPreview photo={{ media: issue.last_media }} label={issue.label + '最近复拍'} />}
-            {!reviewing && <button type="button" className="manager-p0-text-link" disabled={locked || !writable}
-              onClick={() => setTarget({ area: { key: issue.area, label: issue.label,
-                group: issue.area.startsWith('spa_') ? 'spa_rooms' : undefined }, issue })}>现场复拍</button>}
-          </div>
-        </article>;
-      })}
-    </section>}
-    {!historical && focusIssue && !issues.some(issue => issue.id === focusIssue) && <p role="status">
-      {focusedPhoto?.issue?.status === 'closed' ? focusedPhoto.issue.label + '复查通过，已结案。'
-        : '这条巡检已不在本店待办中。可按通知上的日期查看过往巡检照片。'}
-    </p>}
     <div className="inspection-section-head"><h3>{historical ? businessDate + ' 巡检照片' : '拍摄清单'}</h3>
       {!historical && <span>{writable ? '每处 1～3 张' : '请刷新后上传'}</span>}</div>
     {!historical && <div className="inspection-filters" role="group" aria-label="筛选拍摄点">
@@ -241,10 +212,7 @@ export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, busines
         <button type="button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setExpanded(null); }}>
           {label}<span>{count}</span></button>)}
     </div>}
-    {target && writable && <InspectionCamera key={target.area.key + businessDate}
-      label={(target.area.group === 'spa_rooms' ? 'SPA 房·' : '') + target.area.label}
-      emptyRoom={target.area.group === 'spa_rooms' || target.area.key === 'shower_room'}
-      onSave={save} onClose={() => { if (!saving.current) setTarget(undefined); }} />}
+    {camera}
     {standard.length > 0 && <div>{spaRooms.length > 0 && <h4 className="inspection-category">公共区域</h4>}{renderRows(standard)}</div>}
     {visibleRooms.length > 0 && <section className="inspection-spa-rooms" aria-label="SPA 房">
       <div className="inspection-section-head"><h4 className="inspection-category">SPA 房</h4>

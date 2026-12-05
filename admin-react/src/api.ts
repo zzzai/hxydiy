@@ -504,7 +504,7 @@ export type InspectionReview = {
   manual_verdict: InspectionVerdict | null; retry_scheduled?: boolean;
 };
 export type InspectionIssue = {
-  id: number; business_date: string; area: string; label: string;
+  id: number; business_date: string; area: string; label: string; slot?: number;
   status: 'fix' | 'retake' | 'reviewing' | 'unreviewed' | 'closed';
   expected_review_id: number; original: NonNullable<InspectionReview['result']>;
   original_media: { url: string } | null; last_media: { url: string } | null;

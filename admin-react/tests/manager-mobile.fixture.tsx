@@ -28,15 +28,16 @@ if (params.has('reset') || !sessionStorage.getItem('manager-fixture-ready')) {
 const stats = { reads: 0, writes: 0, technicianCalls: 0, unexpected: 0, oldReadReleased: false, mapReads: 0, mapPending: false, mapReleased: false };
 const imageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jgggAAAAASUVORK5CYII=';
 let uploadId = 20;
+const backlog = scenario === 'inspection-backlog';
 const inspectionAI = scenario === 'inspection-ai';
 const inspectionDay = scenario === 'huafu-inspection' ? '2026-11-26' : '2026-11-09';
 const inspectionAreas: { key: string; label: string; group?: 'spa_rooms'; photos: InspectionPhoto[] }[] = [
   ['restroom', '卫生间'], ['water_room', '打水房'], ['cashier', '收银台'],
   ['rest_area', '休息区'], ['foot_area', '足疗区'], ['herbal_prep', '煮药区'],
-].map(([key, label], i) => ({ key, label, photos: i < 3
+].map(([key, label], i) => ({ key, label, photos: !backlog && i < 3
   ? [{ id: i + 1, slot: 1, media_id: i + 1, reviewable: inspectionAI, media: { url: imageUrl } }] : [] }));
 
-if (scenario === 'huafu-inspection') {
+if (scenario === 'huafu-inspection' || backlog) {
   inspectionAreas.push({ key: 'warehouse', label: '仓库', photos: [] }, { key: 'shower_room', label: '淋浴间', photos: [] });
   for (const [key, label] of [['spa_banxia', '半夏'], ['spa_rendong', '忍冬'], ['spa_duruo', '杜若'], ['spa_qingdai', '青黛']]) {
     inspectionAreas.push({ key, label, group: 'spa_rooms', photos: [] });
@@ -64,7 +65,7 @@ function sampleIssue(photo: InspectionPhoto): InspectionIssue | null {
   if (photo.id !== 1 || photo.review?.result?.verdict !== 'fix') return null;
   const resolved = correction !== null && Date.now() - correction.submittedAt >= 1500;
   return {
-    id: 101, area: 'restroom', label: '卫生间', business_date: inspectionDay,
+    id: 101, slot: photo.slot, area: 'restroom', label: '卫生间', business_date: inspectionDay,
     status: correction ? resolved ? 'closed' : 'reviewing' : 'fix',
     original: photo.review.result, original_media: { url: imageUrl }, last_media: correction ? { url: imageUrl } : null,
     expected_review_id: correction?.id ?? 101, followup_count: correction ? 1 : 0,
@@ -73,6 +74,23 @@ function sampleIssue(photo: InspectionPhoto): InspectionIssue | null {
       manual_verdict: null } : photo.review,
   };
 }
+
+function pendingPhoto(id: number, area: string, day: string, slot: number, status: InspectionIssue['status'], location: string): InspectionIssue {
+  const original: InspectionIssue['original'] = { verdict: status === 'retake' ? 'retake' : 'fix',
+    location, evidence: '现场照片需要复核', action: '对准' + location + '复拍' };
+  return { id, business_date: day, area, label: inspectionAreas.find(a => a.key === area)!.label, slot, status,
+    original, expected_review_id: id, followup_count: 0, original_media: {url:imageUrl}, last_media: null,
+    last_review: { state: status === 'reviewing' ? 'pending' : status === 'unreviewed' ? 'failed' : 'done',
+      attempt: 1, result: status === 'unreviewed' || status === 'reviewing' ? null : original, manual_verdict: null } };
+}
+const backlogIssues = backlog ? [
+  pendingPhoto(401, 'water_room', '2026-11-07', 1, 'fix', '接水台'),
+  pendingPhoto(402, 'water_room', '2026-11-07', 2, 'retake', '水槽左角'),
+  pendingPhoto(403, 'water_room', '2026-11-06', 1, 'fix', '水房地面'),
+  pendingPhoto(404, 'warehouse', '2026-11-06', 1, 'fix', '仓库入口'),
+  pendingPhoto(405, 'shower_room', '2026-11-06', 1, 'reviewing', '淋浴间'),
+  pendingPhoto(406, 'spa_qingdai', '2026-11-06', 1, 'unreviewed', '青黛'),
+] : [];
 
 const entries = Array.from({ length: 42 }, (_, i) => ({
   id: 'synthetic-selection-' + String(i + 1).padStart(4, '0'), store_id: 1,
@@ -164,7 +182,8 @@ client.defaults.adapter = async config => {
   if (method === 'get' && path === '/admin/v2/manager/today') {
     const staff = getStaff()!;
     const snapshot = {staff_id: staff.id, store_id: staff.store_id, business_date: inspectionDay, as_of: inspectionDay + 'T10:00:00+08:00',
-      areas: inspectionAreas.filter(a => !a.photos.length).map(({key,label}) => ({key,label})), issues: [],
+      areas: inspectionAreas.filter(a => !a.photos.length).map(({key,label}) => ({key,label})),
+      issues: staff.store_id === 1 ? backlogIssues.map(issue => ({id:issue.id,area:issue.area,label:issue.label,status:issue.status,...issue.original})) : [],
       followups_available: scenario.startsWith('agenda'), followups: scenario.startsWith('agenda') ? [{id:'scoped-' + staff.store_id, version:1, status:'pending', owned:true, available:true,
         owner_role:'manager', owner_label:staff.name, member_label:'约定顾客' + staff.store_id, reason:'核对已约时间',
         due_at:inspectionDay + 'T09:00:00+08:00', channel:'in_person'}] : []};
@@ -239,7 +258,7 @@ client.defaults.adapter = async config => {
       const snapshot = inspectionSnapshot(photo);
       return { ...snapshot, issue: inspectionAI ? sampleIssue(snapshot) : null };
     }), photo: area.photos[0] || null })),
-    open_issues: inspectionAI ? inspectionAreas.flatMap(area => area.photos.map(sampleIssue))
+    open_issues: backlog && getStaff()!.store_id === 1 ? backlogIssues : inspectionAI ? inspectionAreas.flatMap(area => area.photos.map(sampleIssue))
       .filter(issue => issue && issue.status !== 'closed') : [],
     meetings, completion: { areas_done: inspectionAreas.filter(area => area.photos.length).length,
       areas_total: inspectionAreas.length, has_meeting: meetings.length > 0, submitted: false },
@@ -258,13 +277,24 @@ client.defaults.adapter = async config => {
       return ok({ ok: true });
     }
   }
-  if ((scenario === 'inspection-photos' || scenario === 'huafu-inspection' || inspectionAI) && method === 'post') {
+  if (backlog && method === 'post' && path === '/admin/v2/manager/daily/issues/402/followups') {
+    const issue = backlogIssues.find(i => i.id === 402)!;
+    const body = JSON.parse(config.data);
+    if (getStaff()!.store_id !== 1 || issue.status !== 'retake' || body.expected_review_id !== issue.expected_review_id ||
+        !issueCaptures.delete(body.media_id) || body.capture_receipt !== 'fixture-' + body.media_id) return fail(409, 'Wrong recapture');
+    issue.status = 'reviewing';
+    issue.followup_count += 1;
+    issue.last_media = {url:imageUrl};
+    issue.last_review = { state: 'pending', attempt: 0, result: null, manual_verdict: null };
+    return ok({ok:true});
+  }
+  if ((scenario === 'inspection-photos' || scenario === 'huafu-inspection' || inspectionAI || backlog) && method === 'post') {
     if (path === '/admin/v2/manager/daily/camera-captures') {
       const frame = config.data.get('file');
       if (!frame || frame.type !== 'image/jpeg' || frame.size < 50) return fail(415, 'Missing camera frame');
       uploadId += 1;
       if (config.data.has('issue_id')) {
-        if (config.data.get('issue_id') !== '101' || config.data.get('area') !== 'restroom'
+        if (config.data.get('issue_id') !== (backlog ? '402' : '101') || config.data.get('area') !== (backlog ? 'water_room' : 'restroom')
             || config.data.get('business_date') !== inspectionDay) return fail(409, 'Wrong issue');
         issueCaptures.add(uploadId);
       }

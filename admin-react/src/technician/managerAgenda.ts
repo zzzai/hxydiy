@@ -1,10 +1,11 @@
+import type { InspectionStatus } from './inspectionAgenda';
 import type { Supply } from './ManagerSupplyShelf';
 import { displayTime, type Followup } from './memberFollowups';
 
 export type TodaySnapshot = {
   staff_id: number; store_id: number; business_date: string; as_of: string;
   areas: { key: string; label: string }[];
-  issues: { id: number; area: string; label: string; status: string; image_url?: string; location: string; evidence: string; action: string }[];
+  issues: { id: number; area: string; label: string; status: InspectionStatus; image_url?: string; location: string; evidence: string; action: string }[];
   followups_available: boolean; followups: Followup[];
 };
 export type TeamMember = {
@@ -17,7 +18,7 @@ export type Goal = {
 };
 export type Task = {
   id: string; group: '人' | '货' | '场'; subject: string; business: string; reason: string; action: string;
-  target: 'followup' | 'area' | 'issue' | 'tech' | 'goal' | 'delivery'; ref: string; rank: number; later?: boolean; image?: string;
+  target: 'followup' | 'area' | 'issue' | 'tech' | 'goal' | 'delivery'; ref: string; rank: number; later?: boolean;
 };
 export function managerAgenda(snapshot: TodaySnapshot | null, team: TeamMember[], goals: Goal[], supply: Supply | null): Task[] {
   const tasks: Task[] = [];
@@ -37,7 +38,7 @@ export function managerAgenda(snapshot: TodaySnapshot | null, team: TeamMember[]
       business: unread ? '巡检审核未完成' : reviewing ? '巡检待复查' : issue.status === 'fix' ? '巡检整改' : '巡检补拍',
       reason: [issue.location, issue.evidence, issue.action].filter(Boolean).join(' · '),
       action: unread ? '查看审核记录' : reviewing ? '查看复查进度' : '查看原图与复拍', target: 'issue', ref: String(issue.id),
-      image: issue.image_url, rank: issue.status === 'fix' ? 2 : 3, later: reviewing || unread });
+      rank: issue.status === 'fix' ? 2 : 3, later: reviewing || unread });
   }
   if (supply?.available && !supply.stale) {
     for (const order of supply.orders) {

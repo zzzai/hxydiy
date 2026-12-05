@@ -69,6 +69,7 @@ def test_store_recaptures_until_original_problem_visibly_resolved(daily, monkeyp
     client, factory, ids, headers = daily
     manager = headers["manager"]
     issue = make_case(daily, monkeypatch, code)
+    assert issue["slot"] == 1
     url = BASE + f"/issues/{issue['id']}/followups"
     with factory.begin() as db:
         day = db.query(DailyStoreCheckin).one()

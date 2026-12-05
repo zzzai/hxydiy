@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AudioOutlined, RightOutlined } from '@ant-design/icons';
-import { PhotoPreview } from './ManagerAreaPhotos';
-import type { Task } from './managerAgenda';
+import { needsVisit, type InspectionEntry } from './inspectionAgenda';
+import type { Task, TodaySnapshot } from './managerAgenda';
 import type { useManagerAgenda } from './useManagerAgenda';
 
 type Agenda = ReturnType<typeof useManagerAgenda>;
@@ -47,17 +47,38 @@ function RecordingEntry({agenda, open}: {agenda: Agenda; open: () => void}) {
     <b>{draft === 'recording' ? '回到录音' : draft === 'pending' ? '继续上传' : '录音室'} ›</b>
   </button>;
 }
-export default function ManagerTodayHomeView({agenda, tasks, openRecordings, openTask, openDomain}: {
+export function InspectionAgenda({ snapshot, open }: { snapshot: TodaySnapshot | null; open: (entry: InspectionEntry) => void }) {
+  const issues = snapshot?.issues ?? [];
+  const work = issues.filter(issue => needsVisit(issue.status));
+  const waiting = issues.filter(issue => issue.status === 'reviewing' || issue.status === 'unreviewed');
+  const missing = snapshot?.areas.length ?? 0;
+  const areaCount = new Set(work.map(issue => issue.area)).size;
+  const fixes = work.filter(issue => issue.status === 'fix').length;
+  const counts = [fixes && fixes + ' 张需整改', work.length > fixes && (work.length - fixes) + ' 张需补拍'].filter(Boolean).join(' · ');
+  return <section className="agenda-inspection" aria-label="区域巡检安排">
+    <header><h2><span aria-hidden="true">场</span>区域巡检</h2><button aria-label="全部区域巡检" onClick={() => open('today')}>全部巡检 <RightOutlined /></button></header>
+    {work.length > 0 && <button className="inspection-agenda-row is-primary" onClick={() => open('actions')}>
+      <span><strong>整改与补拍</strong><small>{areaCount} 个区域 · {counts}</small></span><b>去处理 <RightOutlined /></b></button>}
+    {snapshot && <button className="inspection-agenda-row" onClick={() => open(missing ? 'missing' : 'today')}>
+      <span><strong>今日拍摄</strong><small>{missing ? missing + ' 个区域待拍' : '各区域已拍齐'}</small></span>
+      <b>{missing ? '去拍摄' : '查看'} <RightOutlined /></b></button>}
+    {waiting.length > 0 && <button className="inspection-agenda-row" onClick={() => open('progress')}>
+      <span><strong>复查进度</strong><small>{waiting.length} 张照片</small></span><b>查看 <RightOutlined /></b></button>}
+  </section>;
+}
+export default function ManagerTodayHomeView({agenda, tasks, openRecordings, openTask, openDomain, openInspection}: {
   agenda: Agenda; tasks: Task[]; openRecordings: () => void; openTask: (task: Task) => void;
-  openDomain: (group: Task['group']) => void;
+  openDomain: (group: Task['group']) => void; openInspection: (entry: InspectionEntry) => void;
 }) {
   const [order, setOrder] = useState(false);
   const active = tasks.filter(task => !task.later);
-  const [first, ...remaining] = active;
+  const first = active[0]?.group === '场' ? undefined : active[0];
+  const remaining = first ? active.slice(1) : active;
   const nextGroup = remaining[0]?.group;
   const day = agenda.snapshot?.business_date || agenda.meetings?.business_date;
   const date = day ? new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short', timeZone: 'Asia/Shanghai' }).format(new Date(day + 'T12:00:00+08:00')) : '';
   const showGroup = (group: Task['group'], expanded: boolean) => {
+    if (group === '场') return <InspectionAgenda key={group} snapshot={agenda.snapshot} open={openInspection} />;
     const rows = remaining.filter(task => task.group === group);
     const lead = rows[0];
     const later = tasks.filter(item => item.later && item.group === group);
@@ -66,11 +87,10 @@ export default function ManagerTodayHomeView({agenda, tasks, openRecordings, ope
         <small>{rows.length ? rows.length + ' 件' : '查看 ›'}</small></button>
       {lead && <div className="agenda-next"><button onClick={() => openTask(lead)}>
         {expanded && <small>接着办</small>}<strong>{lead.subject} · {lead.business}</strong>
-        {expanded && <span>{lead.reason}</span>}</button>
-        {lead.image && <PhotoPreview photo={{ media: {url: lead.image} }} label={lead.subject + '巡检原图'} />}</div>}
+        {expanded && <span>{lead.reason}</span>}</button></div>}
       {rows.length > 1 && <div className="agenda-links">{rows.slice(1).map(item =>
         <button key={item.id} onClick={() => openTask(item)}>{item.subject} ›</button>)}</div>}
-      {later.length > 0 && <details className="agenda-later"><summary>{group === '场' ? '待复查' : '稍后跟进'} {later.length} 件</summary>
+      {later.length > 0 && <details className="agenda-later"><summary>稍后跟进 {later.length} 件</summary>
         {later.map(item => <TaskRow key={item.id} item={item} open={openTask} />)}</details>}
     </section>;
   };
@@ -80,9 +100,11 @@ export default function ManagerTodayHomeView({agenda, tasks, openRecordings, ope
     <AgendaStatus agenda={agenda}/>
     {first ? <section className="agenda-focus" aria-label="先办事项"><div><b>先办</b> {first.group} · {first.business}</div>
       <h2>{first.subject}</h2><p>{first.reason}</p><button onClick={() => openTask(first)}>{first.action} →</button></section>
-      : <div className="agenda-blank" role="status">{agenda.loading ? '正在读取本店安排…' : '已读取的业务中暂无需要先办的事项'}</div>}
-    <div className="agenda-section-title"><h2>本班安排</h2><button aria-expanded={order} onClick={() => setOrder(!order)}>另有 {remaining.length} 件 · {order ? '收起顺序' : '看顺序'} ›</button></div>
-    {order ? <section aria-label="本班办理顺序">{active.map(item => <TaskRow key={item.id} item={item} open={openTask} />)}</section>
+      : !active.length && <div className="agenda-blank" role="status">{agenda.loading ? '正在读取本店安排…' : '已读取的业务中暂无需要先办的事项'}</div>}
+    <div className="agenda-section-title"><h2>本班安排</h2>{remaining.some(item => item.group !== '场') && <button aria-expanded={order} onClick={() => setOrder(!order)}>{order ? '收起顺序' : '查看办理顺序'} <RightOutlined /></button>}</div>
+    {order ? <section aria-label="本班办理顺序">{remaining.map((item, i) => item.group !== '场' ? <TaskRow key={item.id} item={item} open={openTask} />
+        : i === remaining.findIndex(task => task.group === '场') ? showGroup('场', true) : null)}
+      {!remaining.some(item => item.group === '场') && showGroup('场', false)}</section>
       : <>{nextGroup && showGroup(nextGroup, true)}<div className="agenda-domains">{groups.filter(g => g !== nextGroup).map(g => showGroup(g, false))}</div></>}
   </div>;
 }

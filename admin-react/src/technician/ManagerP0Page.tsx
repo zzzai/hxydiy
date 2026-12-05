@@ -12,7 +12,8 @@ import ManagerSupplyShelf from './ManagerSupplyShelf';
 import ManagerStorePage from './ManagerStorePage';
 import { managerAgenda, type Task } from './managerAgenda';
 import { useManagerAgenda } from './useManagerAgenda';
-import ManagerTodayHomeView, { AgendaStatus, Handoff } from './ManagerTodayHomeView';
+import type { InspectionEntry } from './inspectionAgenda';
+import ManagerTodayHomeView, { AgendaStatus, Handoff, InspectionAgenda } from './ManagerTodayHomeView';
 import ManagerDailyOpsView from './ManagerDailyOpsView';
 import ManagerTeamView from './ManagerTeamView';
 import ManagerPositionView from './ManagerPositionView';
@@ -43,6 +44,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   const [memberSection, setMemberSection] = useState<'followups' | 'coupons' | 'reviews'>(resume?.memberSection || 'followups');
   const [subview, setSubview] = useState<Subview>(resume?.subview || (location.state?.resumeInspection ? 'ops' : null));
   const [daily, setDaily] = useState<Awaited<ReturnType<typeof getManagerDaily>>['data'] | null>(null);
+  const [inspectionEntry, setInspectionEntry] = useState<InspectionEntry>('today');
   const [areaFocus, setAreaFocus] = useState<string>();
   const [techFocus, setTechFocus] = useState<number>();
   const [supplyOrder, setSupplyOrder] = useState<string>();
@@ -180,8 +182,8 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   const openTab = (next: Tab) => {
     setSubview(null); setTab(next); setAreaFocus(undefined); setInspectionFocus(null); setTechFocus(undefined); setSupplyOrder(undefined);
   };
-  const inspection = (area?: string, issue?: number) => {
-    setAreaFocus(area); setInspectionFocus(issue ?? null); setSubview('ops');
+  const inspection = (area?: string, issue?: number, entry: InspectionEntry = 'today') => {
+    setInspectionEntry(entry); setAreaFocus(area); setInspectionFocus(issue ?? null); setSubview('ops');
   };
   const goDomain = (group: Task['group']) => {
     if (group === '人') openTab('members');
@@ -207,7 +209,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
       <button type="button" className="manager-p0-back" onClick={() => setSubview(null)}><ArrowLeftOutlined /> 返回</button><h1>{title}</h1>
     </div>{subview === 'ops' && <Button aria-label="刷新巡检" icon={<ReloadOutlined />} loading={loading} onClick={() => void refreshInspection()} />}</header>}
     {tab === 'today' && !subview && <ManagerTodayHomeView agenda={agenda} tasks={tasks} openRecordings={openRecordings}
-      openTask={openTask} openDomain={goDomain} />}
+      openTask={openTask} openDomain={goDomain} openInspection={entry => inspection(undefined, undefined, entry)} />}
 
     {tab === 'members' && !subview && <section className="manager-destination">
       <h1>会员与券</h1><ManagerMemberLookup storeId={storeId} />
@@ -239,9 +241,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     {tab === 'store' && !subview && <section className="manager-destination"><h1>门店</h1>
       <div className="manager-segments" role="group" aria-label="门店业务">{([['inspection','巡检'],['shelf','货架'],['business','事务']] as const).map(([key,text]) =>
         <button key={key} aria-pressed={section === key} onClick={() => { setSection(key); setSupplyOrder(undefined); }}>{text}</button>)}</div>
-      {section === 'inspection' && <><button className="agenda-row" onClick={() => inspection()}><span><strong>区域巡检</strong><small>现场拍摄、整改复查与历史原图</small></span>›</button>
-        {agenda.snapshot?.issues.map(issue => <button key={issue.id} className="agenda-row" onClick={() => inspection(undefined, issue.id)}>
-          <span><strong>{issue.label}</strong><small>{issue.evidence}</small></span>›</button>)}</>}
+      {section === 'inspection' && <InspectionAgenda snapshot={agenda.snapshot} open={entry => inspection(undefined, undefined, entry)} />}
       {section === 'shelf' && <ManagerSupplyShelf storeId={storeId} order={supplyOrder} />}
       {section === 'business' && <div className="manager-business">
         <button className="agenda-row" onClick={openRecordings}><strong>打开录音室</strong>›</button>
@@ -255,7 +255,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
     {subview === 'orders' && <ManagerServiceOrdersView onOpenPositions={() => setSubview('positions')} />}
     {subview === 'tasks' && <ManagerTasksView onOpenReviews={() => setSubview('reviews')} onOpenPositions={() => setSubview('positions')} onOpenOrders={() => setSubview('selections')} />}
     {subview === 'reviews' && <ManagerReviewsView focus={reviewFocus} onFocusConsumed={() => setReviewFocus(null)} onChanged={() => void agenda.refresh()} onFocusError={() => message.error('评价链接已失效')} />}
-    {subview === 'ops' && <ManagerDailyOpsView daily={daily} loading={loading} focusIssue={inspectionFocus} focusArea={areaFocus}
+    {subview === 'ops' && <ManagerDailyOpsView daily={daily} loading={loading} entry={inspectionEntry} focusIssue={inspectionFocus} focusArea={areaFocus}
       onRefresh={refreshInspection} onOpenRecordings={openRecordings} />}
     {subview === 'coupons' && <ManagerCouponRedeemView initialToken={couponToken} onBack={() => setSubview(null)} onOpenHistory={() => setSubview('coupon-history')} />}
     {subview === 'coupon-history' && <ManagerCouponHistoryView />}

@@ -210,7 +210,7 @@ def _daily_view(db: Session, checkin: DailyStoreCheckin | None, business_date: d
             followups = history[root.id]
             last = latest_review(root, followups)
             issues[photo.id] = {
-                "id": root.id, "business_date": day.business_date, "area": photo.area,
+                "id": root.id, "business_date": day.business_date, "area": photo.area, "slot": photo.slot,
                 "label": CHECKLISTS[3][photo.area], "status": issue_status(last),
                 "expected_review_id": last.id, "original": root.result, "original_media": _media_view(media),
                 "last_review": review_view(last), "followup_count": len(followups),
