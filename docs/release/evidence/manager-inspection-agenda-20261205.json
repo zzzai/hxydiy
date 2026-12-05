@@ -1,0 +1,79 @@
+{
+  "release_id": "server-fe4126b3f6d0-1796458899",
+  "source_sha": "fe4126b3f6d0ab96e4989194696e12a5ea335edf",
+  "previous_release": "server-551611cdd151-1796402977",
+  "verified_at": "2026-12-05 16:29 Asia/Shanghai",
+  "entry": "企微 → 荷小悦门店管理中台 → 今日 → 本班安排 → 区域巡检",
+  "acceptance": {
+    "mobile_browser": 20,
+    "widths": [
+      320,
+      360,
+      390,
+      430,
+      768
+    ],
+    "admin_tests": 339,
+    "backend": "1707 passed, 62 skipped, 15 warnings, 105 subtests passed in 307.85s (0:05:07)",
+    "inspection_database": "37 passed, 1 warning in 21.03s",
+    "release_contracts": "42 passed, 27 subtests passed in 1.65s",
+    "frontend_build": "passed",
+    "proofs": [
+      "Daily missing areas and remediation photos use separate counts",
+      "Two shots in one area on the same date resolve independently",
+      "Recapture updates exactly one root; review and closure preserve original",
+      "Original notification links and read-only history",
+      "Published manager chunk SHA-256 matched HTTPS response"
+    ]
+  },
+  "baseline": {
+    "schema_revision": "20261204_store_returns",
+    "tables": {
+      "daily_store_checkins": {
+        "count": 13,
+        "sha256": "89423b5d878f1cbe1be12e0a328c2bf0084248e88f0d9f46e64dcbb3d8dc5676"
+      },
+      "daily_area_photos": {
+        "count": 23,
+        "sha256": "d67be9c09c2dc1692c284a9c64953c4eac2d3faf28bd559a69b86849d717ed3c"
+      },
+      "daily_area_photo_reviews": {
+        "count": 24,
+        "sha256": "d9499e83c4a0915d790fee38dbb60ac0644aaca87fdf599a0d7b5e6119ba9e32"
+      },
+      "inspection_followups": {
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "inspection_deliveries": {
+        "count": 6,
+        "sha256": "e2ce997bd091020178766a900c71044f7ca53ecbdffcd5f8c8f59a8e99f926c8"
+      }
+    },
+    "old_data_checks": "all five matched before and after"
+  },
+  "protection": {
+    "backup_sha256": "aea5ecd20173f1fffcec8163483df7e4c22107fda85d4bbbfb9a24534e959439",
+    "backup_and_isolated_restore": "passed"
+  },
+  "browser_report_sha256": "147f73fa4a2c43a111f36a7a76094c723f612f3245ad82fd5ddb70ec2c84b7c0",
+  "preview_sha256": "aa6a6566295f43cd4b431fa3862d5a5d012a04a54e4b893a105a1ed3e37d5052",
+  "public_entry": {
+    "/": [
+      "index-B4-XVoWc.js"
+    ],
+    "/admin/": [
+      "index-CPJcSAt9.js"
+    ],
+    "/technician/": [
+      "index-CPJcSAt9.js"
+    ],
+    "/technician/store": [
+      "index-CPJcSAt9.js"
+    ]
+  },
+  "public_chunks": [
+    "/admin/assets/index-CPJcSAt9.js"
+  ],
+  "field_acceptance": "WeCom device and physical camera not exercised for this release."
+}
