@@ -96,3 +96,6 @@
 @media (prefers-reduced-motion: reduce) { .manager-jade *, .manager-jade *::before { transition: none !important; scroll-behavior: auto !important; } }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .manager-jade .manager-p0-nav { background: white; backdrop-filter: none; -webkit-backdrop-filter: none; } }
 @media (max-width: 350px) { .manager-mobile-app:has(.manager-jade) .technician-mobile-content { padding-inline: 11px; } .jade-title h1 { font-size: 29px; } .jade-focus,.jade-coach { padding: 15px; } }
+
+.manager-mobile-app:has(.manager-jade) .technician-mobile-header .manager-header-handoff { background: transparent; color: #185d44; padding: 0 10px; border: 0; border-radius: 14px; font-weight: 570; }
+.manager-jade .manager-p0-nav button.active .anticon { background: transparent; box-shadow: none; }

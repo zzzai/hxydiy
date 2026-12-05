@@ -46,22 +46,22 @@ export default function ManagerTeamHome({ staffId, storeId, enabled, training, g
   const incomplete = new Set(today.filter(row => !completedPlan(row, stageMap)).map(row => row.staffId));
   const ready = !!(onsite || goal);
   return <div className="jade-page"><header className="jade-title"><h1>技师</h1></header>
-    <section className="jade-coach"><span className="jade-kicker">{ready ? <TeamOutlined/> : <CheckCircleOutlined/>}现场复评</span>
+    <section className="jade-coach"><span className="jade-kicker">{ready ? <TeamOutlined aria-hidden="true" /> : <CheckCircleOutlined aria-hidden="true" />}现场复评</span>
       <h2>{onsite ? title(onsite) : goal?.course_title || (!enabled ? '本店带教' : error ? '复评进度暂未加载' : data ? '今天没有待复评' : '正在读取复评安排…')}</h2>
       {onsite ? <><p>{onsite.staffName} 已完成复测，等待店长现场观察。</p><ol className="jade-steps"><li>首次答题</li><li>隔日复测</li><li>现场复评</li></ol>
-        <button className="jade-primary" onClick={() => learning(onsite)}>开始现场复评 <RightOutlined/></button></>
-        : goal ? <><p>{goal.action}</p><button className="jade-primary" onClick={() => open('/store/training?goal=' + encodeURIComponent(goal.id))}>查看复评目标 <RightOutlined/></button></>
-        : training && <button className="jade-link" onClick={() => open('/store/training')}>查看训练计划 <RightOutlined/></button>}</section>
+        <button className="jade-primary" onClick={() => learning(onsite)}>开始现场复评 <RightOutlined aria-hidden="true" /></button></>
+        : goal ? <><p>{goal.action}</p><button className="jade-primary" onClick={() => open('/store/training?goal=' + encodeURIComponent(goal.id))}>查看复评目标 <RightOutlined aria-hidden="true" /></button></>
+        : training && <button className="jade-link" onClick={() => open('/store/training')}>查看训练计划 <RightOutlined aria-hidden="true" /></button>}</section>
     <div className="jade-section-head"><h2>今日学习</h2>{data && <button className="jade-link" aria-pressed={onlyIncomplete} onClick={() => filter(!onlyIncomplete)}>{onlyIncomplete ? '显示全部' : '只看未完成'}</button>}</div>
     <section className="jade-paper">{!enabled ? <p className="jade-note">本店尚未开放正式日课。</p> : error ? <p className="jade-note" role="alert">学习进度未加载 <button className="jade-link" onClick={() => setRevision(n => n + 1)}>重新读取</button></p>
       : !data ? <p className="jade-note" role="status">正在读取本店日课…</p> : <>
         <div className="jade-caption"><span>{people.size ? (people.size - incomplete.size) + ' / ' + people.size + ' 人完成日课' : '今日尚未排课'}</span><span>{data.date}</span></div>
         {selected.map(item => { const row = data.board.get(item.dailyPlanId!); return <button key={item.id} className="jade-row" onClick={() => learning(item)}>
           <span><strong>{item.staffName}</strong><small>{title(item)} · {item.practiceVersion && row ? cycleLabels[row.stage] : progressLabel(item)}</small></span>
-          <span className="jade-row-end">{row && row.today_seconds > 0 && <small>{studyTime(row.today_seconds)}</small>}<RightOutlined/></span></button>; })}
+          <span className="jade-row-end">{row && row.today_seconds > 0 && <small>{studyTime(row.today_seconds)}</small>}<RightOutlined aria-hidden="true" /></span></button>; })}
         {today.length > 0 && selected.length === 0 && <p className="jade-note">今天已安排的日课都已完成。</p>}</>}</section>
     <div className="jade-actions">{enabled && <button onClick={() => learning()}>每日安排与错题</button>}
       {training && <button onClick={() => open('/store/training')}>记带教观察</button>}</div>
-    <button className="jade-row jade-paper" onClick={weekly}><span>本周学习与考核</span><RightOutlined/></button>
+    <button className="jade-row jade-paper" onClick={weekly}><span>本周学习与考核</span><RightOutlined aria-hidden="true" /></button>
   </div>;
 }

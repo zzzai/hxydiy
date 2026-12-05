@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { WorkbenchAccess } from './workbenchAccess';
 import { Button, Input, Modal, message } from 'antd';
@@ -7,6 +7,7 @@ import { createHalfPriceCouponLink, getManagerDaily, getStaff } from '../api';
 import { createCouponPoster } from './couponPoster';
 import { parseInspectionId, takeManagerPendingInspection, parseManagerReview, takeManagerPendingOrder, takeManagerPendingReview, type PendingReview } from '../wecomSession';
 import { useTechnicianSession } from './useTechnicianSession';
+import { ManagerStoreNameContext } from './TechnicianMobileShell';
 import ManagerMemberHome, { type MemberSection } from './ManagerMemberHome';
 import ManagerTeamHome from './ManagerTeamHome';
 import ManagerStoreHome from './ManagerStoreHome';
@@ -54,6 +55,10 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
   const [supplyProduct, setSupplyProduct] = useState<string>();
   const [supplyPanel, setSupplyPanel] = useState<'stock' | 'orders'>('stock');
   const agenda = useManagerAgenda(staffId, storeId, !!workbenchAccess?.value?.training, !subview || subview === 'handoff' || subview === 'weekly');
+  const identifyStore = useContext(ManagerStoreNameContext);
+  useEffect(() => {
+    if (agenda.snapshot?.store_id === storeId && agenda.snapshot.staff_id === staffId && agenda.snapshot.store_name) identifyStore(agenda.snapshot.store_name);
+  }, [identifyStore, agenda.snapshot, storeId, staffId]);
   const tasks = managerAgenda(agenda.snapshot, agenda.team?.technicians ?? [], agenda.goals, agenda.supply);
   const openExternal = (path: string) => {
     const origin = { managerScope: staffId + '/' + storeId, tab, section, memberSection, subview };

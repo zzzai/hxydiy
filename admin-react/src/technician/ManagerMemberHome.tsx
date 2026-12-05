@@ -36,7 +36,7 @@ function MemberInsights({storeId}: {storeId: number}) {
   return <>{page.coverage && <p className="jade-note">消费资料 {page.coverage.start} 至 {page.coverage.through}{!page.coverage.complete && ' · 资料覆盖有限'}</p>}
     {!page.items.length && <p className="jade-note">本店暂无可分析的在用来源卡。</p>}
     {page.items.map(item => <details className="jade-member-row" key={item.id}><summary><div><strong>{item.member}</strong>
-      <small>{item.cards.map(c => cardNames[c] || c).join(' / ')} · {stages[item.stage]}</small></div><RightOutlined/></summary>
+      <small>{item.cards.map(c => cardNames[c] || c).join(' / ')} · {stages[item.stage]}</small></div><RightOutlined aria-hidden="true" /></summary>
       <div className="jade-facts"><strong>{strategies[item.strategy]}</strong>
         <p>{item.stage === 'unavailable' ? '账单归属有冲突，暂缓依据消费制定策略。' : item.latest
           ? '本期有 ' + item.visit_days + ' 个可核实的消费日，最近一次为 ' + item.latest + '。'
@@ -66,20 +66,20 @@ export default function ManagerMemberHome({storeId, section, change, commitments
       <button onClick={redeem}>核验券码</button><button disabled={couponBusy} onClick={createCoupon}>生成领券海报</button></div>
       <ManagerCouponHistoryView embedded /></> : <>
       <div className="jade-section-head"><h2>今日跟进 {permitted && due && <small>{due.length} 项</small>}</h2>
-        <button className="jade-link" aria-expanded={search} onClick={() => setSearch(!search)}><SearchOutlined/>{search ? '收起搜索' : '搜索会员'}</button></div>
+        <button className="jade-link" aria-expanded={search} onClick={() => setSearch(!search)}><SearchOutlined aria-hidden="true" />{search ? '收起搜索' : '搜索会员'}</button></div>
       {search && <ManagerMemberLookup storeId={storeId}/>}
       <section className="jade-paper">{error ? <p className="jade-note" role="alert">跟进名单暂未加载 <button className="jade-link" onClick={retry}>重试</button></p>
         : permitted === false ? <p className="jade-note">当前账号未开放本店回访。</p>
         : !due || permitted == null ? <p className="jade-note" role="status">正在读取本店跟进安排…</p>
         : due.length ? due.map(item => <button key={item.id} className="jade-row" onClick={() => openTask(item.id)}>
-          <span><strong>{item.member_label}</strong><small>{item.reason} · {displayTime(item.due_at!)}</small></span><RightOutlined/></button>)
+          <span><strong>{item.member_label}</strong><small>{item.reason} · {displayTime(item.due_at!)}</small></span><RightOutlined aria-hidden="true" /></button>)
         : <p className="jade-note">今天没有到期的服务约定。</p>}
-        {permitted && <button className="jade-row" onClick={followups}><span>全部服务约定</span><RightOutlined/></button>}</section>
-      {permitted && <><div className="jade-section-head"><h2>会员分层与策略</h2><button className="jade-link" aria-expanded={analysis} onClick={() => setAnalysis(!analysis)}>{analysis ? '收起' : '查看分析'} <RightOutlined/></button></div>
+        {permitted && <button className="jade-row" onClick={followups}><span>全部服务约定</span><RightOutlined aria-hidden="true" /></button>}</section>
+      {permitted && <><div className="jade-section-head"><h2>会员分层与策略</h2><button className="jade-link" aria-expanded={analysis} onClick={() => setAnalysis(!analysis)}>{analysis ? '收起' : '查看分析'} <RightOutlined aria-hidden="true" /></button></div>
         {analysis && <section className="jade-paper"><MemberInsights storeId={storeId}/></section>}</>}
-      <div className="jade-section-head"><h2>发送与回店</h2><button className="jade-link" aria-expanded={delivery} onClick={() => setDelivery(!delivery)}>{delivery ? '收起' : '查看记录'} <RightOutlined/></button></div>
+      <div className="jade-section-head"><h2>发送与回店</h2><button className="jade-link" aria-expanded={delivery} onClick={() => setDelivery(!delivery)}>{delivery ? '收起' : '查看记录'} <RightOutlined aria-hidden="true" /></button></div>
       <section className="jade-paper"><div className="jade-stats"><div><small>营销短信</small><strong>未启用</strong></div><div><small>发送后回店</small><strong aria-label="无可归因记录">—</strong></div></div>
         {delivery && <p className="jade-note">暂无本系统的营销短信回执，回店次数无法归因到短信。</p>}</section>
-      <button className="jade-row jade-paper" onClick={reviews}><span>顾客评价</span><RightOutlined/></button></>}
+      <button className="jade-row jade-paper" onClick={reviews}><span>顾客评价</span><RightOutlined aria-hidden="true" /></button></>}
   </div>;
 }

@@ -193,7 +193,7 @@ client.defaults.adapter = async config => {
   }
   if (method === 'get' && path === '/admin/v2/manager/today') {
     const staff = getStaff()!;
-    const snapshot = {staff_id: staff.id, store_id: staff.store_id, business_date: inspectionDay, as_of: inspectionDay + 'T10:00:00+08:00',
+    const snapshot = {staff_id: staff.id, store_id: staff.store_id, store_name:staff.store_name, business_date: inspectionDay, as_of: inspectionDay + 'T10:00:00+08:00',
       areas: inspectionAreas.filter(a => !a.photos.length).map(({key,label}) => ({key,label})),
       checklist: inspectionAreas.map(area => ({key:area.key,label:area.label,group:area.group === 'spa_rooms' ? 'spa' : 'public',photographed:!!area.photos.length})),
       issues: staff.store_id === 1 ? backlogIssues.map(issue => ({id:issue.id,area:issue.area,label:issue.label,status:issue.status,...issue.original})) : [],

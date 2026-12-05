@@ -39,20 +39,20 @@ export default function ManagerStoreHome({storeId, agenda, recording, inspect, s
   const rows = new Map(inventory?.rows.map(row => [row.code, row]));
   const products = supply?.available ? supply.products : [];
   const covers = [...products].sort((a, b) => Number(rows.get(b.code)?.state === 'low') - Number(rows.get(a.code)?.state === 'low')).slice(0, 2);
-  return <div className="jade-page"><header className="jade-title"><h1>门店</h1><button className="jade-link" onClick={business}>门店事务 <RightOutlined/></button></header>
+  return <div className="jade-page"><header className="jade-title"><h1>门店</h1><button className="jade-link" onClick={business}>门店事务 <RightOutlined aria-hidden="true" /></button></header>
     <RecordingEntry agenda={agenda} open={recording}/>
-    <div className="jade-section-head"><h2>区域巡检</h2><button className="jade-link" aria-label="全部区域巡检" onClick={() => inspect()}>{checklist ? '全部 ' + checklist.length + ' 区' : '全部巡检'} <RightOutlined/></button></div>
+    <div className="jade-section-head"><h2>区域巡检</h2><button className="jade-link" aria-label="全部区域巡检" onClick={() => inspect()}>{checklist ? '全部 ' + checklist.length + ' 区' : '全部巡检'} <RightOutlined aria-hidden="true" /></button></div>
     <section className="jade-paper" aria-label="区域巡检安排">{checklist ? (['public','spa'] as const).map(group => {
       const areas = checklist.filter(area => area.group === group);
       if (!areas.length) return null;
-      return <details className="jade-area-group" key={group}><summary><span className="jade-group-icon"><AppstoreOutlined/></span><span><strong>{group === 'spa' ? 'SPA 房' : '公共区域'}</strong>
-        <small>{areas.map(area => area.label).join('、')}</small></span><span className="jade-counter">{areas.filter(area => area.photographed).length} / {areas.length}</span><RightOutlined/></summary>
-        {areas.map(area => <button className="jade-row" key={area.key} onClick={() => inspect(area.key)}><span>{area.label}</span><span className="jade-row-end">{area.photographed ? '已拍' : '待拍'} <RightOutlined/></span></button>)}</details>;
+      return <details className="jade-area-group" key={group}><summary><span className="jade-group-icon"><AppstoreOutlined aria-hidden="true" /></span><span><strong>{group === 'spa' ? 'SPA 房' : '公共区域'}</strong>
+        <small>{areas.map(area => area.label).join('、')}</small></span><span className="jade-counter">{areas.filter(area => area.photographed).length} / {areas.length}</span><RightOutlined aria-hidden="true" /></summary>
+        {areas.map(area => <button className="jade-row" key={area.key} onClick={() => inspect(area.key)}><span>{area.label}</span><span className="jade-row-end">{area.photographed ? '已拍' : '待拍'} <RightOutlined aria-hidden="true" /></span></button>)}</details>;
     }) : <p className="jade-note" role="status">{agenda.errors.includes('回访与巡检') ? '区域清单未加载' : '正在读取本店清单…'}</p>}
-    {checklist && agenda.snapshot && agenda.snapshot.areas.length > 0 && <button className="jade-row" onClick={() => inspect(undefined, undefined, 'missing')}><span>{agenda.snapshot.areas.length} 个区域待拍</span><span className="jade-row-end">去拍摄 <RightOutlined/></span></button>}
-    {Boolean(repairs) && <button className="jade-row" onClick={() => inspect(undefined, undefined, 'actions')}><span><strong>整改与补拍</strong><small>{regionCount} 个区域 · {[fixes && fixes + ' 张需整改', repairs! > fixes && (repairs! - fixes) + ' 张需补拍'].filter(Boolean).join(' · ')}</small></span><span className="jade-row-end">去处理 <RightOutlined/></span></button>}
-    {Boolean(reviews) && <button className="jade-row" onClick={() => inspect(undefined, undefined, 'progress')}><span>复查进度</span><span className="jade-row-end">{reviews} 张 <RightOutlined/></span></button>}</section>
-    <div className="jade-section-head"><h2>区域货架</h2><button className="jade-link" onClick={() => shelf()}>看全部货品 <RightOutlined/></button></div>
+    {checklist && agenda.snapshot && agenda.snapshot.areas.length > 0 && <button className="jade-row" onClick={() => inspect(undefined, undefined, 'missing')}><span>{agenda.snapshot.areas.length} 个区域待拍</span><span className="jade-row-end">去拍摄 <RightOutlined aria-hidden="true" /></span></button>}
+    {Boolean(repairs) && <button className="jade-row" onClick={() => inspect(undefined, undefined, 'actions')}><span><strong>整改与补拍</strong><small>{regionCount} 个区域 · {[fixes && fixes + ' 张需整改', repairs! > fixes && (repairs! - fixes) + ' 张需补拍'].filter(Boolean).join(' · ')}</small></span><span className="jade-row-end">去处理 <RightOutlined aria-hidden="true" /></span></button>}
+    {Boolean(reviews) && <button className="jade-row" onClick={() => inspect(undefined, undefined, 'progress')}><span>复查进度</span><span className="jade-row-end">{reviews} 张 <RightOutlined aria-hidden="true" /></span></button>}</section>
+    <div className="jade-section-head"><h2>区域货架</h2><button className="jade-link" onClick={() => shelf()}>看全部货品 <RightOutlined aria-hidden="true" /></button></div>
     {error && <p className="jade-note" role="alert">{error} <button className="jade-link" onClick={() => setAttempt(n => n + 1)}>重试</button></p>}
     {supply?.stale && <p className="jade-note">供货资料更新延迟，以下为上次同步的目录。</p>}
     {covers.length > 0 ? <div className="jade-products">{covers.map(product => {
@@ -60,9 +60,9 @@ export default function ManagerStoreHome({storeId, agenda, recording, inspect, s
       const amount = !row ? '库存待读取' : row.state === 'return_check' ? stateNames.return_check : row.estimate != null && row.rule ? '估余 ' + qty(row.estimate) + ' ' + row.rule.stock_unit
         : row.count_id && row.counted != null ? '实盘 ' + qty(row.counted) + ' ' + (row.counted_unit || product.unit) : '尚未实盘';
       return <button key={product.code} onClick={() => shelf(product.code)}><span className="jade-product-art">
-        {product.image?.startsWith('data:image/webp;base64,') ? <img src={product.image} alt="" loading="lazy"/> : <InboxOutlined/>}</span>
+        {product.image?.startsWith('data:image/webp;base64,') ? <img src={product.image} alt="" loading="lazy"/> : <InboxOutlined aria-hidden="true" />}</span>
         <span className="jade-product-copy"><small>{row?.rule?.area || row?.last_rule?.area || product.category || '本店货品'}</small><strong>{product.name}</strong><span>{amount}</span></span></button>;
     })}</div> : !error && <p className="jade-note">{!supply ? '正在读取本店货品…' : supply.available ? '供货目录暂无商品。' : '本店尚未接入供货目录。'}</p>}
-    <button className="jade-row jade-paper" onClick={orders}><span><strong>采购与收货</strong><small>核对供货单、到货和退货记录</small></span><RightOutlined/></button>
+    <button className="jade-row jade-paper" onClick={orders}><span><strong>采购与收货</strong><small>核对供货单、到货和退货记录</small></span><RightOutlined aria-hidden="true" /></button>
   </div>;
 }

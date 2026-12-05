@@ -29,10 +29,13 @@ def today(request: Request, response: Response, authorization: str | None = Head
     store_id = _staff_store_id(staff)
     if request.query_params:
         raise HTTPException(422, "门店与日期由当前身份确定")
+    store = db.get(Store, store_id)
+    if store is None:
+        raise HTTPException(404, "门店不存在")
     day = _today()
     checkin = _checkin(db, store_id, staff.id, day, create=False)
     version = (_checklist_version(checkin, day) if checkin else
-               new_checklist_version(db.scalar(select(Store.store_code).where(Store.id == store_id))))
+               new_checklist_version(store.store_code))
     seen = set()
     if checkin:
         seen.update(db.scalars(select(DailyAreaPhoto.area).join(MediaAsset, MediaAsset.id == DailyAreaPhoto.media_id)
@@ -80,7 +83,7 @@ def today(request: Request, response: Response, authorization: str | None = Head
             if grant:
                 followups.append(member_followups.summary(db, task, grant, actor))
 
-    return {"staff_id": staff.id, "store_id": store_id, "business_date": day, "as_of": member_followups.now(), "areas": areas,
+    return {"staff_id": staff.id, "store_id": store_id, "store_name": store.name, "business_date": day, "as_of": member_followups.now(), "areas": areas,
             "checklist": checklist, "issues": issues, "followups_available": actor is not None, "followups": followups}
 
 

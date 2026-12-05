@@ -64,6 +64,6 @@
 
 ### 店长四页中的只读视图
 
-`GET /admin/v2/manager/today` 的 `checklist` 按当天清单版本返回每个区域的 key、label、group（public 或 spa）及 photographed。一个区域有多张照片时只计一个已拍区域。历史整改继续按原照片和区域分别计数。门店、营业日由登录身份和服务端确定，读取不会创建日报。
+`GET /admin/v2/manager/today` 返回当前门店确认名称 `store_name`。`checklist` 按当天清单版本返回每个区域的 key、label、group（public 或 spa）及 photographed。一个区域有多张照片时只计一个已拍区域。历史整改继续按原照片和区域分别计数。门店、营业日由登录身份和服务端确定，读取不会创建日报。
 
 `GET /admin/v2/manager/member-insights` 仅接受本店在岗店长及已开放回访的门店，支持 offset、limit。聚合已归属的正常服务消费日，校验来源凭据、账单内容和归属冲突。无完整区间或单据冲突时仅观察。服务约定优先，停止联系的顾客不进入运营名单。接口只读，响应只提供脱敏称呼、卡类、可见消费日和策略。短信发送与回店归因需独立渠道回执。
