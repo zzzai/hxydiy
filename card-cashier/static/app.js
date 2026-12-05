@@ -1396,13 +1396,14 @@ function receiptFigure(url) {
   link.rel = "noopener";
   const placeholder = el("span", "小票加载中…", "receipt-loading");
   const image = el("img");
-  image.src = url;
   image.alt = "原始小票";
   image.loading = "eager";
   image.addEventListener("load", () => placeholder.remove());
   image.addEventListener("error", () => {
     placeholder.textContent = "小票加载失败，点此查看原图";
   });
+  image.src = url;
+  if (image.complete && image.naturalWidth) placeholder.remove();
   link.append(placeholder, image);
   return link;
 }
@@ -1474,6 +1475,16 @@ async function historyPage(append) {
     row.dataset.receiptId = x.id;
     const lines = details(x.parent ? "获批的完整项目清单" : "原始项目明细", x.items);
     lines.open = false;
+    const actions = el("div", undefined, "record-actions");
+    actions.append(receiptPrintLink(x.id));
+    if (x.has_receipt_image) {
+      const link = el("a", "查看原图", "report-link");
+      link.href = x.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
+      actions.append(link, el("span", "小票已核验", "record-verified"));
+    } else {
+      actions.append(button("补传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
+      actions.append(el("span", "小票待补", "record-pending"));
+    }
     row.append(
       el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id + "　" + money(x.amount)),
       el(
@@ -1488,17 +1499,9 @@ async function historyPage(append) {
       el("div", "扣前 " + money(x.before) + "　扣后 " + money(x.after)),
       el("small", "核验：" + x.verification + "　扣款来源：" + (x.gift ? "本卡赠送金" : "主卡本金")),
       lines,
-      receiptPrintLink(x.id),
-      x.has_receipt_image ? (() => {
-        const wrap = el("div", undefined, "receipt-block");
-        wrap.append(receiptFigure(x.receipt_image_url));
-        const link = el("a", "查看原图", "report-link");
-        link.href = x.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
-        wrap.append(link);
-        return wrap;
-      })() : button("补传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"),
-    x.has_receipt_image ? "" : el("small", "小票待补", "attention"),
+      actions,
     );
+    if (x.has_receipt_image) row.append(receiptFigure(x.receipt_image_url));
     if (x.gift) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {
       const meta = x.manual_meta || {};
