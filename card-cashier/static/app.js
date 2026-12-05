@@ -1280,15 +1280,28 @@ async function loadOverview() {
     const data = await api("admin/overview");
     $("overview-date").textContent = data.date + " · 全店";
     const cards = [
-      ["今日扣款", data.today_count + " 笔", money(data.today_amount)],
-      ["小票待补", data.pending_receipts + " 笔", "需要补传小票"],
-      ["会员认领", data.pending_claims + " 条", "待处理"],
-      ["更正申请", data.pending_requests + " 条", "待审核"],
+      ["今日扣款", data.today_count + " 笔", money(data.today_amount), "history"],
+      ["小票待补", data.pending_receipts + " 笔",
+        data.overdue_receipts ? "超 24 小时 " + data.overdue_receipts + " 笔" : "需要补传小票", "pending"],
+      ["会员认领", data.pending_claims + " 条", "待处理", "manual"],
+      ["更正申请", data.pending_requests + " 条", "待审核", "requests"],
     ];
     stats.replaceChildren();
-    for (const [label, value, hint] of cards) {
-      const card = el("div", undefined, "overview-card");
+    for (const [label, value, hint, target] of cards) {
+      const card = el("button", undefined, "overview-card");
+      card.type = "button";
       card.append(el("span", label), el("strong", value), el("small", hint));
+      card.addEventListener("click", () => {
+        if (target === "pending") {
+          openTab("history").then(() => {
+            ui.historyReceiptPending = true;
+            $("history-pending-receipt").setAttribute("aria-pressed", "true");
+            historyPage(false);
+          });
+        } else {
+          openTab(target);
+        }
+      });
       stats.append(card);
     }
     recent.replaceChildren();
@@ -1519,6 +1532,14 @@ async function historyPage(append) {
   const box = $("history-rows");
   const r = await readList("history", "history?" + query, append, () => seq === ui.historySeq);
   if (!r) return;
+  const summary = $("history-summary");
+  if (r.summary) {
+    summary.textContent = "当前 " + r.summary.count + " 笔 · 合计 " + money(r.summary.amount) +
+      " · 待补小票 " + r.summary.pending_receipts + " 笔";
+    summary.hidden = false;
+  } else {
+    summary.hidden = true;
+  }
   if (!r.items.length && !append)
     box.append(
       el(

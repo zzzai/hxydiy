@@ -42,6 +42,10 @@ def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
     rows = db.execute("""SELECT d.id,d.root_id,d.created,COALESCE(os.username,s.username) AS username,c.tail,d.before_amount,d.amount,d.after_amount,
         gt.external_paid,gt.note AS gift_note,d.lines,COALESCE(m.id,md.id) AS manual_id,
         COALESCE(v.username,a.username,mad.username) AS approver,u.username AS requester,
+        md.evidence_ref AS manual_evidence_ref,md.reason AS manual_reason,
+        mm.bill_no AS manual_bill_no,mm.hand_tag AS manual_hand_tag,mm.room AS manual_room,
+        mm.technician AS manual_technician,mm.payment_label AS manual_payment_label,mm.note AS manual_note,
+        CASE WHEN EXISTS(SELECT 1 FROM receipt_scans rs WHERE rs.order_key=d.request_key) THEN 1 ELSE 0 END AS has_receipt_image,
         CASE WHEN d.root_id IS NULL THEN
             (SELECT last.proposed FROM requests last WHERE last.debit_id=d.id AND last.status='approved' ORDER BY last.id DESC LIMIT 1)
         END AS final_items,
@@ -53,6 +57,7 @@ def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
         LEFT JOIN pin_authorizations p ON p.order_key=d.request_key
         JOIN staff s ON s.id=d.staff_id LEFT JOIN manual_sales m ON m.order_key=d.request_key
         LEFT JOIN manual_debits md ON md.order_key=d.request_key LEFT JOIN staff mad ON mad.id=md.admin_id
+        LEFT JOIN manual_debit_meta mm ON mm.order_key=d.request_key
         LEFT JOIN staff a ON a.id=m.reviewer LEFT JOIN debits root ON root.id=d.root_id
         LEFT JOIN staff os ON os.id=root.staff_id LEFT JOIN requests r ON r.extra_debit=d.id
         LEFT JOIN staff v ON v.id=r.reviewer LEFT JOIN staff u ON u.id=r.requester WHERE """ + where + " ORDER BY d.id DESC", args)
@@ -70,6 +75,16 @@ def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
             entry["changes"] = line_summary(entry["items"])
         yield entry
 
+
+def summarize(db, staff, conditions=(), extra_args=()):
+    where, args = scope(staff, list(conditions), list(extra_args))
+    count, amount = db.execute(
+        "SELECT COUNT(*),COALESCE(SUM(d.amount),0) FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where,
+        args).fetchone()
+    pending = db.execute(
+        "SELECT COUNT(*) FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where +
+        " AND NOT EXISTS(SELECT 1 FROM receipt_scans rs WHERE rs.order_key=d.request_key)", args).fetchone()[0]
+    return {"count": count, "amount": amount, "pending_receipts": pending}
 
 def yuan(fen):
     return ("-" if fen < 0 else "") + f"{abs(fen) // 100}.{abs(fen) % 100:02d}"
@@ -126,7 +141,9 @@ def export_csv(db, staff, query, exact=False, *, conditions=(), extra_args=()):
     try:
         writer = csv.writer(text)
         writer.writerow(["单号", "类型", "关联原单", "交易时间", "卡尾号", "经手收银员", "核验方式",
-                         "批准人", "扣前余额（元）", "实际扣款（元）", "扣后余额（元）", "本次项目变化", "更正申请人", "更正后的完整项目（供核对）", "扣款来源", "另收金额（元）", "收银备注"])
+                         "批准人", "扣前余额（元）", "实际扣款（元）", "扣后余额（元）", "本次项目变化", "更正申请人",
+                         "更正后的完整项目（供核对）", "扣款来源", "另收金额（元）", "收银备注",
+                         "结账单号", "手牌号", "房间", "技师", "付款门店", "核销说明", "小票状态"])
         for r in rows:
             writer.writerow([r["id"], "补扣" if r["root_id"] else "消费", r["root_id"] or "",
                              r["created"], "尾号 " + r["tail"], sheet_text(r["username"]),
@@ -134,7 +151,11 @@ def export_csv(db, staff, query, exact=False, *, conditions=(), extra_args=()):
                              yuan(r["before_amount"]), yuan(r["amount"]), yuan(r["after_amount"]), r["changes"],
                              sheet_text(r["requester"]), r["effective_summary"],
                              "本卡赠送金" if r["gift_note"] else "主卡本金",
-                             yuan(r["external_paid"]) if r["gift_note"] else "", r["gift_note"] or ""])
+                             yuan(r["external_paid"]) if r["gift_note"] else "", r["gift_note"] or "",
+                             sheet_text(r["manual_bill_no"]), sheet_text(r["manual_hand_tag"]),
+                             sheet_text(r["manual_room"]), sheet_text(r["manual_technician"]),
+                             sheet_text(r["manual_payment_label"]), sheet_text(r["manual_reason"]),
+                             "已核验" if r["has_receipt_image"] else "待补"])
         text.flush()
     except BaseException:
         text.close()

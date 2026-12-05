@@ -456,6 +456,10 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         pending_receipts = db.execute(
             "SELECT COUNT(*) FROM debits d WHERE NOT EXISTS "
             "(SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)").fetchone()[0]
+        overdue_receipts = db.execute(
+            "SELECT COUNT(*) FROM debits d WHERE NOT EXISTS "
+            "(SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key) "
+            "AND d.created < strftime('%Y-%m-%dT%H:%M:%S', datetime('now','localtime','-1 day'))").fetchone()[0]
         pending_claims = db.execute(
             "SELECT COUNT(*) FROM member_claims WHERE status='pending'").fetchone()[0]
         pending_requests = db.execute(
@@ -463,8 +467,8 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         recent = [cashier.receipt(db, row[0]) for row in db.execute(
             "SELECT id FROM debits ORDER BY id DESC LIMIT 5").fetchall()]
         return {"date": today, "today_count": count, "today_amount": amount,
-                "pending_receipts": pending_receipts, "pending_claims": pending_claims,
-                "pending_requests": pending_requests, "recent": recent}
+                "pending_receipts": pending_receipts, "overdue_receipts": overdue_receipts,
+                "pending_claims": pending_claims, "pending_requests": pending_requests, "recent": recent}
 
     @api("history")
     def history(db, staff):
@@ -473,9 +477,13 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             raise RuleError("分页位置无效")
         conditions, args = ledger_reports.search_filter(*record_filter())
         extra, extra_args = history_filters()
+        base_conditions, base_args = [*conditions, *extra], [*args, *extra_args]
         limit = 5 if request.args.get("recent") == "1" else 30
-        return receipt_page(db, staff, [*conditions, *extra, "d.id<?"], [*args, *extra_args, before],
-                            limit, exact="id" in request.args)
+        result = receipt_page(db, staff, [*base_conditions, "d.id<?"], [*base_args, before],
+                              limit, exact="id" in request.args)
+        if request.args.get("recent") != "1":
+            result["summary"] = ledger_reports.summarize(db, staff, base_conditions, base_args)
+        return result
 
     def history_filters():
         conditions, args = [], []
