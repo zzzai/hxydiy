@@ -280,6 +280,11 @@
                 </button>
                 <div id="admin-manual" hidden>
                   <p class="muted">先扣主卡本金，本金为 0 后才扣赠送金。使用前必须核对店长签字小票，扣款会写入审计。</p>
+                  <label>上传结账小票
+                    <input id="admin-receipt-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" />
+                  </label>
+                  <button type="button" class="soft wide" id="admin-receipt-scan">识别小票并填入</button>
+                  <p id="admin-scan-status" role="status" hidden></p>
                   <label>凭证编号或线索
                     <input id="admin-evidence-ref" maxlength="160" placeholder="例如：结账单号 905824" />
                   </label>

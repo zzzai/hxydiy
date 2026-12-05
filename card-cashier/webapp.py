@@ -7,10 +7,11 @@ import os
 import secrets
 import sqlite3
 import time
+import uuid
 from functools import wraps
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, redirect, request, send_file, send_from_directory
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import cashier
@@ -21,6 +22,8 @@ import manual_sales
 import member_claims
 import member_profile
 import phonebook
+import receipt_scan
+import receipt_storage
 import sms
 from catalog import RuleError, calculate, menu_items
 
@@ -48,7 +51,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     origin = origin or os.environ.get("CARD_ORIGIN", "https://hexiaoyue.com")
     key = (state / "lookup.key").read_bytes()
     dummy = generate_password_hash(secrets.token_urlsafe(24))
-    app.config["MAX_CONTENT_LENGTH"] = 16384
+    app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 
     @app.before_request
     def verify_origin():
@@ -323,6 +326,48 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     def apply_manual(db, staff):
         return manual_sales.submit(db, key, staff, payload("card", "items", "before", "expected_total", "key",
                                                            "no_phone", "evidence_type", "evidence_ref"))
+
+    @api("receipts/scan", post=True, roles=("cashier", "admin"), mutation=True)
+    def scan_receipt(db, staff):
+        key = (request.form.get("key") or "").strip()
+        try:
+            key = str(uuid.UUID(key))
+        except (ValueError, TypeError, AttributeError):
+            raise RuleError("小票扫描标识无效，请刷新页面") from None
+        if db.execute("SELECT 1 FROM debits WHERE request_key=?", (key,)).fetchone():
+            raise RuleError("这笔单已经扣款，不能再扫描小票", 409)
+        upload = request.files.get("receipt")
+        if upload is None:
+            raise RuleError("请选择小票照片")
+        data = upload.read(receipt_scan.MAX_BYTES + 1)
+        result = receipt_scan.scan(data)
+        kind = receipt_scan.sniff(data)
+        ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[kind]
+        object_key = "card-receipts/" + time.strftime("%Y%m%d") + "/" + key + ext
+        receipt_storage.upload(object_key, data, receipt_scan.MIME[kind])
+        db.execute("INSERT INTO receipt_scans(order_key,sha256,mime,created) VALUES(?,?,?,?) "
+                   "ON CONFLICT(order_key) DO UPDATE SET sha256=excluded.sha256,mime=excluded.mime,created=excluded.created",
+                   (key, hashlib.sha256(data).hexdigest(), receipt_scan.MIME[kind], cashier.now()))
+        db.execute("INSERT INTO receipt_objects(order_key,object_key,created) VALUES(?,?,?) "
+                   "ON CONFLICT(order_key) DO UPDATE SET object_key=excluded.object_key,created=excluded.created",
+                   (key, object_key, cashier.now()))
+        cashier.audit(db, staff["id"], "receipt_scanned", key)
+        return {**result, "key": key, "image_url": "/card/api/receipts/" + key + "/image"}
+
+    @api("receipts/<uuid:order_key>/image")
+    def receipt_image(db, staff, order_key):
+        row = db.execute("SELECT s.mime,o.object_key FROM receipt_scans s "
+                         "LEFT JOIN receipt_objects o ON o.order_key=s.order_key WHERE s.order_key=?",
+                         (str(order_key),)).fetchone()
+        if not row:
+            raise RuleError("未找到这张小票", 404)
+        if row["object_key"]:
+            return redirect(receipt_storage.signed_url(row["object_key"]), code=302)
+        ext = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}[row["mime"]]
+        found = state / "receipts" / (str(order_key) + ext)
+        if not found.is_file():
+            raise RuleError("小票文件不存在", 404)
+        return send_file(found, mimetype=row["mime"], conditional=False, etag=False, max_age=0)
 
     @api("manual-debits", post=True, roles=("cashier", "admin"), mutation=True)
     def manual_debit(db, staff):

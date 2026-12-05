@@ -221,6 +221,17 @@ CREATE TRIGGER IF NOT EXISTS manual_debit_meta_immutable BEFORE UPDATE ON manual
 BEGIN SELECT RAISE(ABORT,'immutable manual debit metadata'); END;
 CREATE TRIGGER IF NOT EXISTS manual_debit_meta_no_delete BEFORE DELETE ON manual_debit_meta
 BEGIN SELECT RAISE(ABORT,'immutable manual debit metadata'); END;
+CREATE TABLE IF NOT EXISTS receipt_scans (
+    order_key TEXT PRIMARY KEY,
+    sha256 TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipt_objects (
+    order_key TEXT PRIMARY KEY REFERENCES receipt_scans(order_key) ON DELETE CASCADE,
+    object_key TEXT NOT NULL,
+    created TEXT NOT NULL
+);
 DROP TRIGGER IF EXISTS debit_requires_sms;
 DROP TRIGGER IF EXISTS debit_requires_authorization;
 DROP TRIGGER IF EXISTS debit_requires_member_proof;

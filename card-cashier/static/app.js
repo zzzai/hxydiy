@@ -855,6 +855,11 @@ function receiptView(r) {
     el("span", (fundingText(r) || r.funding_source || "扣款") + "　·　扣后余额 " + money(r.after)),
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ") + "　" + r.verification),
     details("本单项目与金额", r.items),
+    r.has_receipt_image ? (() => {
+      const link = el("a", "查看原始小票", "report-link");
+      link.href = r.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
+      return link;
+    })() : "",
     r.manual ? el("p", "核销凭证：" + (r.manual_meta?.bill_no || r.manual.evidence_ref) +
       (r.manual_meta?.hand_tag ? "　手牌 " + r.manual_meta.hand_tag : "") +
       (r.manual_meta?.room ? "　房间 " + r.manual_meta.room : "") +
@@ -1014,6 +1019,49 @@ async function sendSaleCode() {
       ui.sending = false;
       updatePayment();
     }
+  }
+}
+async function scanReceipt() {
+  if (!["admin", "cashier"].includes(ui.user?.role) || !ui.member || !ui.cart.size || ui.busy) return;
+  const file = $("admin-receipt-file").files?.[0];
+  const status = (message) => {
+    $("admin-scan-status").textContent = message;
+    $("admin-scan-status").hidden = !message;
+    if (message) notify(message);
+  };
+  if (!file) return status("请先选择小票照片。");
+  if (file.size > 8 * 1024 * 1024) return status("小票照片不能超过 8 MB。");
+  ui.order = ui.order || crypto.randomUUID();
+  const form = new FormData();
+  form.append("receipt", file);
+  form.append("key", ui.order);
+  $("admin-receipt-scan").disabled = true;
+  status("正在识别小票，请稍候…");
+  try {
+    const response = await fetch("/card/api/receipts/scan", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Card-CSRF": ui.csrf },
+      body: form,
+    });
+    const data = await response.json().catch(() => ({ error: "识别服务返回异常" }));
+    if (!response.ok || data.error) throw new Error(data.error || "识别失败");
+    const set = (id, value) => { if (value) $(id).value = value; };
+    set("admin-evidence-ref", data.bill_no);
+    set("admin-hand-tag", data.hand_tag);
+    set("admin-room", data.room);
+    set("admin-technician", data.technician);
+    set("admin-payment-label", data.payment_label);
+    set("admin-note", data.note);
+    const total = totalOf(cartLines());
+    const parts = ["识别完成，请核对票面字段。"];
+    if (data.total_cents) parts.push("票面合计 " + money(data.total_cents) + (data.total_cents === total ? "，与本单一致" : "，与本单 " + money(total) + " 不一致"));
+    if (data.warnings?.length) parts.push("注意：" + data.warnings.join("；"));
+    status(parts.join(" "));
+  } catch (err) {
+    status(err.message || "识别失败，请手工填写");
+  } finally {
+    $("admin-receipt-scan").disabled = false;
   }
 }
 async function submitAdminManual() {
@@ -1396,6 +1444,11 @@ async function historyPage(append) {
       el("small", "核验：" + x.verification + "　扣款来源：" + (x.gift ? "本卡赠送金" : "主卡本金")),
       lines,
       receiptPrintLink(x.id),
+      x.has_receipt_image ? (() => {
+        const link = el("a", "查看原始小票", "report-link");
+        link.href = x.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
+        return link;
+      })() : "",
     );
     if (x.gift) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {
@@ -2010,6 +2063,7 @@ on("admin-manual-open", "click", () => {
   }
 });
 on("admin-manual-submit", "click", submitAdminManual);
+on("admin-receipt-scan", "click", scanReceipt);
 $("sms-code").addEventListener("input", updatePayment);
 on("confirmation", "submit", debit);
 on("recover", "click", recoverReceipt);

@@ -200,7 +200,10 @@ def receipt(db, debit_id):
     latest = None if r["root_id"] else db.execute(
         "SELECT id,status FROM requests WHERE debit_id=? ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
     funding = gifts.tender(db, r["request_key"])
+    image = db.execute("SELECT 1 FROM receipt_scans WHERE order_key=?", (r["request_key"],)).fetchone()
     return {"gift": dict(funding) if funding else None, "id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
+            "request_key": r["request_key"], "has_receipt_image": bool(image),
+            "receipt_image_url": ("/card/api/receipts/" + r["request_key"] + "/image") if image else None,
             "original_staff": r["original_staff"], "change_requester": r["change_requester"],
             "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
             "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
