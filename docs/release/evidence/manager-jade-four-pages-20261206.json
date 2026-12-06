@@ -1,0 +1,96 @@
+{
+  "release_id": "server-c9d4e8829cf9-1796542940",
+  "source_sha": "c9d4e8829cf97360373ec754d41bb09b407ae47d",
+  "previous_release": "server-fe4126b3f6d0-1796458899",
+  "verified_at": "2026-12-06 15:50 Asia/Shanghai",
+  "entry": "企业微信 → 工作台 → 荷小悦·门店管理中台",
+  "destinations": [
+    "今日",
+    "会员与券",
+    "技师",
+    "门店"
+  ],
+  "acceptance": {
+    "mobile_browser": 22,
+    "widths": [
+      320,
+      360,
+      390,
+      430,
+      768
+    ],
+    "admin_tests": 339,
+    "backend": "1710 passed, 62 skipped, 15 warnings, 105 subtests passed in 307.84s (0:05:07)",
+    "postgresql": "39 passed, 1 warning in 23.39s",
+    "release_contracts": "42 passed, 27 subtests passed in 1.29s",
+    "frozen_build": "passed",
+    "two_store_integration": "Same built assets and normal authenticated store routes on a restored copy; new synthetic staff identities and sample image bytes in an isolated media store.",
+    "stores": {
+      "hxy-anyang-ziwei-001": {
+        "store_id": 1,
+        "checklist": 6,
+        "spa": 0,
+        "shelf_products": 48,
+        "counts": 0,
+        "sales_orders": 8,
+        "browser": {
+          "pages": 4,
+          "store_heading": true,
+          "catalog_detail": true,
+          "protected_endpoints": 11,
+          "unexpected_requests": 0,
+          "horizontal_overflow": false
+        }
+      },
+      "hxy-anyang-huafu-002": {
+        "store_id": 2,
+        "checklist": 12,
+        "spa": 4,
+        "shelf_products": 48,
+        "counts": 0,
+        "sales_orders": 3,
+        "browser": {
+          "pages": 4,
+          "store_heading": true,
+          "catalog_detail": true,
+          "protected_endpoints": 12,
+          "unexpected_requests": 0,
+          "horizontal_overflow": false
+        }
+      }
+    },
+    "public_routes": {
+      "/": [
+        "index-B4-XVoWc.js"
+      ],
+      "/admin/": [
+        "index-CGP8p7B5.js"
+      ],
+      "/technician/": [
+        "index-CGP8p7B5.js"
+      ],
+      "/technician/store": [
+        "index-CGP8p7B5.js"
+      ],
+      "/technician/store/wecom": [
+        "index-CGP8p7B5.js"
+      ]
+    },
+    "public_manager_assets": {
+      "/admin/assets/index-CGP8p7B5.js": "5bc15ba53a037c74dc039ed97929ce049990ec80c849df1f78040019cb2f4c19",
+      "/admin/assets/index-CuPf2m9s.css": "55b975a8839864a2cdcc44ba3778e7657497ba4f0c5e74b6fa392babb1b42b7c"
+    },
+    "anonymous_protected": 4
+  },
+  "protection": {
+    "backup_sha256": "e89f900ceb2b19fb8318e3fb697ff7860579ab03b7283487fe0d9923b0a7cddb",
+    "restore": "passed",
+    "schema_change": false,
+    "tables": 96,
+    "previous_rows": 13556,
+    "modified_or_missing": 0,
+    "additional_rows": 0,
+    "notifications_sent_by_acceptance": 0
+  },
+  "field_acceptance": "WeCom handset and real staff actions were not used for this release."
+}
