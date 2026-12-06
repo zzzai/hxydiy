@@ -41,7 +41,8 @@
 .jade-kicker i { width: 7px; height: 7px; border-radius: 50%; background: #438669; }
 .jade-focus-body { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 13px; }
 .jade-focus-body > div { min-width: 0; }
-.jade-focus-body img { width: clamp(76px, 25%, 118px); aspect-ratio: 1; object-fit: cover; border-radius: 12px; flex: none; background: #edf4ef; }
+.jade-focus-body > .ant-image { flex: none; max-width: 28%; }
+.jade-focus-body .ant-image-img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; flex: none; background: #edf4ef; }
 .jade-focus h2, .jade-coach h2 { margin: 0; font-size: 25px; line-height: 1.28; letter-spacing: -.04em; color: var(--ink); overflow-wrap: anywhere; }
 .jade-focus p, .jade-coach p { font-size: 14px; line-height: 1.55; color: var(--quiet); margin: 5px 0 0; }
 .jade-focus p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

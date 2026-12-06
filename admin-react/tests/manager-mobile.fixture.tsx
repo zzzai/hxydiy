@@ -179,6 +179,11 @@ client.defaults.adapter = async config => {
     if (path === '/technician/my-tasks') return ok({ items: [] });
     ++stats.unexpected; return fail(403, '合成守卫：未列入白名单');
   }
+  if (method === 'get' && path === '/admin/media/8101/content' && backlog) {
+    if (config.headers.Authorization !== 'Bearer synthetic-manager') return fail(401, 'Missing manager session');
+    const data = await (await fetch(imageUrl)).blob();
+    return { ...ok(null), data };
+  }
   if (method === 'get' && path === '/admin/v2/manager/member-insights') return ok({
     store_id: getStaff()!.store_id, total: 1, coverage: null, items: [{id: 19, member: '样本会员' + getStaff()!.store_id,
       cards:['annual'], stage:'card_only', strategy:'observe', visit_days:0, latest:null}]});
@@ -196,7 +201,7 @@ client.defaults.adapter = async config => {
     const snapshot = {staff_id: staff.id, store_id: staff.store_id, store_name:staff.store_name, business_date: inspectionDay, as_of: inspectionDay + 'T10:00:00+08:00',
       areas: inspectionAreas.filter(a => !a.photos.length).map(({key,label}) => ({key,label})),
       checklist: inspectionAreas.map(area => ({key:area.key,label:area.label,group:area.group === 'spa_rooms' ? 'spa' : 'public',photographed:!!area.photos.length})),
-      issues: staff.store_id === 1 ? backlogIssues.map(issue => ({id:issue.id,area:issue.area,label:issue.label,status:issue.status,...issue.original})) : [],
+      issues: staff.store_id === 1 ? backlogIssues.map(issue => ({id:issue.id,area:issue.area,label:issue.label,status:issue.status,image_url:'/api/v1/admin/media/8101/content',...issue.original})) : [],
       followups_available: scenario.startsWith('agenda'), followups: scenario.startsWith('agenda') ? [{id:'scoped-' + staff.store_id, version:1, status:'pending', owned:true, available:true,
         owner_role:'manager', owner_label:staff.name, member_label:'约定顾客' + staff.store_id, reason:'核对已约时间',
         due_at:inspectionDay + 'T09:00:00+08:00', channel:'in_person'}] : []};

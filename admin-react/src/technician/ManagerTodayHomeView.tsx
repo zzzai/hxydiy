@@ -1,4 +1,5 @@
 import { AudioOutlined, RightOutlined, TeamOutlined, InboxOutlined, EnvironmentOutlined } from '@ant-design/icons';
+import PhotoPreview from './InspectionPhotoPreview';
 import { needsVisit, type InspectionEntry } from './inspectionAgenda';
 import type { Task, TodaySnapshot } from './managerAgenda';
 import type { useManagerAgenda } from './useManagerAgenda';
@@ -82,7 +83,7 @@ export default function ManagerTodayHomeView({ agenda, tasks, openRecordings, op
     {first ? <section className="jade-focus" aria-label="先办事项">
       <span className="jade-kicker"><i/>优先处理 · {first.business}</span>
       <div className="jade-focus-body"><div><h2>{first.subject}</h2><p>{issue?.evidence || first.reason}</p></div>
-        {issue?.image_url && <img src={issue.image_url} alt={issue.label + '巡检照片'} />}</div>
+        {issue?.image_url && <PhotoPreview key={issue.image_url} photo={{ media: { url: issue.image_url } }} label={issue.label + '巡检照片'} size={84} />}</div>
       <button className="jade-primary" onClick={() => openTask(first)}>{first.action}<RightOutlined aria-hidden="true" /></button></section>
       : <section className="jade-empty-focus" role="status">{agenda.loading ? '正在读取本店安排…' : agenda.errors.length ? '部分事项待读取' : '当前没有优先事项'}</section>}
     <div className="jade-section-head"><h2>门店工作</h2><button className="jade-link" onClick={handoff}>全部事项 <RightOutlined aria-hidden="true" /></button></div>
