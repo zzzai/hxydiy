@@ -181,7 +181,7 @@ client.defaults.adapter = async config => {
   }
   if (method === 'get' && path === '/admin/media/8101/content' && backlog) {
     if (config.headers.Authorization !== 'Bearer synthetic-manager') return fail(401, 'Missing manager session');
-    const data = await (await fetch(imageUrl)).blob();
+    const data = await (await fixtureFetch(imageUrl)).blob();
     return { ...ok(null), data };
   }
   if (method === 'get' && path === '/admin/v2/manager/member-insights') return ok({

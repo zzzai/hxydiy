@@ -240,7 +240,7 @@ async function main() {
     await check('inspection-queue-groups-areas-and-binds-exact-photo', async () => {
       await start('inspection-backlog', 390); await loaded();
       await page.locator('.jade-focus-body img[src^="blob:"]').waitFor();
-      assert.ok(await page.locator('.jade-focus-body img').evaluate(image => image.complete && image.naturalWidth === 1));
+      assert.equal(await page.locator('.jade-focus-body img').evaluate(async image => { await image.decode(); return image.naturalWidth; }), 1);
       await page.getByRole('region', {name:'先办事项'}).waitFor();
       await tab('门店');
       const card = page.getByRole('region', { name: '区域巡检安排' });
