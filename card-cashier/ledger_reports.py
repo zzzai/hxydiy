@@ -84,7 +84,22 @@ def summarize(db, staff, conditions=(), extra_args=()):
     pending = db.execute(
         "SELECT COUNT(*) FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where +
         " AND NOT EXISTS(SELECT 1 FROM receipt_scans rs WHERE rs.order_key=d.request_key)", args).fetchone()[0]
-    return {"count": count, "amount": amount, "pending_receipts": pending}
+    members, principal_debit, gift_debit = db.execute(
+        "SELECT COUNT(DISTINCT d.card_id),"
+        "COALESCE(SUM(CASE WHEN gt.order_key IS NULL THEN d.amount ELSE 0 END),0),"
+        "COALESCE(SUM(CASE WHEN gt.order_key IS NOT NULL THEN d.amount ELSE 0 END),0)"
+        " FROM debits d JOIN cards c ON c.id=d.card_id"
+        " LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key WHERE " + where,
+        args).fetchone()
+    remaining_principal, remaining_gift = db.execute(
+        "SELECT COALESCE(SUM(pb.available),0),COALESCE(SUM(COALESCE(gb.available,0)),0)"
+        " FROM (SELECT DISTINCT d.card_id FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where + ") consumed"
+        " JOIN principal_balances pb ON pb.id=consumed.card_id"
+        " LEFT JOIN gift_balances gb ON gb.card_id=consumed.card_id",
+        args).fetchone()
+    return {"count": count, "amount": amount, "pending_receipts": pending,
+            "members": members, "principal_debit": principal_debit, "gift_debit": gift_debit,
+            "remaining_principal": remaining_principal, "remaining_gift": remaining_gift}
 
 def yuan(fen):
     return ("-" if fen < 0 else "") + f"{abs(fen) // 100}.{abs(fen) % 100:02d}"

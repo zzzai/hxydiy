@@ -1018,5 +1018,15 @@ details {
 .overview-card { text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .overview-card:hover { border-color: var(--green); }
 .history-summary { margin: 0 0 10px; padding: 9px 12px; border-radius: 8px; background: var(--soft); color: var(--green); font-weight: 600; }
+.history-overview { margin: 0 0 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.history-overview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.history-overview-head h2 { margin: 0; font-size: 18px; color: var(--green); }
+.history-overview-head p { margin: 0; color: var(--muted); font-size: 12px; }
+.history-overview-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 12px 0 0; }
+.history-overview-stats .overview-card { cursor: default; padding: 12px 14px; background: var(--soft); border-color: transparent; }
+.history-overview-stats .overview-card strong { font-size: 21px; }
+.history-overview-stats .overview-card:hover { border-color: transparent; }
+@media (max-width: 980px) { .history-overview-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .history-overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 #admin-scan-status.mismatch { color: #9a2d1f; font-weight: 700; }

@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 
 import cashier
 from test_manual_sales import CashierHttpCase
@@ -56,10 +56,17 @@ class ManualGiftDebitTests(CashierHttpCase):
         self.assertEqual(self.post("till", "manual-debits", {**self.debit, "key": str(uuid.uuid4()),
                                                               "evidence_ref": ""}).status_code, 400)
         for who in ("till", "boss"):
-            history = self.get(who, "history").json["items"]
+            history_data = self.get(who, "history").json
+            history = history_data["items"]
+            summary = history_data["summary"]
             self.assertEqual(history[0]["verification"], "收银员凭证核销")
             self.assertEqual(history[0]["manual_evidence_ref"], "合成测试店长签字小票 699.80")
             self.assertEqual(history[0]["manual_reason"], "顾客在店确认，店长签字小票已核验")
+            self.assertEqual(
+                (summary["members"], summary["principal_debit"], summary["gift_debit"],
+                 summary["remaining_principal"], summary["remaining_gift"]),
+                (1, 6998, 0, 53002, 7000),
+            )
         found = self.get("till", "history?q=9999").json["items"]
         self.assertEqual((found[0]["id"], found[0]["verification"]), (receipt["id"], "收银员凭证核销"))
         by_bill = self.get("till", "history?q=905824").json["items"]

@@ -1553,12 +1553,20 @@ async function historyPage(append) {
   const r = await readList("history", "history?" + query, append, () => seq === ui.historySeq);
   if (!r) return;
   const summary = $("history-summary");
+  const overview = $("history-overview");
   if (r.summary) {
     summary.textContent = "当前 " + r.summary.count + " 笔 · 合计 " + money(r.summary.amount) +
       " · 待补小票 " + r.summary.pending_receipts + " 笔";
     summary.hidden = false;
+    $("history-members").textContent = r.summary.members ?? 0;
+    $("history-principal-debit").textContent = money(r.summary.principal_debit || 0);
+    $("history-gift-debit").textContent = money(r.summary.gift_debit || 0);
+    $("history-principal-remaining").textContent = money(r.summary.remaining_principal || 0);
+    $("history-gift-remaining").textContent = money(r.summary.remaining_gift || 0);
+    overview.hidden = false;
   } else {
     summary.hidden = true;
+    overview.hidden = true;
   }
   if (!r.items.length && !append)
     box.append(

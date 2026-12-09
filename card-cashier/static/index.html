@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261205k" />
-    <script src="/card/assets/app.js?v=20261205k" defer></script>
-    <script src="/card/assets/manual.js?v=20261205k" defer></script>
-    <script src="/card/assets/claims.js?v=20261205k" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261209a" />
+    <script src="/card/assets/app.js?v=20261209a" defer></script>
+    <script src="/card/assets/manual.js?v=20261209a" defer></script>
+    <script src="/card/assets/claims.js?v=20261209a" defer></script>
   </head>
   <body>
     <header>
@@ -397,6 +397,39 @@
             <input id="history-staff" maxlength="32" placeholder="经手人（可选）" aria-label="经手人" />
           </div>
           <p id="history-summary" class="history-summary" hidden></p>
+          <section id="history-overview" class="history-overview" aria-labelledby="history-overview-title" hidden>
+            <div class="history-overview-head">
+              <h2 id="history-overview-title">扣款数据总览</h2>
+              <p>按当前筛选的消费会员统计，余额为当前账本</p>
+            </div>
+            <div class="overview-stats history-overview-stats">
+              <div class="overview-card">
+                <span>消费会员数</span>
+                <strong id="history-members">—</strong>
+                <small>去重主卡</small>
+              </div>
+              <div class="overview-card">
+                <span>扣款主卡金</span>
+                <strong id="history-principal-debit">—</strong>
+                <small>本卡本金</small>
+              </div>
+              <div class="overview-card">
+                <span>扣款赠卡金</span>
+                <strong id="history-gift-debit">—</strong>
+                <small>本卡赠送金</small>
+              </div>
+              <div class="overview-card">
+                <span>剩余主卡金</span>
+                <strong id="history-principal-remaining">—</strong>
+                <small>消费会员当前</small>
+              </div>
+              <div class="overview-card">
+                <span>剩余赠卡金</span>
+                <strong id="history-gift-remaining">—</strong>
+                <small>消费会员当前</small>
+              </div>
+            </div>
+          </section>
           <p id="history-status" role="status" hidden></p>
           <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
           <div id="history-rows"></div>
@@ -484,3 +517,4 @@
     </dialog>
   </body>
 </html>
+

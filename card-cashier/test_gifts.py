@@ -161,6 +161,18 @@ class GiftTests(unittest.TestCase):
             self.assertEqual(gifts.source(db, {"id":1})["available"],20)
             self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
 
+    def test_history_summary_splits_principal_and_gift_deductions(self):
+        _, receipt = self.checkout(self.order(before=30000))
+        history = self.clients["till"][0].get(
+            "/card/api/history", base_url="https://store.test"
+        ).json
+        summary = history["summary"]
+        self.assertEqual(summary["members"], 1)
+        self.assertEqual(summary["principal_debit"], 0)
+        self.assertEqual(summary["gift_debit"], receipt["amount"])
+        self.assertEqual(summary["remaining_principal"], 0)
+        self.assertEqual(summary["remaining_gift"], 30000 - receipt["amount"])
+
     def test_customer_proof_cannot_move_to_another_member_and_concurrent_retries_debit_once(self):
         import concurrent.futures
         order = {**self.order(), "items": [dict(sku="custom-price", qty=1, extra=0, amount_fen=1000, description="测试产品")]}
