@@ -91,12 +91,10 @@ def summarize(db, staff, conditions=(), extra_args=()):
         " FROM debits d JOIN cards c ON c.id=d.card_id"
         " LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key WHERE " + where,
         args).fetchone()
-    remaining_principal, remaining_gift = db.execute(
-        "SELECT COALESCE(SUM(pb.available),0),COALESCE(SUM(COALESCE(gb.available,0)),0)"
-        " FROM (SELECT DISTINCT d.card_id FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where + ") consumed"
-        " JOIN principal_balances pb ON pb.id=consumed.card_id"
-        " LEFT JOIN gift_balances gb ON gb.card_id=consumed.card_id",
-        args).fetchone()
+    remaining_principal = db.execute(
+        "SELECT COALESCE(SUM(available),0) FROM principal_balances").fetchone()[0]
+    remaining_gift = db.execute(
+        "SELECT COALESCE(SUM(available),0) FROM gift_balances").fetchone()[0]
     return {"count": count, "amount": amount, "pending_receipts": pending,
             "members": members, "principal_debit": principal_debit, "gift_debit": gift_debit,
             "remaining_principal": remaining_principal, "remaining_gift": remaining_gift}

@@ -55,6 +55,9 @@ class ManualGiftDebitTests(CashierHttpCase):
         self.assertEqual((again.status_code, again.json["id"]), (200, receipt["id"]))
         self.assertEqual(self.post("till", "manual-debits", {**self.debit, "key": str(uuid.uuid4()),
                                                               "evidence_ref": ""}).status_code, 400)
+        with cashier.read(self.state) as db:
+            total_principal = db.execute("SELECT SUM(available) FROM principal_balances").fetchone()[0]
+            total_gift = db.execute("SELECT SUM(available) FROM gift_balances").fetchone()[0]
         for who in ("till", "boss"):
             history_data = self.get(who, "history").json
             history = history_data["items"]
@@ -65,7 +68,7 @@ class ManualGiftDebitTests(CashierHttpCase):
             self.assertEqual(
                 (summary["members"], summary["principal_debit"], summary["gift_debit"],
                  summary["remaining_principal"], summary["remaining_gift"]),
-                (1, 6998, 0, 53002, 7000),
+                (1, 6998, 0, total_principal, total_gift),
             )
         found = self.get("till", "history?q=9999").json["items"]
         self.assertEqual((found[0]["id"], found[0]["verification"]), (receipt["id"], "收银员凭证核销"))

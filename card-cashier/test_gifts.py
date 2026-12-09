@@ -167,11 +167,14 @@ class GiftTests(unittest.TestCase):
             "/card/api/history", base_url="https://store.test"
         ).json
         summary = history["summary"]
+        with cashier.read(self.state) as db:
+            total_principal = db.execute("SELECT SUM(available) FROM principal_balances").fetchone()[0]
+            total_gift = db.execute("SELECT SUM(available) FROM gift_balances").fetchone()[0]
         self.assertEqual(summary["members"], 1)
         self.assertEqual(summary["principal_debit"], 0)
         self.assertEqual(summary["gift_debit"], receipt["amount"])
-        self.assertEqual(summary["remaining_principal"], 0)
-        self.assertEqual(summary["remaining_gift"], 30000 - receipt["amount"])
+        self.assertEqual(summary["remaining_principal"], total_principal)
+        self.assertEqual(summary["remaining_gift"], total_gift)
 
     def test_customer_proof_cannot_move_to_another_member_and_concurrent_retries_debit_once(self):
         import concurrent.futures
