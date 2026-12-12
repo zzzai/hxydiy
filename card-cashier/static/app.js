@@ -1594,7 +1594,7 @@ async function historyPage(append) {
       actions.append(el("span", "小票待补", "record-pending"));
     }
     row.append(
-      el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id + "　" + money(x.amount)),
+      el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id + "　" + money(x.effective_amount ?? x.amount)),
       el(
         "small",
         x.at.slice(0, 16).replace("T", " ") +
@@ -1605,6 +1605,7 @@ async function historyPage(append) {
           (x.parent ? "　对应原单 " + x.parent : ""),
       ),
       el("div", "扣前 " + money(x.before) + "　扣后 " + money(x.after)),
+      x.refund_amount ? el("p", "已退回卡内 " + money(x.refund_amount) + "，原扣款单保留。", "attention") : "",
       el("small", "核验：" + x.verification + "　扣款来源：" + (x.gift ? "本卡赠送金" : "主卡本金")),
       lines,
       actions,
@@ -1753,7 +1754,7 @@ function drawChange() {
       delta > 0
         ? "需补扣 " + money(delta)
         : delta < 0
-          ? "比已扣少 " + money(-delta) + "，提交管理员核查"
+          ? "比已扣少 " + money(-delta) + "，批准后差额退回卡内"
           : "金额不变",
     ),
   );
@@ -2003,17 +2004,19 @@ async function requestsPage(append, target = null) {
           "申请 " +
             x.id +
             " 已处理" +
-            (decision === "approve" && delta > 0 ? "，已补扣 " + money(delta) : "") +
+            (decision === "approve" && delta > 0 ? "，已补扣 " + money(delta) : decision === "approve" && delta < 0 ? "，已退回 " + money(-delta) : "") +
             "。",
         );
         $("notice").append(button("查看处理结果", () => openTab("requests", x.id)));
       };
-      if (delta === 0 || (delta > 0 && (x.sms_ready || x.pin_ready)))
+      if (delta === 0 || delta < 0 || (delta > 0 && (x.sms_ready || x.pin_ready)))
         act.append(
-          button(delta ? "批准并补扣 " + money(delta) : "批准更正", decide("approve"), "primary"),
+          button(
+            delta > 0 ? "批准并补扣 " + money(delta) : delta < 0 ? "批准并退回 " + money(-delta) : "批准更正",
+            decide("approve"),
+            "primary",
+          ),
         );
-      else if (delta < 0)
-        row.append(el("p", "申请金额低于已扣金额，可登记核查结果。系统余额只支持扣减。", "muted"));
       act.append(
         button("登记核查结果", decide("record")),
         button("驳回", decide("reject"), "quiet"),
@@ -2240,7 +2243,7 @@ on("admin-receipt-scan", "click", scanReceipt);
 $("sms-code").addEventListener("input", updatePayment);
 on("confirmation", "submit", debit);
 on("recover", "click", recoverReceipt);
-["sale", "history", "manual", "requests"].forEach((id) =>
+["overview", "sale", "history", "manual", "requests"].forEach((id) =>
   on("tab-" + id, "click", () => openTab(id)),
 );
 on("overview-refresh", "click", loadOverview);

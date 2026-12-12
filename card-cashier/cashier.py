@@ -176,6 +176,23 @@ def record(db, card, actor, key, fingerprint, amount, lines, parent=None, *, gif
     return row["id"]
 
 
+def refund(db, actor, request, amount):
+    original = db.execute("SELECT d.card_id,d.request_key FROM debits d WHERE d.id=?", (request["debit_id"],)).fetchone()
+    if not original:
+        raise RuleError("原收银单不存在", 404)
+    tender = gifts.tender(db, original["request_key"])
+    funding = "gift" if tender else "principal"
+    if amount <= 0:
+        raise RuleError("退款金额无效")
+    if tender and amount > db.execute("SELECT amount FROM debits WHERE id=?", (request["debit_id"],)).fetchone()[0]:
+        raise RuleError("本单含赠送金以外的实付，差额退款需线下办理，不能在线冲正", 409)
+    row = db.execute("INSERT INTO credits(card_id,debit_id,request_id,staff_id,amount,funding,created) "
+                     "VALUES(?,?,?,?,?,?,?) RETURNING id",
+                     (original["card_id"], request["debit_id"], request["id"], actor, amount, funding, now())).fetchone()
+    audit(db, actor, "change_refunded", json.dumps([request["id"], amount, funding], ensure_ascii=False))
+    return row["id"], funding
+
+
 def receipt(db, debit_id):
     r = db.execute("SELECT d.*,s.username,c.tail,COALESCE(m.id,md.id) AS manual_id,"
                    "COALESCE(v.username,a.username,mad.username) AS approver,p.claim_id AS pin_claim,"
@@ -184,7 +201,9 @@ def receipt(db, debit_id):
                    "mm.bill_no AS manual_bill_no,mm.hand_tag AS manual_hand_tag,mm.room AS manual_room,"
                    "mm.technician AS manual_technician,mm.payment_label AS manual_payment_label,"
                    "mm.note AS manual_meta_note,"
-                   "mad.username AS manual_operator,os.username AS original_staff,u.username AS change_requester "
+                   "mad.username AS manual_operator,os.username AS original_staff,u.username AS change_requester,"
+                   "(SELECT COALESCE(SUM(c.amount),0) FROM credits c WHERE c.debit_id=d.id) AS refund_amount,"
+                   "(SELECT c.funding FROM credits c WHERE c.debit_id=d.id ORDER BY c.id DESC LIMIT 1) AS refund_funding "
                    "FROM debits d JOIN staff s ON d.staff_id=s.id JOIN cards c ON d.card_id=c.id "
                    "LEFT JOIN pin_authorizations p ON p.order_key=d.request_key "
                    "LEFT JOIN manual_sales m ON m.order_key=d.request_key LEFT JOIN staff a ON a.id=m.reviewer "
@@ -205,8 +224,10 @@ def receipt(db, debit_id):
             "request_key": r["request_key"], "has_receipt_image": bool(image),
             "receipt_image_url": ("/card/api/receipts/" + r["request_key"] + "/image") if image else None,
             "original_staff": r["original_staff"], "change_requester": r["change_requester"],
-            "at": r["created"], "amount": r["amount"], "before": r["before_amount"],
-            "after": r["after_amount"], "items": items, "manual_id": r["manual_id"], "approver": r["approver"],
+            "at": r["created"], "amount": r["amount"], "refund_amount": r["refund_amount"],
+            "refund_funding": r["refund_funding"], "effective_amount": r["amount"] - r["refund_amount"],
+            "before": r["before_amount"], "after": r["after_amount"], "items": items,
+            "manual_id": r["manual_id"], "approver": r["approver"],
             "verification": (("管理员核验" if r["manual_role"] == "admin" else "收银员凭证核销")
                              if r["manual_debit_id"] else "人工核验" if r["manual_id"]
                              else "消费密码" if r["pin_claim"] else "短信验证"),
@@ -390,6 +411,8 @@ def request_change(db, actor, body):
         raise RuleError("本单未指派给当前收银员", 404)
     previous = original["amount"] + db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM debits WHERE root_id=?", (original["id"],)
+    ).fetchone()[0] - db.execute(
+        "SELECT COALESCE(SUM(amount),0) FROM credits WHERE debit_id=?", (original["id"],)
     ).fetchone()[0]
     if current["gift"]:
         previous += current["gift"]["external_paid"]
@@ -474,10 +497,11 @@ def review(db, key_bytes, actor, body):
         raise RuleError("处理方式无效")
     delta = request["proposed_total"] - request["previous_total"]
     extra_id = None
+    refund_id = None
     if action == "approve":
         if delta < 0:
-            raise RuleError("此更正需调增余额，只可登记核查结果", 409)
-        if delta:
+            refund_id, funding = refund(db, actor, request, -delta)
+        elif delta > 0:
             card, order, fp, _, _, gift = supplement_details(db, request, body)
             authorize_payment(db, key_bytes, actor, card, order, fp, delta, body)
             extra_id = record(db, card, actor, order, fp, delta,
@@ -486,4 +510,4 @@ def review(db, key_bytes, actor, body):
     db.execute("UPDATE requests SET reviewer=?,decided=?,note=?,status=?,extra_debit=? WHERE id=?",
                (actor, now(), note, status, extra_id, request["id"]))
     audit(db, actor, "change_" + status, request["id"])
-    return {"status": status, "delta": delta if extra_id else 0}
+    return {"status": status, "delta": delta if (extra_id or refund_id) else 0}

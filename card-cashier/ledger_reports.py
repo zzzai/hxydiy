@@ -46,6 +46,7 @@ def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
         mm.bill_no AS manual_bill_no,mm.hand_tag AS manual_hand_tag,mm.room AS manual_room,
         mm.technician AS manual_technician,mm.payment_label AS manual_payment_label,mm.note AS manual_note,
         CASE WHEN EXISTS(SELECT 1 FROM receipt_scans rs WHERE rs.order_key=d.request_key) THEN 1 ELSE 0 END AS has_receipt_image,
+        (SELECT COALESCE(SUM(c.amount),0) FROM credits c WHERE c.debit_id=d.id) AS refund_amount,
         CASE WHEN d.root_id IS NULL THEN
             (SELECT last.proposed FROM requests last WHERE last.debit_id=d.id AND last.status='approved' ORDER BY last.id DESC LIMIT 1)
         END AS final_items,
@@ -64,6 +65,7 @@ def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
     for row in rows:
         entry = dict(row)
         entry["items"] = json.loads(entry.pop("lines"))
+        entry["effective_amount"] = entry["amount"] - entry["refund_amount"]
         final = entry.pop("final_items")
         entry["effective_summary"] = line_summary(json.loads(final)) if final else line_summary(entry["items"]) if entry["root_id"] else ""
         prior = entry.pop("prior")
@@ -79,7 +81,7 @@ def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
 def summarize(db, staff, conditions=(), extra_args=()):
     where, args = scope(staff, list(conditions), list(extra_args))
     count, amount = db.execute(
-        "SELECT COUNT(*),COALESCE(SUM(d.amount),0) FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where,
+        "SELECT COUNT(*),COALESCE(SUM(d.amount-(SELECT COALESCE(SUM(c.amount),0) FROM credits c WHERE c.debit_id=d.id)),0) FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where,
         args).fetchone()
     pending = db.execute(
         "SELECT COUNT(*) FROM debits d JOIN cards c ON c.id=d.card_id WHERE " + where +
@@ -154,14 +156,14 @@ def export_csv(db, staff, query, exact=False, *, conditions=(), extra_args=()):
     try:
         writer = csv.writer(text)
         writer.writerow(["单号", "类型", "关联原单", "交易时间", "卡尾号", "经手收银员", "核验方式",
-                         "批准人", "扣前余额（元）", "实际扣款（元）", "扣后余额（元）", "本次项目变化", "更正申请人",
+                         "批准人", "扣前余额（元）", "实际扣款（元）", "退款/冲正（元）", "扣后余额（元）", "本次项目变化", "更正申请人",
                          "更正后的完整项目（供核对）", "扣款来源", "另收金额（元）", "收银备注",
                          "结账单号", "手牌号", "房间", "技师", "付款门店", "核销说明", "小票状态"])
         for r in rows:
             writer.writerow([r["id"], "补扣" if r["root_id"] else "消费", r["root_id"] or "",
                              r["created"], "尾号 " + r["tail"], sheet_text(r["username"]),
                              r["verification"], sheet_text(r["approver"]),
-                             yuan(r["before_amount"]), yuan(r["amount"]), yuan(r["after_amount"]), r["changes"],
+                             yuan(r["before_amount"]), yuan(r["effective_amount"]), yuan(r["refund_amount"]), yuan(r["after_amount"]), r["changes"],
                              sheet_text(r["requester"]), r["effective_summary"],
                              "本卡赠送金" if r["gift_note"] else "主卡本金",
                              yuan(r["external_paid"]) if r["gift_note"] else "", r["gift_note"] or "",
@@ -183,7 +185,7 @@ def print_ledger(db, staff, query, exact=False, *, conditions=(), extra_args=())
     rows = list(entries(db, staff, query, exact, conditions=conditions, extra_args=extra_args))
     return render_template("ledger.html", rows=rows, query=query, yuan=yuan, lines=line_summary,
                            scope="全店" if staff["role"] == "admin" else "经手人 " + staff["username"],
-                           total=sum(r["amount"] for r in rows), generated=cashier.now())
+                           total=sum(r["effective_amount"] for r in rows), generated=cashier.now())
 
 
 def print_receipt(db, staff, receipt_id):

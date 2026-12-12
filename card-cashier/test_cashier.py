@@ -173,11 +173,13 @@ class CashierTests(unittest.TestCase):
             self.addCleanup(response.close)
             self.assertIn("足浴包 → 草本足浴包 12.34 → 12.84 元（差额 0.50 元）", response.get_data(as_text=True))
         lower = self.post(self.client, "requests", {**change, "base_revision": rid, "items": items(1)}, self.ct).json["id"]
-        self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower}, self.mt).status_code, 409)
-        self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower, "decision": "record"}, self.mt).json["delta"], 0)
+        refunded = self.post(self.manager, "review", {**decision, "id": lower}, self.mt)
+        self.assertEqual(refunded.status_code, 200, refunded.json)
+        self.assertEqual(refunded.json["delta"], -1283)
         with cashier.read(self.state) as db:
-            self.assertEqual(cashier.balance(db, 1), 58716)
+            self.assertEqual(cashier.balance(db, 1), 59999)
             self.assertEqual([r[0] for r in db.execute("SELECT amount FROM debits ORDER BY id")], [1234, 50])
+            self.assertEqual(db.execute("SELECT sum(amount) FROM credits").fetchone()[0], 1283)
 
     def test_separate_custom_lines_survive_payment_retry_correction_print_and_export(self):
         a = dict(sku="custom-price", qty=1, extra=0, line_id=str(uuid.uuid4()),
@@ -294,7 +296,7 @@ class CashierTests(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(sorted(pool.map(checkout, [0, 1])), [200, 409])
 
-    def test_corrections_append_only_and_never_credit(self):
+    def test_corrections_append_only_and_refund_difference(self):
         receipt = self.post(self.client, "debits", self.authorized(), self.ct).json
         payload = {"debit_id": receipt["id"], "reason": "核对后补录修脚", "items": [
             self.lines[0], {**self.lines[1], "qty": 2}]}
@@ -312,11 +314,13 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(result.json["delta"], 7990)
         self.assertIn(self.post(self.manager, "review", decision, self.mt).status_code, (200, 409))
         lower = self.post(self.client, "requests", {**payload, "base_revision": decision["id"], "items": self.lines}, self.ct).json
-        self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower["id"]}, self.mt).status_code, 409)
-        recorded = self.post(self.manager, "review", {**decision, "id": lower["id"], "decision": "record"}, self.mt)
-        self.assertEqual(recorded.json, {"status": "recorded", "delta": 0})
+        refunded = self.post(self.manager, "review", {**decision, "id": lower["id"]}, self.mt)
+        self.assertEqual(refunded.status_code, 200, refunded.json)
+        self.assertEqual(refunded.json, {"status": "approved", "delta": -7990})
         with cashier.read(self.state) as db:
             self.assertEqual(db.execute("SELECT sum(amount) FROM debits").fetchone()[0], 45960)
+            self.assertEqual(db.execute("SELECT sum(amount) FROM credits").fetchone()[0], 7990)
+            self.assertEqual(db.execute("SELECT available FROM principal_balances WHERE id=1").fetchone()[0], 22030)
 
     def test_access_unknown_cards_and_unconfirmed_source(self):
         payload = self.charge_body()
@@ -457,15 +461,17 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(decide(rid, "approve").json, {"status":"approved","delta":0})
         self.assertEqual(change([], 0).status_code, 409)
         correction = change([], rid).json["id"]
-        self.assertEqual(decide(correction, "approve").status_code, 409)
-        self.assertEqual(decide(correction, "record").json, {"status":"recorded","delta":0})
+        approved = decide(correction, "approve")
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.json["status"], "approved")
+        self.assertLess(approved.json["delta"], 0)
         latest = self.client.get("/card/api/requests", base_url="https://store.test").json["items"][0]
         self.assertEqual((latest["previous_items"][0]["sku"],latest["reviewer_name"],latest["proposed"]),
                          ("advanced70","manager",[]))
         filtered = self.manager.get("/card/api/requests", query_string={"id":rid}, base_url="https://store.test")
         self.assertEqual([row["id"] for row in filtered.json["items"]], [rid])
         with cashier.read(self.state) as db:
-            self.assertEqual(cashier.balance(db, 1), 34010)
+            self.assertEqual(cashier.balance(db, 1), 34010 - approved.json["delta"])
 
     def test_database_rejects_legacy_writer_without_sms_proof(self):
         import sqlite3

@@ -262,6 +262,31 @@ CREATE TABLE IF NOT EXISTS requests (
     reviewer INTEGER REFERENCES staff(id), decided TEXT, note TEXT, extra_debit INTEGER UNIQUE REFERENCES debits(id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON requests(debit_id) WHERE status='pending';
+CREATE TABLE IF NOT EXISTS credits (
+    id INTEGER PRIMARY KEY,
+    card_id INTEGER NOT NULL REFERENCES cards(id),
+    debit_id INTEGER NOT NULL REFERENCES debits(id),
+    request_id INTEGER NOT NULL UNIQUE REFERENCES requests(id),
+    staff_id INTEGER NOT NULL REFERENCES staff(id),
+    amount INTEGER NOT NULL CHECK(typeof(amount)='integer' AND amount>0),
+    funding TEXT NOT NULL CHECK(funding IN ('principal','gift')),
+    created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS credit_card ON credits(card_id,id);
+CREATE TRIGGER IF NOT EXISTS credit_no_update BEFORE UPDATE ON credits BEGIN SELECT RAISE(ABORT,'immutable credit'); END;
+CREATE TRIGGER IF NOT EXISTS credit_no_delete BEFORE DELETE ON credits BEGIN SELECT RAISE(ABORT,'immutable credit'); END;
+DROP VIEW IF EXISTS gift_balances;
+DROP VIEW IF EXISTS principal_balances;
+CREATE VIEW gift_balances AS
+    SELECT g.card_id,g.opening,g.opening-COALESCE((SELECT SUM(d.amount) FROM gift_tenders t
+        JOIN debits d ON d.request_key=t.order_key WHERE t.card_id=g.card_id),0)
+        +COALESCE((SELECT SUM(c.amount) FROM credits c WHERE c.card_id=g.card_id AND c.funding='gift'),0) AS available
+    FROM gift_openings g;
+CREATE VIEW principal_balances AS
+    SELECT c.id,c.opening-COALESCE((SELECT SUM(d.amount) FROM debits d WHERE d.card_id=c.id
+        AND NOT EXISTS(SELECT 1 FROM gift_tenders t WHERE t.order_key=d.request_key)),0)
+        +COALESCE((SELECT SUM(cr.amount) FROM credits cr WHERE cr.card_id=c.id AND cr.funding='principal'),0) AS available
+    FROM cards c;
 CREATE TABLE IF NOT EXISTS receipt_assignments (
     debit_id INTEGER PRIMARY KEY REFERENCES debits(id), cashier_id INTEGER NOT NULL REFERENCES staff(id),
     assigned_by INTEGER NOT NULL REFERENCES staff(id), assigned_at TEXT NOT NULL, reason TEXT NOT NULL
