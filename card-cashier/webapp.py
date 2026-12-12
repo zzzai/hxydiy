@@ -475,6 +475,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         before = request.args.get("before", 2**63 - 1, type=int)
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
+        db.execute("BEGIN")
         conditions, args = ledger_reports.search_filter(*record_filter())
         extra, extra_args = history_filters()
         base_conditions, base_args = [*conditions, *extra], [*args, *extra_args]
@@ -483,6 +484,10 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
                               limit, exact="id" in request.args)
         if request.args.get("recent") != "1":
             result["summary"] = ledger_reports.summarize(db, staff, base_conditions, base_args)
+            if "before" not in request.args:
+                result["consumption"] = ledger_reports.consumption_summary(
+                    db, staff, base_conditions, base_args, exact="id" in request.args)
+                result["payment_stores"] = ledger_reports.payment_stores(db, staff)
         return result
 
     def history_filters():
@@ -501,6 +506,13 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             conditions.append("EXISTS (SELECT 1 FROM gift_tenders gt WHERE gt.order_key=d.request_key)")
         elif source == "principal":
             conditions.append("NOT EXISTS (SELECT 1 FROM gift_tenders gt WHERE gt.order_key=d.request_key)")
+        store = request.args.get("store", "").strip()
+        if store:
+            conditions.append("COALESCE((SELECT trim(sm.payment_label) FROM manual_debit_meta sm "
+                              "WHERE sm.order_key=COALESCE((SELECT request_key FROM debits WHERE id=d.root_id),d.request_key)), '')=?")
+            if store != "missing" and (not store.startswith("name:") or not store[5:]):
+                raise RuleError("请选择有效的付款门店")
+            args.append("" if store == "missing" else store[5:])
         staff_name = request.args.get("staff", "").strip()
         if staff_name:
             conditions.append("EXISTS (SELECT 1 FROM staff hs WHERE hs.id=d.staff_id AND hs.username=?)")
@@ -511,6 +523,13 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         if "id" in request.args:
             return str(selected_request()), True
         return request.args.get("q", "").strip(), False
+
+    @api("history/items/export")
+    def export_items(db, staff):
+        conditions, args = ledger_reports.search_filter(*record_filter())
+        extra, extra_args = history_filters()
+        return ledger_reports.export_consumption(db, staff, [*conditions, *extra], [*args, *extra_args],
+                                                 exact="id" in request.args)
 
     @api("history/export")
     def export_history(db, staff):

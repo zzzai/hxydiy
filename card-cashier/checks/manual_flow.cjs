@@ -45,15 +45,15 @@ async function run(origin, width) {
     async function checkLayout(page, name) {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       if (width <= 420) {
-        const nav = page.locator("#workspace-nav button");
+        const nav = page.locator("#workspace-nav button:visible");
         const positions = await nav.evaluateAll((buttons) =>
           buttons.map((b) => b.getBoundingClientRect().y),
         );
-        assert(
-          positions[0] === positions[1] &&
-            positions[2] === positions[3] &&
-            positions[2] > positions[0],
-        );
+        assert.equal(positions.length, page === admin ? 5 : 2);
+        for (let i = 1; i < positions.length; i++) {
+          if (i % 2) assert.equal(positions[i], positions[i - 1]);
+          else assert(positions[i] > positions[i - 1]);
+        }
       }
       if (process.env.CARD_AUDIT_SHOTS)
         await page.screenshot({
@@ -62,7 +62,8 @@ async function run(origin, width) {
         });
     }
     await till.locator("#recent-rows").getByText("暂无扣款记录").waitFor();
-    await till.locator("#tab-manual").click();
+    await till.locator("#tab-history").click();
+    await till.locator("#history-claims").click();
     await till.locator("#manual-start").click();
     await till.locator("#card-no").fill("000010002");
     await till.locator("#card-no").press("Enter");
@@ -131,7 +132,8 @@ async function run(origin, width) {
     await first.getByRole("button", { name: "完成跟进" }).click();
     await first.waitFor({ state: "detached" });
     await admin.locator("#claims-rows").getByText("没有待处理的认领。").waitFor();
-    await till.locator("#tab-manual").click();
+    await till.locator("#tab-history").click();
+    await till.locator("#history-claims").click();
     await till.locator("[data-claim-id='1']").getByRole("button", { name: "回到本卡办理" }).click();
     await till.locator("#claim-basis").selectOption("exception");
     await till.locator("#claim-note").fill("顾客到店核对，请管理员复核");
@@ -168,7 +170,8 @@ async function run(origin, width) {
     await row.locator("textarea").fill("已独立核对到店顾客与新店保存的原卡资料");
     await approve.click();
     await row.waitFor({ state: "detached" });
-    await till.locator("#tab-manual").click();
+    await till.locator("#tab-history").click();
+    await till.locator("#history-claims").click();
     await till.locator("[data-claim-id='2']").getByRole("button", { name: "回到本卡收银" }).click();
     if (width <= 760) await till.locator("#mobile-cart").click();
     assert.equal(await till.locator("#sum").innerText(), "¥379.70");
@@ -199,7 +202,8 @@ async function run(origin, width) {
     assert(csv.includes("消费密码") && csv.includes("379.70") && csv.includes("220.30"));
     assert(!csv.includes("Synthetic receipt 73"));
     async function startCorrection() {
-      await till.locator("#tab-requests").click();
+      await till.locator("#tab-history").click();
+      await till.locator("#history-requests").click();
       await till.getByRole("button", { name: "选择原单申请更正" }).click();
       await till
         .locator("#history-rows")

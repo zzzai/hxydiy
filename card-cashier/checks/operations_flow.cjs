@@ -170,6 +170,7 @@ async function verify(origin, width) {
     await cp("history-retry").click();
     await waitText(cp("history-rows"), "未找到这笔扣款记录");
     await cp("history-reset").click();
+    await cp("history-rows").locator("details summary").first().click();
     assert(
       await cp("history-rows")
         .locator("details")
@@ -198,6 +199,7 @@ async function verify(origin, width) {
     await p.locator('#history-print[href$="id=1"]').waitFor();
     assert.equal(await cp("history-rows").getByRole("button", { name: "申请更正" }).count(), 0);
     await login(admin, "admin");
+    await ap("overview-requests").click();
     await ap("request-rows").locator("article").first().waitFor();
     await ap("tab-manual").click();
     await ap("legacy-manual").locator("summary").click();
@@ -270,7 +272,7 @@ async function verify(origin, width) {
         .evaluate((node) => node.open),
     );
     assert((await row.innerText()).includes("高级国医 70分钟"));
-    assert.equal(await row.getByRole("button", { name: /批准/ }).count(), 0);
+    assert(await btn(row, "批准并退回 ¥339.80").isVisible());
     await row.locator("textarea").fill("整单已登记人工核查");
     await btn(row, "登记核查结果").click();
     await waitText(ap("request-rows"), "没有待处理的申请");
@@ -322,7 +324,7 @@ async function verify(origin, width) {
         "px PASS: both roles, all pages, recovery, four review outcomes, password and shared-browser handoff.",
     );
   } catch (err) {
-    throw new Error(stage + ": " + String(err));
+    throw new Error(stage + ": " + (err.stack || err));
   } finally {
     await browser.close();
   }

@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261211a" />
-    <script src="/card/assets/app.js?v=20261211a" defer></script>
-    <script src="/card/assets/manual.js?v=20261211a" defer></script>
-    <script src="/card/assets/claims.js?v=20261211a" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261212-stats1" />
+    <script src="/card/assets/app.js?v=20261212-stats1" defer></script>
+    <script src="/card/assets/manual.js?v=20261212-stats1" defer></script>
+    <script src="/card/assets/claims.js?v=20261212-stats1" defer></script>
   </head>
   <body>
     <header>
@@ -248,7 +248,7 @@
                   <button type="button" data-group="small" aria-pressed="false">小项</button>
                 </div>
               </div>
-              <button type="button" id="custom-project" class="soft" hidden>＋ 添加自定义金额项目</button>
+              <button type="button" id="custom-project" class="soft" hidden>＋ 自定义项目 / 产品</button>
               <div id="sale-menu"></div>
             </section>
             <aside class="panel" id="checkout">
@@ -369,6 +369,8 @@
               rel="noopener"
               >打印记录</a
             >
+            <button type="button" class="quiet" id="history-claims" hidden>我的认领</button>
+            <button type="button" class="quiet" id="history-requests" hidden>我的更正</button>
           </div>
           <form class="list-search" id="history-search">
             <input
@@ -394,6 +396,7 @@
               <option value="principal">主卡本金</option>
               <option value="gift">本卡赠送金</option>
             </select>
+            <select id="history-store" aria-label="付款门店"><option value="">全部付款门店</option></select>
             <input id="history-staff" maxlength="32" placeholder="经手人（可选）" aria-label="经手人" />
           </div>
           <p id="history-summary" class="history-summary" hidden></p>
@@ -429,6 +432,19 @@
                 <small>全店当前</small>
               </div>
             </div>
+          </section>
+          <section id="consumption" class="history-overview" aria-labelledby="consumption-title" hidden>
+            <div class="history-overview-head">
+              <h2 id="consumption-title">跨店消费统计</h2>
+              <a class="report-link" id="item-export" download>导出逐单明细</a>
+            </div>
+            <p id="consumption-scope"></p>
+            <div id="consumption-totals"></div>
+            <details id="item-breakdown">
+              <summary>项目和产品明细</summary>
+              <div id="consumption-rows"></div>
+            </details>
+            <p class="muted">按原单时间和更正后项目统计。金额含加钟和另收差额。排钟、点钟只统计已登记的份数。</p>
           </section>
           <p id="history-status" role="status" hidden></p>
           <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
@@ -499,11 +515,20 @@
     </main>
     <dialog id="custom-dialog" aria-labelledby="custom-title">
       <form id="custom-form" novalidate>
-        <h2 id="custom-title">自定义金额项目</h2>
+        <h2 id="custom-title">自定义项目 / 产品</h2>
+        <label for="custom-kind">消费类别</label>
+        <select id="custom-kind">
+          <option value="service">服务项目</option>
+          <option value="product">产品</option>
+          <option value="">未分类</option>
+        </select>
         <label for="custom-description">项目或产品说明（必填）</label>
         <input id="custom-description" type="text" required maxlength="120" enterkeyhint="next"
                placeholder="例如：艾草足浴包 1 盒" autocomplete="off" aria-describedby="custom-error" />
-        <label for="custom-amount">本次项目金额（元）</label>
+        <label id="custom-units-row" hidden>产品件数
+          <input id="custom-units" type="number" min="1" max="999" step="1" inputmode="numeric" value="1" />
+        </label>
+        <label id="custom-amount-label" for="custom-amount">本次项目金额（元）</label>
         <input id="custom-amount" type="text" required inputmode="decimal" enterkeyhint="done" maxlength="14"
                placeholder="0.00" autocomplete="off" aria-describedby="custom-error" />
         <p id="custom-added" class="muted" role="status" hidden></p>

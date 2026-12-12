@@ -70,6 +70,10 @@ class ManualGiftDebitTests(CashierHttpCase):
                  summary["remaining_principal"], summary["remaining_gift"]),
                 (1, 6998, 0, total_principal, total_gift),
             )
+        report = self.get("boss", "history?store=name:郑州2店").json
+        self.assertEqual(report["payment_stores"], ["郑州2店"])
+        self.assertEqual(report["consumption"]["totals"]["amount"], 6998)
+        self.assertEqual(self.get("boss", "history?store=missing").json["consumption"]["rows"], [])
         found = self.get("till", "history?q=9999").json["items"]
         self.assertEqual((found[0]["id"], found[0]["verification"]), (receipt["id"], "收银员凭证核销"))
         by_bill = self.get("till", "history?q=905824").json["items"]

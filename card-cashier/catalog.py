@@ -56,7 +56,9 @@ def calculate(items, *, previous_lines=()):
         fields = {"sku", "qty", "extra"}
         if isinstance(item, dict) and item.get("sku") == CUSTOM_SKU:
             fields.add("amount_fen")
-            fields.update(item.keys() & {"description", "line_id"})
+            fields.update(item.keys() & {"description", "line_id", "kind", "units"})
+        if isinstance(item, dict) and "named_qty" in item:
+            fields.add("named_qty")
         if not isinstance(item, dict) or set(item) != fields:
             raise RuleError("项目格式有误，请重新选择")
         sku, qty, extra = item["sku"], item["qty"], item["extra"]
@@ -77,6 +79,17 @@ def calculate(items, *, previous_lines=()):
             if qty != 1 or extra != 0 or type(amount) is not int or not 1 <= amount <= MAX_AMOUNT_FEN:
                 raise RuleError("请为自定义项目输入大于零、精确到分的金额")
             service = {**service, "price": amount}
+            if "kind" in item:
+                if item["kind"] not in ("service", "product"):
+                    raise RuleError("请选择服务项目或产品")
+                service["kind"] = item["kind"]
+            if item.get("kind") == "product":
+                units = item.get("units")
+                if type(units) is not int or not 1 <= units <= 999:
+                    raise RuleError("请填写产品件数，范围为 1 到 999")
+                service["units"] = units
+            elif "units" in item:
+                raise RuleError("只有产品可以填写件数")
             if "line_id" in item:
                 service["line_id"] = item["line_id"]
             if "description" in item:
@@ -88,6 +101,13 @@ def calculate(items, *, previous_lines=()):
             elif not any(line_key(old) == key and "description" not in old and old["price"] == amount
                          for old in previous_lines):
                 raise RuleError("请填写项目或产品说明，再确认本单")
+        if "named_qty" in item:
+            named = item["named_qty"]
+            if sku == CUSTOM_SKU and item.get("kind") != "service":
+                raise RuleError("只有服务项目可以记录排钟和点钟")
+            if type(named) is not int or not 0 <= named <= qty:
+                raise RuleError("点钟份数不能超过本项服务份数")
+            service = {**service, "named_qty": named}
         if extra and not service["extra_price"]:
             raise RuleError("该项目没有加钟价格")
         seen.add(key)

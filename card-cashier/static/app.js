@@ -30,6 +30,7 @@ const ui = {
   historyReceiptPending: false,
   historyRange: "",
   historySource: "",
+  historyStore: "",
   historyStaff: "",
   recent: [],
   scanMismatch: false,
@@ -126,6 +127,10 @@ function signedOut() {
   ui.manualSeq++;
   for (const id of [
     "history-rows",
+    "consumption-scope",
+    "consumption-rows",
+    "history-store",
+    "consumption-totals",
     "request-rows",
     "manual-rows",
     "manual-outcome",
@@ -183,6 +188,9 @@ function lineKey(line) {
 }
 function storedSelection(line) {
   const selection = { sku: line.sku, qty: line.qty, extra: line.extra };
+  if (line.named_qty !== undefined) selection.named_qty = line.named_qty;
+  if (line.kind) selection.kind = line.kind;
+  if (line.units) selection.units = line.units;
   if (line.sku === customSku) {
     if (line.line_id) selection.line_id = line.line_id;
     selection.amount_fen = line.price;
@@ -190,11 +198,21 @@ function storedSelection(line) {
   }
   return selection;
 }
+function bookingText(qty, named) {
+  if (named === undefined) return "钟类未记录";
+  if (!named) return "排钟 " + qty + " 份";
+  if (named === qty) return "点钟 " + qty + " 份";
+  return "排钟 " + (qty - named) + " 份，点钟 " + named + " 份";
+}
 function lineText(l) {
-  if (l.sku === customSku) return l.name + " · " + (l.description || "原单未填说明") + " · 手输金额 " + money(l.price);
-  return (
-    l.name + " " + l.minutes + "分钟 × " + l.qty + (l.extra ? "，加钟 " + l.extra + " 次" : "")
-  );
+  if (l.sku === customSku) {
+    const label = l.description || "原单未填说明";
+    if (l.kind === "product") return "产品 · " + label + " × " + l.units + " 件 · 合计 " + money(l.price);
+    const type = l.kind === "service" ? bookingText(l.qty, l.named_qty) : "未分类";
+    return l.name + " · " + label + " · 手输金额 " + money(l.price) + " · " + type;
+  }
+  return l.name + " " + l.minutes + "分钟 × " + l.qty + (l.extra ? "，加钟 " + l.extra + " 次" : "") +
+    " · " + bookingText(l.qty, l.named_qty);
 }
 function cartLines() {
   return Array.from(ui.cart.values());
@@ -471,11 +489,11 @@ function updateMenu() {
     choice.lastChild.textContent = qty ? "已选 " + qty : "＋";
   }
 }
-function menuCard(s) {
+function menuCard(s, recent = false) {
   const pick = el("button", undefined, "service-pick");
   pick.type = "button";
   pick.dataset.sku = s.sku;
-  pick.setAttribute("aria-label", "添加" + s.name + s.minutes + "分钟");
+  pick.setAttribute("aria-label", (recent ? "最近使用，选取" : "添加") + s.name + s.minutes + "分钟");
   pick.append(
     el("strong", s.name),
     el("small", s.minutes + " 分钟"),
@@ -495,7 +513,7 @@ function drawMenu() {
     if (recent.length) {
       box.append(el("h3", "最近使用"));
       const grid = el("div", undefined, "service-grid");
-      for (const s of recent) grid.append(menuCard(s));
+      for (const s of recent) grid.append(menuCard(s, true));
       box.append(grid);
     }
   }
@@ -523,6 +541,7 @@ function changeLine(key, field, step) {
   const next = data[field] + step;
   if (next < 0 || next > 99) return;
   data[field] = next;
+  if (field === "qty") delete data.named_qty;
   if (field === "qty" && next > 0 && key !== customSku) rememberSku(key);
   setCartLine(key, data);
 }
@@ -542,11 +561,21 @@ function setCartLine(key, data) {
   if (!ui.cart.size && $("sale-layout").dataset.view === "checkout") menuView("menu");
   if (hadCode) saleStatus("消费项目已变更，请重新获取本单验证码。");
 }
+function updateCustomKind() {
+  const product = $("custom-kind").value === "product";
+  $("custom-units-row").hidden = !product;
+  $("custom-amount-label").textContent = product ? "这些产品合计金额（元）" : "本次项目金额（元）";
+  $("custom-description").placeholder = product ? "例如：艾草足浴包" : "例如：肩颈护理";
+}
+$("custom-kind").addEventListener("change", updateCustomKind);
 function openCustomAmount(correction, key = null) {
   if (correction ? locked() : !canEditCart()) return;
   const selection = correction ? ui.changeLines : ui.cart;
   const existing = selection.get(key);
   const dialog = $("custom-dialog"), input = $("custom-amount"), descriptionInput = $("custom-description");
+  $("custom-kind").value = existing ? existing.kind || "" : "service";
+  $("custom-units").value = existing?.units || 1;
+  updateCustomKind();
   descriptionInput.value = existing?.description || "";
   input.value = existing ? (existing.amount_fen / 100).toFixed(2) : "";
   inlineStatus("custom-error");
@@ -561,6 +590,13 @@ function openCustomAmount(correction, key = null) {
       descriptionInput.focus();
       return;
     }
+    const kind = $("custom-kind").value;
+    const units = kind === "product" ? $("custom-units").valueAsNumber : undefined;
+    if (kind === "product" && (!Number.isInteger(units) || units < 1 || units > 999)) {
+      inlineStatus("custom-error", "产品件数请填 1 到 999 之间的整数。");
+      $("custom-units").focus();
+      return;
+    }
     const value = input.value.trim().replace(/^\./, "0.");
     const parts = /^(\d+)(?:\.(\d{0,2}))?$/.exec(value);
     const amount = parts ? Number(parts[1]) * 100 + Number((parts[2] || "").padEnd(2, "0")) : 0;
@@ -570,8 +606,14 @@ function openCustomAmount(correction, key = null) {
       return;
     }
     if (correction ? locked() : !canEditCart()) return;
-    if (!existing || existing.amount_fen !== amount || existing.description !== description) {
+    if (!existing || existing.amount_fen !== amount || existing.description !== description ||
+        (existing.kind || "") !== kind || existing.units !== units) {
       const line = existing ? { ...existing } : { sku: customSku, line_id: crypto.randomUUID(), qty: 1, extra: 0 };
+      if (kind) line.kind = kind;
+      else delete line.kind;
+      if (kind !== "service") delete line.named_qty;
+      if (units) line.units = units;
+      else delete line.units;
       line.amount_fen = amount;
       line.description = description;
       if (correction) {
@@ -583,6 +625,7 @@ function openCustomAmount(correction, key = null) {
     }
     if (!existing && event.submitter === $("custom-add-next")) {
       descriptionInput.value = input.value = "";
+      $("custom-units").value = 1;
       inlineStatus("custom-error");
       inlineStatus("custom-added", "已加入「" + description + "」 " + money(amount));
       descriptionInput.focus();
@@ -612,6 +655,46 @@ function stepper(s, field, value, adjust) {
   }
   return ctrl;
 }
+function bookingControl(line, label, correction) {
+  const control = el("div", undefined, "cart-control booking");
+  const key = lineKey(line);
+  function selectBooking(named) {
+    if (correction ? locked() : !canEditCart()) return;
+    const next = { ...line };
+    if (named === undefined) delete next.named_qty;
+    else next.named_qty = named;
+    if (correction) {
+      ui.changeLines.set(key, next);
+      drawChange();
+    } else {
+      setCartLine(key, next);
+    }
+  }
+  control.append(el("small", "钟类"));
+  if (line.qty === 1) {
+    const choices = el("div", undefined, "booking-options");
+    for (const [name, named] of [["未记录", undefined], ["排钟", 0], ["点钟", 1]]) {
+      const option = button(name, () => selectBooking(named));
+      option.setAttribute("aria-label", label + " " + name);
+      option.setAttribute("aria-pressed", String(line.named_qty === named));
+      option.dataset.control = key + "-booking-" + name;
+      choices.append(option);
+    }
+    control.append(choices);
+  } else {
+    const select = el("select");
+    select.setAttribute("aria-label", label + " 排钟和点钟份数");
+    select.dataset.control = key + "-booking";
+    select.add(new Option("未记录", ""));
+    for (let named = 0; named <= line.qty; named++) {
+      select.add(new Option(bookingText(line.qty, named), String(named)));
+    }
+    select.value = line.named_qty ?? "";
+    select.addEventListener("change", () => selectBooking(select.value === "" ? undefined : Number(select.value)));
+    control.append(select);
+  }
+  return control;
+}
 function editableLine(s, l, adjust, correction = false) {
   const row = el("div", undefined, "cart-row");
   const head = el("div", undefined, "stat");
@@ -623,7 +706,10 @@ function editableLine(s, l, adjust, correction = false) {
     row.setAttribute("aria-label", (l.description || "原单未填说明") + " " + money(l.amount_fen));
     actions.append(button("编辑自定义项目", () => openCustomAmount(correction, key)),
                    button("移除项目", () => adjust(key, "qty", -1), "quiet"));
-    row.append(head, el("small", s.name), actions);
+    row.append(head);
+    if (l.kind === "service") row.append(bookingControl(l, l.description, correction));
+    else row.append(el("small", l.kind === "product" ? "产品 · " + l.units + " 件" : "未分类"));
+    row.append(actions);
     return row;
   }
   head.append(
@@ -632,7 +718,7 @@ function editableLine(s, l, adjust, correction = false) {
   );
   const quantity = el("div", undefined, "cart-control");
   quantity.append(el("small", "份数"), stepper(s, "qty", l.qty, adjust));
-  row.append(head, quantity);
+  row.append(head, quantity, bookingControl(l, s.name + s.minutes + "分钟", correction));
   if (s.extra_price) {
     const extra = el("div", undefined, "cart-control");
     extra.append(
@@ -705,9 +791,11 @@ function drawBasket() {
   $("sms-code").autocomplete = pin ? "off" : "one-time-code";
   $("sms-code").placeholder = pin ? "六位消费密码" : "请顾客本人输入六位验证码";
   if (pin) $("sms-instruction").textContent = "请顾客核对本单金额，再自行输入消费密码。";
-  const qty = lines.reduce((n, l) => n + l.qty, 0);
-  $("mobile-cart").hidden = !qty;
-  $("mobile-total").textContent = qty + " 份　" + money(total);
+  const qty = lines.reduce((n, l) => n + (l.kind === "product" ? 0 : l.qty), 0);
+  const units = lines.reduce((n, l) => n + (l.units || 0), 0);
+  const counts = [qty && qty + " 份", units && units + " 件"].filter(Boolean).join("、");
+  $("mobile-cart").hidden = !lines.length;
+  $("mobile-total").textContent = counts + "　" + money(total);
   $("charge").textContent = (gift ? "确认赠送金抵扣 " : "确认扣款 ") + money(charge);
   if (focus) {
     const next = Array.from(box.querySelectorAll("[data-control]")).find(
@@ -1263,6 +1351,7 @@ function changedItems() {
     lines.some((line) => {
       const next = ui.changeLines.get(lineKey(line));
       return !next || next.qty !== line.qty || next.extra !== line.extra ||
+        next.named_qty !== line.named_qty || next.kind !== line.kind || next.units !== line.units ||
         (line.sku === customSku && (next.amount_fen !== line.price || next.description !== line.description));
     })
   );
@@ -1362,13 +1451,14 @@ async function openTab(id, focusId = null) {
     ui.historyReceiptPending = false;
     ui.historyRange = "";
     ui.historySource = "";
+    ui.historyStore = "";
     ui.historyStaff = "";
     $("history-pending-receipt").setAttribute("aria-pressed", "false");
     $("history-range").value = "";
     $("history-source").value = "";
+    $("history-store").value = "";
     $("history-staff").value = "";
     $("history-query").value = focusId || "";
-    $("history-reset").hidden = !focusId;
   }
   if (focusId && id === "manual") ui.manualPending = false;
   if (focusId && id === "requests") ui.pendingOnly = false;
@@ -1536,22 +1626,83 @@ async function readList(prefix, path, append, current) {
     if (current()) more.disabled = false;
   }
 }
+function showConsumption(data, stores) {
+  const store = $("history-store");
+  store.replaceChildren(new Option("全部付款门店", ""));
+  for (const name of stores) store.add(new Option(name, "name:" + name));
+  store.add(new Option("未登记门店", "missing"));
+  store.value = ui.historyStore;
+  const totals = $("consumption-totals"), box = $("consumption-rows");
+  totals.replaceChildren();
+  box.replaceChildren();
+  const t = data.totals;
+  $("consumption-scope").textContent = data.members + " 张会员卡 · " + data.orders + " 张有效原单 · 项目和产品合计 " + money(t.amount);
+  const hasClocks = t.queued + t.named > 0;
+  const metrics = [["服务", t.services + " 份"], ["排钟", hasClocks ? t.queued + " 份" : "—"],
+    ["点钟", hasClocks ? t.named + " 份" : "—"],
+    ["加钟", t.extra + " 次"], ["产品", t.products + " 件"]];
+  if (t.unrecorded) metrics.push(["钟类未记录", t.unrecorded + " 份"]);
+  if (t.unclassified) metrics.push(["未分类", t.unclassified + " 行"]);
+  for (const [name, value] of metrics) {
+    const metric = el("div");
+    metric.append(el("small", name), el("strong", value));
+    totals.append(metric);
+  }
+  for (const [kind, title, unit] of [["service", "服务项目", "份"], ["product", "产品", "件"], ["unknown", "未分类", "行"]]) {
+    const rows = data.rows.filter((row) => row.kind === kind);
+    if (!rows.length) continue;
+    const wrap = el("div", undefined, "item-table-wrap");
+    const table = el("table");
+    table.setAttribute("aria-label", title);
+    const header = table.createTHead().insertRow();
+    const headings = [title, "会员卡", "单数", "数量"];
+    if (kind === "service") headings.push("排钟", "点钟", "未记录", "加钟", "加钟金额");
+    headings.push("金额合计");
+    for (const heading of headings) header.append(el("th", heading));
+    const body = table.createTBody();
+    for (const row of rows) {
+      const tr = body.insertRow();
+      const name = row.minutes ? row.name + " " + row.minutes + "分钟" : row.name;
+      const fields = [name, row.members, row.orders, row.quantity + " " + unit];
+      if (kind === "service") {
+        const known = row.queued + row.named > 0;
+        fields.push(known ? row.queued : "—", known ? row.named : "—", row.unrecorded, row.extra + " 次", money(row.extra_amount));
+      }
+      fields.push(money(row.amount));
+      for (const value of fields) tr.append(el("td", value));
+    }
+    wrap.append(table);
+    box.append(wrap);
+  }
+  if (!data.rows.length) box.append(el("p", "当前筛选下没有已生效的原单项目。", "muted"));
+  $("consumption").hidden = false;
+}
 async function historyPage(append) {
   const seq = ++ui.historySeq,
     query = new URLSearchParams();
   if (ui.focusId) query.set("id", ui.focusId);
   else if (ui.historyQuery) query.set("q", ui.historyQuery);
+  else $("history-query").value = "";
   if (ui.historyReceiptPending) query.set("receipt", "pending");
   if (ui.historyRange) query.set("range", ui.historyRange);
   if (ui.historySource) query.set("source", ui.historySource);
   if (ui.historyStaff) query.set("staff", ui.historyStaff);
+  if (ui.historyStore) query.set("store", ui.historyStore);
+  $("history-reset").hidden = !query.size;
+  if (!append) {
+    $("consumption").hidden = true;
+    $("history-overview").hidden = true;
+    $("history-summary").hidden = true;
+  }
   const filter = query.size ? "?" + query : "";
   $("history-export").href = "/card/api/history/export" + filter;
+  $("item-export").href = "/card/api/history/items/export" + filter;
   $("history-print").href = "/card/api/history/print" + filter;
   if (append) query.set("before", ui.historyBefore);
   const box = $("history-rows");
   const r = await readList("history", "history?" + query, append, () => seq === ui.historySeq);
   if (!r) return;
+  if (r.consumption) showConsumption(r.consumption, r.payment_stores);
   const summary = $("history-summary");
   const overview = $("history-overview");
   if (r.summary) {
@@ -1717,7 +1868,9 @@ function startChange(receipt) {
 function adjustChange(key, field, step) {
   if (locked()) return;
   const state = { ...(ui.changeLines.get(key) || { sku: key, qty: 0, extra: 0 }) };
-  state[field] = Math.min(99, Math.max(0, state[field] + step));
+  const next = Math.min(99, Math.max(0, state[field] + step));
+  if (field === "qty" && next !== state.qty) delete state.named_qty;
+  state[field] = next;
   if (state.qty) ui.changeLines.set(key, state);
   else ui.changeLines.delete(key);
   drawChange();
@@ -2061,6 +2214,8 @@ async function signIn(user) {
   $("request-filters").hidden = false;
   $("manual-start").hidden = !cashier;
   $("request-start").hidden = !cashier;
+  $("history-claims").hidden = !cashier;
+  $("history-requests").hidden = !cashier;
   $("manual-guide").textContent = cashier
     ? "首次认领后，顾客可用本人短信或消费密码确认每笔消费。"
     : "核对有疑问的认领并填写处理意见。认领本身不会扣款。";
@@ -2251,12 +2406,13 @@ on("overview-sale", "click", () => openTab("sale"));
 on("overview-history", "click", () => openTab("history"));
 on("overview-claims", "click", () => openTab("manual"));
 on("overview-requests", "click", () => openTab("requests"));
+on("history-claims", "click", () => openTab("manual"));
+on("history-requests", "click", () => openTab("requests"));
 on("history-search", "submit", () => {
   ui.focusId = null;
   ui.historyReceiptPending = false;
   $("history-pending-receipt").setAttribute("aria-pressed", "false");
   ui.historyQuery = $("history-query").value.trim();
-  $("history-reset").hidden = !ui.historyQuery;
   return historyPage(false);
 });
 on("history-pending-receipt", "click", () => {
@@ -2265,7 +2421,7 @@ on("history-pending-receipt", "click", () => {
   $("history-pending-receipt").setAttribute("aria-pressed", String(ui.historyReceiptPending));
   return historyPage(false);
 });
-for (const [id, key] of [["history-range", "historyRange"], ["history-source", "historySource"]])
+for (const [id, key] of [["history-range", "historyRange"], ["history-source", "historySource"], ["history-store", "historyStore"]])
   on(id, "change", () => {
     ui[key] = $(id).value;
     ui.focusId = null;
@@ -2283,10 +2439,12 @@ on("history-reset", "click", () => {
   ui.historyReceiptPending = false;
   ui.historyRange = "";
   ui.historySource = "";
+  ui.historyStore = "";
   ui.historyStaff = "";
   $("history-pending-receipt").setAttribute("aria-pressed", "false");
   $("history-range").value = "";
   $("history-source").value = "";
+  $("history-store").value = "";
   $("history-staff").value = "";
   $("history-reset").hidden = true;
   $("history-query").focus();

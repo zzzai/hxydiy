@@ -78,6 +78,89 @@ def entries(db, staff, query, exact=False, *, conditions=(), extra_args=()):
         yield entry
 
 
+def payment_stores(db, staff):
+    where, args = scope(staff, ["d.root_id IS NULL", "trim(mm.payment_label) != ''"], [])
+    return [row[0] for row in db.execute(
+        "SELECT DISTINCT trim(mm.payment_label) FROM debits d "
+        "JOIN manual_debit_meta mm ON mm.order_key=d.request_key WHERE " + where + " ORDER BY 1", args)]
+
+
+def consumption_lines(db, staff, conditions, args, exact=False):
+    # Each original sale contributes its latest approved basket once, including zero-value corrections.
+    where, args = scope(staff, [*conditions, "d.root_id IS NULL"], args, exact)
+    orders = db.execute("""
+        SELECT d.id, d.card_id, d.created, c.tail, mm.payment_label, mm.technician,
+               COALESCE((SELECT r.proposed FROM requests r
+                         WHERE r.debit_id=d.id AND r.status='approved' ORDER BY r.id DESC LIMIT 1),
+                        d.lines) AS basket
+        FROM debits d JOIN cards c ON c.id=d.card_id
+        LEFT JOIN manual_debit_meta mm ON mm.order_key=d.request_key
+        WHERE """ + where + " ORDER BY d.id DESC", args)
+    for order in orders:
+        for line in json.loads(order["basket"]):
+            kind = service_type(line)
+            service = kind == "service"
+            named = line.get("named_qty")
+            yield order, {
+                "kind": kind,
+                "name": (line.get("description") or "原单未填说明") if line["sku"] == CUSTOM_SKU else line["name"],
+                "minutes": line["minutes"],
+                "quantity": line.get("units", line["qty"]),
+                "queued": line["qty"] - named if named is not None else 0,
+                "named": named or 0,
+                "unrecorded": line["qty"] if service and named is None else 0,
+                "extra": line["extra"],
+                "extra_amount": line["extra"] * line["extra_price"],
+                "amount": line["subtotal"],
+            }
+
+
+def consumption_summary(db, staff, conditions, args, exact=False):
+    groups = {}
+    totals = dict(services=0, products=0, unclassified=0, queued=0, named=0, unrecorded=0,
+                  extra=0, extra_amount=0, amount=0)
+    members, orders = set(), set()
+    quantity_fields = {"service": "services", "product": "products", "unknown": "unclassified"}
+    for order, item in consumption_lines(db, staff, conditions, args, exact):
+        key = (item["kind"], item["name"], item["minutes"])
+        if key not in groups:
+            groups[key] = dict(kind=key[0], name=key[1], minutes=key[2], members=set(), orders=set(),
+                               quantity=0, queued=0, named=0, unrecorded=0, extra=0, extra_amount=0, amount=0)
+        group = groups[key]
+        members.add(order["card_id"])
+        orders.add(order["id"])
+        group["members"].add(order["card_id"])
+        group["orders"].add(order["id"])
+        group["quantity"] += item["quantity"]
+        totals[quantity_fields[item["kind"]]] += item["quantity"]
+        for field in ("queued", "named", "unrecorded", "extra", "extra_amount", "amount"):
+            group[field] += item[field]
+            totals[field] += item[field]
+    for group in groups.values():
+        group["members"] = len(group["members"])
+        group["orders"] = len(group["orders"])
+    rows = sorted(groups.values(), key=lambda g: (-g["quantity"], -g["amount"], g["name"], g["minutes"] or 0))
+    return {"totals": totals, "members": len(members), "orders": len(orders), "rows": rows}
+
+
+def export_consumption(db, staff, conditions, args, exact=False):
+    kinds = {"service": "服务项目", "product": "产品", "unknown": "未分类"}
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["原单号", "原单时间", "卡尾号", "付款门店", "技师", "类别", "项目或产品", "时长（分钟）",
+                     "数量", "单位", "排钟（份）", "点钟（份）", "钟类未记录（份）", "加钟（次）",
+                     "加钟金额（元）", "含加钟合计（元）"])
+    for order, line in consumption_lines(db, staff, conditions, args, exact):
+        clocks = [line["queued"], line["named"], line["unrecorded"], line["extra"],
+                  yuan(line["extra_amount"])] if line["kind"] == "service" else [""] * 5
+        writer.writerow([order["id"], order["created"], order["tail"], sheet_text(order["payment_label"]),
+                         sheet_text(order["technician"]), kinds[line["kind"]], sheet_text(line["name"]),
+                         line["minutes"] or "", line["quantity"], {"service": "份", "product": "件", "unknown": "行"}[line["kind"]],
+                         *clocks, yuan(line["amount"])])
+    return send_file(io.BytesIO(output.getvalue().encode("utf-8-sig")), mimetype="text/csv", as_attachment=True,
+                     download_name="hetang-items-" + cashier.now()[:10] + ".csv", conditional=False, etag=False)
+
+
 def summarize(db, staff, conditions=(), extra_args=()):
     where, args = scope(staff, list(conditions), list(extra_args))
     count, amount = db.execute(
@@ -105,12 +188,31 @@ def yuan(fen):
     return ("-" if fen < 0 else "") + f"{abs(fen) // 100}.{abs(fen) % 100:02d}"
 
 
+def service_type(line):
+    if line["sku"] != CUSTOM_SKU:
+        return "service"
+    return line.get("kind", "unknown")
+
+
+def booking_label(line):
+    if service_type(line) == "product":
+        return f'产品 {line["units"]} 件'
+    if service_type(line) == "unknown":
+        return "未分类"
+    if "named_qty" not in line:
+        return "钟类未记录"
+    named = line["named_qty"]
+    queued = line["qty"] - named
+    return "，".join(f"{label} {count} 份" for label, count in (("排钟", queued), ("点钟", named)) if count)
+
+
 def line_label(line):
     if line["sku"] == CUSTOM_SKU:
         label = line.get("description") or "原单未填说明"
-        return f'{line["name"]} · {label}（手输单价 {yuan(line["price"])} 元）'
+        price_label = "本行合计" if service_type(line) == "product" else "手输单价"
+        return f'{line["name"]} · {label}（{price_label} {yuan(line["price"])} 元） · {booking_label(line)}'
     extra = f'，加钟 {line["extra"]} 次' if line["extra"] else ""
-    return f'{line["name"]} {line["minutes"]}分钟 × {line["qty"]}{extra}'
+    return f'{line["name"]} {line["minutes"]}分钟 × {line["qty"]}{extra} · {booking_label(line)}'
 
 
 def line_summary(lines):
@@ -123,24 +225,28 @@ def difference_summary(previous, current):
     for key in dict.fromkeys((*before, *after)):
         old, new = before.get(key, {}), after.get(key, {})
         line = new or old
+        if old and new and booking_label(old) != booking_label(new):
+            changes.append(f"{line.get('description') or line['name']} {booking_label(old)} → {booking_label(new)}")
         if line["sku"] == CUSTOM_SKU:
             original = old.get("subtotal", 0)
             updated = new.get("subtotal", 0)
             label = line.get("description") or "原单未填说明"
+            suffix = "" if old and new else " · " + booking_label(line)
             renamed = old and new and old.get("description") != new.get("description")
             if renamed:
                 label = f"{old.get('description') or '原单未填说明'} → {label}"
             if original != updated or renamed:
-                changes.append(f"{line['name']} · {label} {yuan(original)} → {yuan(updated)} 元（差额 {yuan(updated - original)} 元）")
+                changes.append(f"{line['name']} · {label} {yuan(original)} → {yuan(updated)} 元（差额 {yuan(updated - original)} 元）{suffix}")
             continue
         parts = []
         for field, label in (("qty", "份数"), ("extra", "加钟次数")):
             delta = new.get(field, 0) - old.get(field, 0)
             if delta:
                 parts.append(f"{label} {delta:+d}")
+        suffix = "" if old and new else " · " + booking_label(line)
         amount = new.get("subtotal", 0) - old.get("subtotal", 0)
         if parts or amount:
-            changes.append(f"{line['name']} {line['minutes']}分钟 {'，'.join(parts)}（{yuan(amount)}元）")
+            changes.append(f"{line['name']} {line['minutes']}分钟 {'，'.join(parts)}（{yuan(amount)}元）{suffix}")
     return " / ".join(changes)
 
 
@@ -163,7 +269,7 @@ def export_csv(db, staff, query, exact=False, *, conditions=(), extra_args=()):
             writer.writerow([r["id"], "补扣" if r["root_id"] else "消费", r["root_id"] or "",
                              r["created"], "尾号 " + r["tail"], sheet_text(r["username"]),
                              r["verification"], sheet_text(r["approver"]),
-                             yuan(r["before_amount"]), yuan(r["effective_amount"]), yuan(r["refund_amount"]), yuan(r["after_amount"]), r["changes"],
+                             yuan(r["before_amount"]), yuan(r["effective_amount"]), yuan(r["refund_amount"]), yuan(r["after_amount"]), sheet_text(r["changes"]),
                              sheet_text(r["requester"]), r["effective_summary"],
                              "本卡赠送金" if r["gift_note"] else "主卡本金",
                              yuan(r["external_paid"]) if r["gift_note"] else "", r["gift_note"] or "",
