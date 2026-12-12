@@ -1,0 +1,153 @@
+{
+  "release_id": "server-799f5b2a07d6-1797056592",
+  "source_sha": "799f5b2a07d6ccbde3be764e8de6ffd4112cdce8",
+  "previous_release": "server-c9d4e8829cf9-1796542940",
+  "verified_at": "2026-12-12 14:32 Asia/Shanghai",
+  "entry": "企业微信 → 工作台 → 荷小悦·门店管理中台",
+  "destinations": [
+    "今日",
+    "会员与券",
+    "技师",
+    "门店"
+  ],
+  "acceptance": {
+    "mobile_browser": 22,
+    "widths": [
+      320,
+      360,
+      390,
+      430,
+      768
+    ],
+    "admin_tests": 339,
+    "backend": "1712 passed, 62 skipped, 15 warnings, 105 subtests passed in 316.51s (0:05:16)",
+    "postgresql": "39 passed, 1 warning in 26.79s",
+    "release_contracts": "42 passed, 27 subtests passed in 1.30s",
+    "frozen_build": "passed",
+    "recording_cases": 7,
+    "inventory_cases": 7,
+    "two_store_integration": "Same built assets and normal authenticated store routes on a restored copy; synthetic staff and samples in a disposable store. Inspection retake to closure, guided drill to new check and repeat onsite review, live meeting links, before/after mobile reopen and cross-store denial. Recognition, audio, camera, review provider and elapsed learning days simulated.",
+    "stores": {
+      "hxy-anyang-ziwei-001": {
+        "store_id": 1,
+        "checklist": 6,
+        "spa": 0,
+        "shelf_products": 48,
+        "counts": 0,
+        "sales_orders": 8,
+        "members": 142,
+        "daily_plans": 0,
+        "browser": {
+          "pages": 4,
+          "store_heading": true,
+          "catalog_detail": true,
+          "protected_endpoints": 12,
+          "unexpected_requests": 0,
+          "horizontal_overflow": false
+        },
+        "workflow": {
+          "inspection": "closed",
+          "cycle": "complete",
+          "meeting_items": 3,
+          "meeting_results": 3,
+          "isolated": true,
+          "cross_store_blocked": true
+        },
+        "opened": {
+          "meeting": true,
+          "inspection": true,
+          "learning": true,
+          "reopened": true,
+          "done": 0,
+          "unexpected_requests": 0
+        },
+        "closed": {
+          "meeting": true,
+          "inspection": true,
+          "learning": true,
+          "reopened": true,
+          "done": 3,
+          "unexpected_requests": 0
+        }
+      },
+      "hxy-anyang-huafu-002": {
+        "store_id": 2,
+        "checklist": 12,
+        "spa": 4,
+        "shelf_products": 48,
+        "counts": 0,
+        "sales_orders": 4,
+        "members": 0,
+        "daily_plans": 0,
+        "browser": {
+          "pages": 4,
+          "store_heading": true,
+          "catalog_detail": true,
+          "protected_endpoints": 13,
+          "unexpected_requests": 0,
+          "horizontal_overflow": false
+        },
+        "workflow": {
+          "inspection": "closed",
+          "cycle": "complete",
+          "meeting_items": 3,
+          "meeting_results": 3,
+          "isolated": true,
+          "cross_store_blocked": true
+        },
+        "opened": {
+          "meeting": true,
+          "inspection": true,
+          "learning": true,
+          "reopened": true,
+          "done": 0,
+          "unexpected_requests": 0
+        },
+        "closed": {
+          "meeting": true,
+          "inspection": true,
+          "learning": true,
+          "reopened": true,
+          "done": 3,
+          "unexpected_requests": 0
+        }
+      }
+    },
+    "public_routes": {
+      "/": [
+        "index-B4-XVoWc.js"
+      ],
+      "/admin/": [
+        "index-DKyxp8qQ.js"
+      ],
+      "/technician/": [
+        "index-DKyxp8qQ.js"
+      ],
+      "/technician/store": [
+        "index-DKyxp8qQ.js"
+      ],
+      "/technician/store/wecom": [
+        "index-DKyxp8qQ.js"
+      ]
+    },
+    "public_manager_assets": {
+      "/admin/assets/index-DKyxp8qQ.js": "5e871086528d350ae29e974cb118f24ca51a86e06fa0160aaf3087891fd1a078",
+      "/admin/assets/index-D6clUYOf.css": "14bfb6e90546482f2b2ebf2606ff5766a3106d1f5ce4d99fc9c455ee036a08af",
+      "/admin/manager-work/people.webp": "513dbfb469a3bb3292fc9ee13cc7f5d38eed78b00434403e2ed88f48d95b779c",
+      "/admin/manager-work/place.webp": "ad7e41c6c2bca6df323aa2cdd0fe18741783ff297bc4d9d4b922d1865931c946",
+      "/admin/manager-work/supplies.webp": "2b87a018487703b387ba4f4ce1052c5b194ce0dbff93bec86a06e8efc0a62c92"
+    },
+    "anonymous_protected": 5
+  },
+  "protection": {
+    "backup_sha256": "d8de4284c8114dfc179cb2afe731e548d90b9d00cb259f0c7c20fe5c490851a2",
+    "restore": "passed",
+    "schema_change": false,
+    "tables": 96,
+    "previous_rows": 13716,
+    "modified_or_missing": 0,
+    "additional_rows": 0,
+    "notifications_sent_by_acceptance": 0
+  },
+  "field_acceptance": "WeCom handset and real staff actions were not used for this release."
+}
