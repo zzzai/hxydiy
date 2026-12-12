@@ -141,9 +141,27 @@ async function run(origin, width) {
     assert((await breakdown.innerText()).includes("艾草足浴包 1 盒"));
     assert((await breakdown.innerText()).includes("修脚"));
     assert((await id("consumption-scope").innerText()).includes("1 张有效原单 · 项目和产品合计 ¥117.74"));
+    await page.route("**/api/history?*store=missing*", async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const product = json.consumption.rows.find((r) => r.kind === "product");
+      const service = json.consumption.rows.find((r) => r.named === 1);
+      service.selected = 1;
+      service.named = 0;
+      product.waived = 500;
+      Object.assign(json.consumption.totals, { named: 0, selected: 1, waived: 500 });
+      json.items[0].receipt_review = { ids: [1], source: "门店结账单", bill: "123450",
+        note: "已按小票核对", lines: [service, product] };
+      await route.fulfill({ response, json });
+    }, { times: 1 });
     await id("history-store").selectOption("missing");
     await id("consumption").waitFor();
     assert((await id("item-export").getAttribute("href")).includes("store=missing"));
+    await id("consumption-totals").getByText("选钟", { exact: true }).waitFor();
+    await id("history-rows").getByText(/小票识别明细/).click();
+    assert((await id("history-rows").innerText()).includes("选钟 1 份"));
+    assert((await id("history-rows").innerText()).includes("餐券折免 ¥5.00"));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await click("history-reset");
     await id("consumption").waitFor();
     assert.equal(await id("history-store").inputValue(), "");

@@ -1626,6 +1626,24 @@ async function readList(prefix, path, append, current) {
     if (current()) more.disabled = false;
   }
 }
+function receiptDetails(ticket) {
+  const box = el("details");
+  box.append(el("summary", "小票识别明细 · " + ticket.source + (ticket.bill ? " " + ticket.bill : "")));
+  if (ticket.ids.length > 1) box.append(el("p", "关联收银单 " + ticket.ids.join("、")));
+  for (const line of ticket.lines) {
+    const parts = [line.name + (line.minutes ? " " + line.minutes + " 分钟" : "")];
+    if (line.technician) parts.push("技师 " + line.technician);
+    if (line.kind === "product") parts.push(line.quantity + " 件");
+    for (const [field, title] of [["queued", "排钟"], ["named", "点钟"], ["selected", "选钟"], ["extra", "加钟"]]) {
+      if (line[field]) parts.push(title + " " + line[field] + (field === "extra" ? " 次" : " 份"));
+    }
+    if (line.waived) parts.push("餐券折免 " + money(line.waived));
+    parts.push("实收 " + money(line.amount));
+    box.append(el("div", parts.join(" · ")));
+  }
+  if (ticket.note) box.append(el("p", ticket.note, "muted"));
+  return box;
+}
 function showConsumption(data, stores) {
   const store = $("history-store");
   store.replaceChildren(new Option("全部付款门店", ""));
@@ -1637,10 +1655,13 @@ function showConsumption(data, stores) {
   box.replaceChildren();
   const t = data.totals;
   $("consumption-scope").textContent = data.members + " 张会员卡 · " + data.orders + " 张有效原单 · 项目和产品合计 " + money(t.amount);
-  const hasClocks = t.queued + t.named > 0;
+  if (t.outside) $("consumption-scope").append("（含扫码另付 " + money(t.outside) + "）");
+  if (t.waived) $("consumption-scope").append(" · 餐券折免 " + money(t.waived) + "，未计入实收");
+  const hasClocks = t.queued + t.named + t.selected > 0;
   const metrics = [["服务", t.services + " 份"], ["排钟", hasClocks ? t.queued + " 份" : "—"],
     ["点钟", hasClocks ? t.named + " 份" : "—"],
     ["加钟", t.extra + " 次"], ["产品", t.products + " 件"]];
+  if (t.selected) metrics.splice(3, 0, ["选钟", t.selected + " 份"]);
   if (t.unrecorded) metrics.push(["钟类未记录", t.unrecorded + " 份"]);
   if (t.unclassified) metrics.push(["未分类", t.unclassified + " 行"]);
   for (const [name, value] of metrics) {
@@ -1656,7 +1677,12 @@ function showConsumption(data, stores) {
     table.setAttribute("aria-label", title);
     const header = table.createTHead().insertRow();
     const headings = [title, "会员卡", "单数", "数量"];
-    if (kind === "service") headings.push("排钟", "点钟", "未记录", "加钟", "加钟金额");
+    if (kind === "service") {
+      headings.push("排钟", "点钟");
+      if (t.selected) headings.push("选钟");
+      headings.push("未记录", "加钟", "加钟金额");
+    }
+    if (kind === "product") headings.push("餐券折免");
     headings.push("金额合计");
     for (const heading of headings) header.append(el("th", heading));
     const body = table.createTBody();
@@ -1665,9 +1691,12 @@ function showConsumption(data, stores) {
       const name = row.minutes ? row.name + " " + row.minutes + "分钟" : row.name;
       const fields = [name, row.members, row.orders, row.quantity + " " + unit];
       if (kind === "service") {
-        const known = row.queued + row.named > 0;
-        fields.push(known ? row.queued : "—", known ? row.named : "—", row.unrecorded, row.extra + " 次", money(row.extra_amount));
+        const known = row.queued + row.named + row.selected > 0;
+        fields.push(known ? row.queued : "—", known ? row.named : "—");
+        if (t.selected) fields.push(known ? row.selected : "—");
+        fields.push(row.unrecorded, row.extra + " 次", money(row.extra_amount));
       }
+      if (kind === "product") fields.push(money(row.waived));
       fields.push(money(row.amount));
       for (const value of fields) tr.append(el("td", value));
     }
@@ -1761,6 +1790,7 @@ async function historyPage(append) {
       lines,
       actions,
     );
+    if (x.receipt_review) row.append(receiptDetails(x.receipt_review));
     if (x.has_receipt_image) row.append(receiptFigure(x.receipt_image_url));
     if (x.gift) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {

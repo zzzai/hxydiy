@@ -85,7 +85,7 @@ def payment_stores(db, staff):
         "JOIN manual_debit_meta mm ON mm.order_key=d.request_key WHERE " + where + " ORDER BY 1", args)]
 
 
-def consumption_lines(db, staff, conditions, args, exact=False):
+def consumption_lines(db, staff, conditions, args, exact=False, reviews=None):
     # Each original sale contributes its latest approved basket once, including zero-value corrections.
     where, args = scope(staff, [*conditions, "d.root_id IS NULL"], args, exact)
     orders = db.execute("""
@@ -96,7 +96,25 @@ def consumption_lines(db, staff, conditions, args, exact=False):
         FROM debits d JOIN cards c ON c.id=d.card_id
         LEFT JOIN manual_debit_meta mm ON mm.order_key=d.request_key
         WHERE """ + where + " ORDER BY d.id DESC", args)
+    reviews = reviews or {}
+    # For a split payment count services once, and only if the whole ticket is in scope.
+    grouped = {i for i, t in reviews.items() if len(t["ids"]) > 1}
+    matched = set()
+    if grouped:
+        marks = ",".join("?" for _ in grouped)
+        matched = {r[0] for r in db.execute(
+            f"SELECT d.id FROM debits d JOIN cards c ON c.id=d.card_id WHERE d.id IN ({marks}) AND ({where})",
+            [*grouped, *args])}
     for order in orders:
+        ticket = reviews.get(order["id"])
+        if ticket and (order["id"] not in grouped or matched.issuperset(ticket["ids"])):
+            if order["id"] != ticket["ids"][0]:
+                continue
+            for index, line in enumerate(ticket["lines"]):
+                yield order, {**line, "unrecorded": 0, "ids": ticket["ids"], "bill": ticket["bill"],
+                              "source": ticket["source"], "note": ticket["note"],
+                              "outside": ticket["outside"] if index == 0 else 0}
+            continue
         for line in json.loads(order["basket"]):
             kind = service_type(line)
             service = kind == "service"
@@ -109,31 +127,35 @@ def consumption_lines(db, staff, conditions, args, exact=False):
                 "queued": line["qty"] - named if named is not None else 0,
                 "named": named or 0,
                 "unrecorded": line["qty"] if service and named is None else 0,
+                "selected": 0, "waived": 0, "outside": 0,
+                "note": "仅筛中部分分单，按原扣款行列示" if ticket else "",
                 "extra": line["extra"],
                 "extra_amount": line["extra"] * line["extra_price"],
                 "amount": line["subtotal"],
             }
 
 
-def consumption_summary(db, staff, conditions, args, exact=False):
+def consumption_summary(db, staff, conditions, args, exact=False, reviews=None):
     groups = {}
     totals = dict(services=0, products=0, unclassified=0, queued=0, named=0, unrecorded=0,
-                  extra=0, extra_amount=0, amount=0)
+                  extra=0, extra_amount=0, amount=0, selected=0, waived=0, outside=0)
     members, orders = set(), set()
     quantity_fields = {"service": "services", "product": "products", "unknown": "unclassified"}
-    for order, item in consumption_lines(db, staff, conditions, args, exact):
+    for order, item in consumption_lines(db, staff, conditions, args, exact, reviews):
         key = (item["kind"], item["name"], item["minutes"])
         if key not in groups:
             groups[key] = dict(kind=key[0], name=key[1], minutes=key[2], members=set(), orders=set(),
-                               quantity=0, queued=0, named=0, unrecorded=0, extra=0, extra_amount=0, amount=0)
+                               quantity=0, queued=0, named=0, unrecorded=0, extra=0, extra_amount=0, amount=0,
+                               selected=0, waived=0)
         group = groups[key]
         members.add(order["card_id"])
-        orders.add(order["id"])
+        orders.update(item.get("ids", [order["id"]]))
+        totals["outside"] += item["outside"]
         group["members"].add(order["card_id"])
         group["orders"].add(order["id"])
         group["quantity"] += item["quantity"]
         totals[quantity_fields[item["kind"]]] += item["quantity"]
-        for field in ("queued", "named", "unrecorded", "extra", "extra_amount", "amount"):
+        for field in ("queued", "named", "selected", "unrecorded", "extra", "extra_amount", "amount", "waived"):
             group[field] += item[field]
             totals[field] += item[field]
     for group in groups.values():
@@ -143,20 +165,24 @@ def consumption_summary(db, staff, conditions, args, exact=False):
     return {"totals": totals, "members": len(members), "orders": len(orders), "rows": rows}
 
 
-def export_consumption(db, staff, conditions, args, exact=False):
+def export_consumption(db, staff, conditions, args, exact=False, reviews=None):
     kinds = {"service": "服务项目", "product": "产品", "unknown": "未分类"}
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(["原单号", "原单时间", "卡尾号", "付款门店", "技师", "类别", "项目或产品", "时长（分钟）",
                      "数量", "单位", "排钟（份）", "点钟（份）", "钟类未记录（份）", "加钟（次）",
-                     "加钟金额（元）", "含加钟合计（元）"])
-    for order, line in consumption_lines(db, staff, conditions, args, exact):
+                     "加钟金额（元）", "含加钟合计（元）", "选钟（份）", "餐券折免（元）", "扫码另付（元，整票仅列一次）",
+                     "结账单号", "数据来源", "备注"])
+    for order, line in consumption_lines(db, staff, conditions, args, exact, reviews):
         clocks = [line["queued"], line["named"], line["unrecorded"], line["extra"],
                   yuan(line["extra_amount"])] if line["kind"] == "service" else [""] * 5
-        writer.writerow([order["id"], order["created"], order["tail"], sheet_text(order["payment_label"]),
-                         sheet_text(order["technician"]), kinds[line["kind"]], sheet_text(line["name"]),
+        ids = "、".join(map(str, line.get("ids", [order["id"]])))
+        writer.writerow([ids, order["created"], order["tail"], sheet_text(order["payment_label"]),
+                         sheet_text(line.get("technician", order["technician"])), kinds[line["kind"]], sheet_text(line["name"]),
                          line["minutes"] or "", line["quantity"], {"service": "份", "product": "件", "unknown": "行"}[line["kind"]],
-                         *clocks, yuan(line["amount"])])
+                         *clocks, yuan(line["amount"]), line["selected"] if line["kind"] == "service" else "",
+                         yuan(line["waived"]), yuan(line["outside"]), sheet_text(line.get("bill")),
+                         sheet_text(line.get("source", "原单")), sheet_text(line.get("note"))])
     return send_file(io.BytesIO(output.getvalue().encode("utf-8-sig")), mimetype="text/csv", as_attachment=True,
                      download_name="hetang-items-" + cashier.now()[:10] + ".csv", conditional=False, etag=False)
 
