@@ -548,6 +548,31 @@ details {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.booking-options {
+  display: flex;
+  gap: 2px;
+  background: #f1f5f3;
+  padding: 3px;
+  border-radius: 8px;
+}
+.booking-options button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  background: transparent;
+}
+.booking-options button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.booking select {
+  width: auto;
+  max-width: 80%;
+  font-size: 14px;
+}
+#custom-kind { margin-bottom: 10px; }
+#custom-units-row { margin: 10px 0; }
 #basket > .muted {
   margin: 20px 0 0;
 }
@@ -1020,6 +1045,39 @@ details {
 .history-summary { margin: 0 0 10px; padding: 9px 12px; border-radius: 8px; background: var(--soft); color: var(--green); font-weight: 600; }
 .history-overview { margin: 0 0 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
 .history-overview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#consumption-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+#consumption-totals strong { display: block; font-size: 19px; color: var(--green); }
+#consumption > p { font-size: 13px; margin: 8px 0 0; }
+#item-breakdown summary { color: var(--green); font-weight: 600; cursor: pointer; }
+.item-table-wrap { overflow-x: auto; margin-top: 12px; }
+.item-table-wrap table {
+  width: 100%;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+.item-table-wrap th, .item-table-wrap td {
+  text-align: right;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  background: white;
+}
+.item-table-wrap th:first-child, .item-table-wrap td:first-child {
+  text-align: left;
+  white-space: normal;
+  min-width: 8em;
+  max-width: 19em;
+  overflow-wrap: anywhere;
+  position: sticky;
+  left: 0;
+}
+.item-table-wrap th { background: var(--soft); color: var(--green); }
 .history-overview-head h2 { margin: 0; font-size: 18px; color: var(--green); }
 .history-overview-head p { margin: 0; color: var(--muted); font-size: 12px; }
 .history-overview-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 12px 0 0; }

@@ -81,7 +81,8 @@ async function run(origin, width) {
     await original.getByRole("button", {name:"确认指派"}).click();
     await original.getByText(/接手人 relief/).waitFor();
     const relief = await login("relief");
-    await click(relief, "tab-requests");
+    await click(relief, "tab-history");
+    await click(relief, "history-requests");
     await relief.getByRole("button", {name:/办理原单 1/}).click();
     await relief.locator('[data-receipt-id="1"]').getByRole("button", {name:"申请更正"}).click();
     await content(relief, "correction-title", "更正收银单 1");

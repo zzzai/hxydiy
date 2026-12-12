@@ -1,4 +1,5 @@
 import concurrent.futures
+import json
 import tempfile
 import unittest
 import uuid
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import cashier
 import member_profile
 import phonebook
+import receipt_reviews
 from test_member_profile import sample_member
 from catalog import calculate
 from webapp import create_app
@@ -65,6 +67,133 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(self.messages[-1][0], self.phone)
         return {**body, "challenge": response.json["challenge"], "code": self.messages[-1][1]}
+
+    def test_report_only_ticket_keeps_original_payment_and_invalidates_on_revision(self):
+        paid = self.post(self.client, "debits", self.authorized(), self.ct).json
+        ids = [paid["id"]]
+        with cashier.read(self.state) as db:
+            signature = receipt_reviews.signature(receipt_reviews.originals(db, ids)[ids[0]])
+        item = dict(kind="service", name="测试服务", minutes=70, quantity=1, queued=0, named=0, selected=1,
+                    extra=1, extra_amount=9990, amount=39970, waived=0, technician="112")
+        product = dict(kind="product", name="果盘", minutes=None, quantity=2, queued=0, named=0, selected=0,
+                       extra=0, extra_amount=0, amount=0, waived=1800, technician="")
+        ticket = dict(ids=ids, signatures=[signature], source="测试原票", note="分开实收", bill="001234",
+                      outside=2000, lines=[item, product])
+        file = self.state / receipt_reviews.FILENAME
+        file.write_text(json.dumps([ticket]), encoding="utf-8")
+
+        def history():
+            return self.client.get("/card/api/history", base_url="https://store.test").json
+
+        result = history()
+        self.assertEqual(result["items"][0]["effective_items"], paid["items"])
+        self.assertEqual(result["items"][0]["receipt_review"]["bill"], "001234")
+        self.assertNotIn("signatures", result["items"][0]["receipt_review"])
+        self.assertEqual(result["summary"]["amount"], 37970)
+        values = result["consumption"]["totals"]
+        self.assertEqual((values["amount"], values["outside"], values["selected"], values["waived"],
+                          values["products"], values["extra"]), (39970, 2000, 1, 1800, 2, 1))
+        exported = self.client.get("/card/api/history/items/export", base_url="https://store.test")
+        self.addCleanup(exported.close)
+        csv = exported.get_data(as_text=True)
+        self.assertIn("产品,果盘,,2,件", csv)
+        self.assertIn("112,服务项目,测试服务", csv)
+        self.assertIn("18.00,0.00,001234,测试原票", csv)
+        self.assertEqual(csv.count(",20.00,001234"), 1)
+        cashier.add_staff(self.state, "another", "strong-test-password-3", "cashier")
+        other = create_app(self.state, "https://store.test").test_client()
+        self.login(other, "another", "strong-test-password-3")
+        hidden = other.get("/card/api/history", base_url="https://store.test").json
+        self.assertFalse(hidden["items"] or hidden["consumption"]["rows"])
+        file.write_text(json.dumps([{**ticket, "outside": 0}]), encoding="utf-8")
+        with self.assertLogs("receipt_reviews", level="ERROR"):
+            self.assertEqual(history()["consumption"]["totals"]["amount"], 37970)
+        file.write_text(json.dumps([ticket]), encoding="utf-8")
+        change = dict(debit_id=ids[0], reason="核对钟类", items=[{**item, "named_qty": 0} for item in self.lines])
+        rid = self.post(self.client, "requests", change, self.ct).json["id"]
+        self.assertEqual(history()["consumption"]["totals"]["selected"], 1)
+        self.post(self.manager, "review", dict(id=rid, decision="approve", note="已核对"), self.mt)
+        revised = history()
+        self.assertNotIn("receipt_review", revised["items"][0])
+        self.assertEqual(revised["consumption"]["totals"]["queued"], 2)
+        with cashier.read(self.state) as db:
+            self.assertEqual(cashier.balance(db, 1), 22030)
+
+    def test_split_receipt_is_counted_once_and_only_in_full_scope(self):
+        ids = []
+        for before in (60000, 52010):
+            body = {**self.charge_body(), "before": before, "items": [self.lines[1]]}
+            paid = self.post(self.client, "debits", self.authorized(body), self.ct).json
+            ids.append(paid["id"])
+            with cashier.write(self.state) as db:
+                db.execute("UPDATE sms_challenges SET created=created-65")
+                db.execute("INSERT INTO receipt_scans VALUES(?,?,?,?)", (body["key"], "a" * 64, "image/jpeg", cashier.now()))
+        with cashier.read(self.state) as db:
+            rows = receipt_reviews.originals(db, ids)
+        signatures = [receipt_reviews.signature(rows[i]) for i in ids]
+        line = dict(kind="service", name="修脚", minutes=30, quantity=2, queued=2, named=0, selected=0,
+                    extra=0, extra_amount=0, amount=15980, waived=0, technician="9")
+        ticket = dict(ids=ids, signatures=signatures, source="门店结账单", note="同票", bill="012345", outside=0, lines=[line])
+        (self.state / receipt_reviews.FILENAME).write_text(json.dumps([ticket]), encoding="utf-8")
+
+        def report(query=""):
+            return self.manager.get("/card/api/history" + query, base_url="https://store.test").json["consumption"]
+
+        full = report()
+        self.assertEqual((full["orders"], full["rows"][0]["orders"], full["totals"]["queued"]), (2, 1, 2))
+        self.assertEqual(full["totals"]["amount"], 15980)
+        single = report("?id=" + str(ids[1]))["totals"]
+        self.assertEqual((single["amount"], single["queued"], single["unrecorded"]), (7990, 0, 1))
+        with cashier.write(self.state) as db:
+            db.execute("UPDATE receipt_scans SET sha256=? WHERE order_key=?", ("b" * 64, body["key"]))
+        self.assertEqual(report()["totals"]["unrecorded"], 2)
+
+    def test_service_mix_products_and_unclassified_lines_use_posted_prices(self):
+        service = dict(sku="basic70", qty=2, extra=1, named_qty=1)
+        product = dict(sku="custom-price", qty=1, extra=0, line_id=str(uuid.uuid4()), kind="product",
+                       amount_fen=1234, description="足浴包", units=3)
+        legacy = dict(sku="custom-price", qty=1, extra=0, amount_fen=105, description="=1+2")
+        second = {**product, "line_id": str(uuid.uuid4()), "units": 1}
+        items = [service, product, legacy, second]
+        for invalid in [{**service, "named_qty": n} for n in (-1, True, 3, "1")] + [
+                {**product, "named_qty": 0}, {**product, "units": 0}, {**product, "units": True},
+                {**service, "kind": "product"}, {**legacy, "units": 2}, {**legacy, "kind": "bad"}]:
+            res = self.post(self.client, "quote", {"card": self.raw, "items": [invalid]}, self.ct)
+            self.assertEqual(res.status_code, 400, invalid)
+        payload = self.authorized({**self.charge_body(), "items": items})
+        changed = {**payload, "items": [{**service, "named_qty": 0}, *items[1:]]}
+        self.assertEqual(self.post(self.client, "debits", changed, self.ct).status_code, 422)
+        paid = self.post(self.client, "debits", payload, self.ct).json
+        self.assertEqual(paid["amount"], 52543)
+        self.assertEqual(self.post(self.client, "debits", changed, self.ct).status_code, 409)
+        def report(query=""):
+            return self.manager.get("/card/api/history" + query, base_url="https://store.test").json["consumption"]
+        data = report("?source=principal&store=missing")
+        self.assertEqual((data["members"], data["orders"]), (1, 1))
+        self.assertEqual(data["totals"], dict(services=2, products=4, unclassified=1, queued=1, named=1,
+                                               unrecorded=0, extra=1, extra_amount=9990, amount=52543,
+                                               selected=0, waived=0, outside=0))
+        self.assertEqual(report("?source=gift")["rows"], [])
+        self.assertEqual(report("?staff=other")["rows"], [])
+        goods = next(r for r in data["rows"] if r["kind"] == "product")
+        self.assertEqual((goods["members"], goods["orders"], goods["quantity"], goods["amount"]), (1, 1, 4, 2468))
+        response = self.client.get("/card/api/history/items/export", base_url="https://store.test")
+        self.addCleanup(response.close)
+        content = response.get_data(as_text=True)
+        self.assertIn("'=1+2", content)
+        self.assertIn("产品,足浴包,,3,件", content)
+        self.assertIn("初级专业,70,2,份,1,1,0,1,99.90,499.70", content)
+        self.assertNotIn(self.phone, content)
+        correction = dict(debit_id=paid["id"], reason="按小票更正钟类和件数",
+                          items=[{**service, "named_qty": 0}, {**product, "units": 2}, legacy, second])
+        rid = self.post(self.client, "requests", correction, self.ct).json["id"]
+        self.assertEqual(report()["totals"]["named"], 1)
+        decision = dict(id=rid, decision="approve", note="核对无误")
+        reviewed = self.post(self.manager, "review", decision, self.mt)
+        self.assertEqual(reviewed.status_code, 200, reviewed.json)
+        updated = report()["totals"]
+        self.assertEqual((updated["queued"], updated["named"], updated["products"], updated["amount"]),
+                         (2, 0, 3, 52543))
 
     def test_every_poster_price_and_no_client_price_override(self):
         rows = [
@@ -173,11 +302,13 @@ class CashierTests(unittest.TestCase):
             self.addCleanup(response.close)
             self.assertIn("足浴包 → 草本足浴包 12.34 → 12.84 元（差额 0.50 元）", response.get_data(as_text=True))
         lower = self.post(self.client, "requests", {**change, "base_revision": rid, "items": items(1)}, self.ct).json["id"]
-        self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower}, self.mt).status_code, 409)
-        self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower, "decision": "record"}, self.mt).json["delta"], 0)
+        refunded = self.post(self.manager, "review", {**decision, "id": lower}, self.mt)
+        self.assertEqual(refunded.status_code, 200, refunded.json)
+        self.assertEqual(refunded.json["delta"], -1283)
         with cashier.read(self.state) as db:
-            self.assertEqual(cashier.balance(db, 1), 58716)
+            self.assertEqual(cashier.balance(db, 1), 59999)
             self.assertEqual([r[0] for r in db.execute("SELECT amount FROM debits ORDER BY id")], [1234, 50])
+            self.assertEqual(db.execute("SELECT sum(amount) FROM credits").fetchone()[0], 1283)
 
     def test_separate_custom_lines_survive_payment_retry_correction_print_and_export(self):
         a = dict(sku="custom-price", qty=1, extra=0, line_id=str(uuid.uuid4()),
@@ -294,7 +425,7 @@ class CashierTests(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(sorted(pool.map(checkout, [0, 1])), [200, 409])
 
-    def test_corrections_append_only_and_never_credit(self):
+    def test_corrections_append_only_and_refund_difference(self):
         receipt = self.post(self.client, "debits", self.authorized(), self.ct).json
         payload = {"debit_id": receipt["id"], "reason": "核对后补录修脚", "items": [
             self.lines[0], {**self.lines[1], "qty": 2}]}
@@ -310,13 +441,19 @@ class CashierTests(unittest.TestCase):
         result = self.post(self.manager, "review", decision, self.mt)
         self.assertEqual(result.status_code, 200, result.json)
         self.assertEqual(result.json["delta"], 7990)
+        def totals():
+            return self.manager.get("/card/api/history", base_url="https://store.test").json["consumption"]["totals"]
+        self.assertEqual((totals()["services"], totals()["unrecorded"], totals()["extra"]), (3, 3, 1))
         self.assertIn(self.post(self.manager, "review", decision, self.mt).status_code, (200, 409))
         lower = self.post(self.client, "requests", {**payload, "base_revision": decision["id"], "items": self.lines}, self.ct).json
-        self.assertEqual(self.post(self.manager, "review", {**decision, "id": lower["id"]}, self.mt).status_code, 409)
-        recorded = self.post(self.manager, "review", {**decision, "id": lower["id"], "decision": "record"}, self.mt)
-        self.assertEqual(recorded.json, {"status": "recorded", "delta": 0})
+        refunded = self.post(self.manager, "review", {**decision, "id": lower["id"]}, self.mt)
+        self.assertEqual(refunded.status_code, 200, refunded.json)
+        self.assertEqual(refunded.json, {"status": "approved", "delta": -7990})
+        self.assertEqual((totals()["services"], totals()["amount"]), (2, 37970))
         with cashier.read(self.state) as db:
             self.assertEqual(db.execute("SELECT sum(amount) FROM debits").fetchone()[0], 45960)
+            self.assertEqual(db.execute("SELECT sum(amount) FROM credits").fetchone()[0], 7990)
+            self.assertEqual(db.execute("SELECT available FROM principal_balances WHERE id=1").fetchone()[0], 22030)
 
     def test_access_unknown_cards_and_unconfirmed_source(self):
         payload = self.charge_body()
@@ -457,15 +594,19 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(decide(rid, "approve").json, {"status":"approved","delta":0})
         self.assertEqual(change([], 0).status_code, 409)
         correction = change([], rid).json["id"]
-        self.assertEqual(decide(correction, "approve").status_code, 409)
-        self.assertEqual(decide(correction, "record").json, {"status":"recorded","delta":0})
+        approved = decide(correction, "approve")
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.json["status"], "approved")
+        self.assertLess(approved.json["delta"], 0)
+        history = self.manager.get("/card/api/history", base_url="https://store.test").json
+        self.assertEqual(history["consumption"]["rows"], [])
         latest = self.client.get("/card/api/requests", base_url="https://store.test").json["items"][0]
         self.assertEqual((latest["previous_items"][0]["sku"],latest["reviewer_name"],latest["proposed"]),
                          ("advanced70","manager",[]))
         filtered = self.manager.get("/card/api/requests", query_string={"id":rid}, base_url="https://store.test")
         self.assertEqual([row["id"] for row in filtered.json["items"]], [rid])
         with cashier.read(self.state) as db:
-            self.assertEqual(cashier.balance(db, 1), 34010)
+            self.assertEqual(cashier.balance(db, 1), 34010 - approved.json["delta"])
 
     def test_database_rejects_legacy_writer_without_sms_proof(self):
         import sqlite3
@@ -489,7 +630,12 @@ class CashierTests(unittest.TestCase):
         cashier.add_staff(self.state, "other-cashier", "another-test-password", "cashier")
         other = create_app(self.state, "https://store.test").test_client()
         self.login(other, "other-cashier", "another-test-password")
-        self.assertEqual(history(other, self.raw[-4:]).json["items"], [])
+        hidden = history(other, self.raw[-4:]).json
+        self.assertEqual(hidden["items"], [])
+        self.assertEqual(hidden["consumption"]["rows"], [])
+        exported = other.get("/card/api/history/items/export", base_url="https://store.test")
+        self.addCleanup(exported.close)
+        self.assertEqual(len(exported.get_data(as_text=True).splitlines()), 1)
         self.assertIsNone(other.get(recovery_url, base_url="https://store.test").json["receipt"])
         missing = "/card/api/my-receipt/" + str(uuid.uuid4())
         self.assertIsNone(self.client.get(missing, base_url="https://store.test").json["receipt"])

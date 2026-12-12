@@ -8,7 +8,7 @@
 <tbody>{% for r in rows %}<tr>
 <td>{{ r.id }}{% if r.root_id %} · 补扣原单 {{ r.root_id }}{% endif %}<br>{{ r.created[:19]|replace("T"," ") }}</td>
 <td>{{ r.tail }}{% if r.gift_note %}<br>本卡赠送金{% endif %}</td><td>{{ r.username }}<br>{{ r.verification }}{% if r.requester %} · 申请 {{ r.requester }}{% endif %}{% if r.approver %} · 审批 {{ r.approver }}{% endif %}</td>
-<td>{{ r.changes }}{% if r.gift_note %}<br>{{ r.gift_note }} · 其他实付 ¥{{ yuan(r.external_paid) }}{% endif %}</td><td>{{ yuan(r.before_amount) }}</td><td>{{ yuan(r.amount) }}</td><td>{{ yuan(r.after_amount) }}</td>
+<td>{{ r.changes }}{% if r.refund_amount %}<br>退款/冲正 -¥{{ yuan(r.refund_amount) }}{% endif %}{% if r.gift_note %}<br>{{ r.gift_note }} · 其他实付 ¥{{ yuan(r.external_paid) }}{% endif %}</td><td>{{ yuan(r.before_amount) }}</td><td>{{ yuan(r.effective_amount) }}</td><td>{{ yuan(r.after_amount + (r.refund_amount or 0)) }}</td>
 </tr>{% else %}<tr><td colspan="7">当前条件下没有已入账的扣款。</td></tr>{% endfor %}</tbody></table>
 <p>生成时间 {{ generated[:19]|replace("T"," ") }}</p>
 {% endblock %}
