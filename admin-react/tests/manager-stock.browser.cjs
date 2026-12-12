@@ -72,7 +72,8 @@ async function main() {
       });
       assert.ok(result.ok());
     }
-    await page.reload();
+    await page.goto(origin+'/technician/store?section=shelf&scenario=shelf-http&reset=1');
+    await page.addStyleTag({content:'[data-fixture-controls]{display:none!important}'});
     await page.getByText('建议补 6 包').waitFor();
     await page.waitForFunction(() => document.querySelector('.stock-thumbnail img')?.naturalWidth > 0);
     await shot('stock-shelf-390');
