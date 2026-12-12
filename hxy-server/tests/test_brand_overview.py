@@ -54,6 +54,14 @@ class BrandOverviewTests(unittest.TestCase):
         app.dependency_overrides.clear()
         self.engine.dispose()
 
+    def test_operating_review_is_hq_only_and_excludes_other_stores(self):
+        url = "/api/v1/admin/v2/brand/operating-review"
+        self.assertIn(self.client.get(url).status_code, (401, 403))
+        self.assertEqual(self.client.get(url, headers=self.manager_headers).status_code, 403)
+        response = self.client.get(url, headers=self.admin_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["stores"], [])
+
     def test_hq_overview_aggregates_all_stores(self):
         response = self.client.get("/api/v1/admin/v2/brand/overview", headers=self.admin_headers)
         self.assertEqual(response.status_code, 200, response.text)

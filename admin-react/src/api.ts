@@ -254,6 +254,8 @@ export const finishPositionService = (occupancyId: number) =>
 
 // Analytics
 export const getAnalytics = (days = 7) => client.get('/admin/analytics', { params: { days } });
+export const getOperatingReview = (signal: AbortSignal) =>
+  client.get('/admin/v2/brand/operating-review', { signal });
 export const getBrandOverview = (startDate: string, endDate: string) =>
   client.get('/admin/v2/brand/overview', { params: { start_date: startDate, end_date: endDate } });
 export const getBrandExceptions = (status = 'open') =>

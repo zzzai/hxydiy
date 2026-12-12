@@ -983,6 +983,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/v2/brand/operating-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Brand Operating Review
+         * @description Read-only pilot evidence for unbound headquarters administrators.
+         */
+        get: operations["brand_operating_review_api_v1_admin_v2_brand_operating_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/v2/brand/overview": {
         parameters: {
             query?: never;
@@ -12459,6 +12479,37 @@ export interface operations {
             query?: {
                 status?: string | null;
             };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    brand_operating_review_api_v1_admin_v2_brand_operating_review_get: {
+        parameters: {
+            query?: never;
             header?: {
                 authorization?: string | null;
             };

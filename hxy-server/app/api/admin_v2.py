@@ -34,6 +34,7 @@ from app.domain.coupon_issuance import coupon_budget_exhausted, lock_coupon_temp
 from app.domain.coupon_redeem import create_poster_token
 from app.domain.service_portions import PortionAction, change_portion, portions_view
 from app.domain.service_record_status import pending_record_summary
+from app.services.operating_review import operating_review
 from app.services.review_metrics import review_totals
 from app.models import (
     CouponTemplate, UserCoupon, CouponPosterLink, MemberPlan, Recharge,
@@ -452,6 +453,14 @@ def store_opening_check(
     if not store:
         raise HTTPException(status_code=404, detail="门店不存在")
     return {"store_id": store.id, "status": store.status, **build_store_opening_check(db, store)}
+
+
+@router.get("/brand/operating-review")
+def brand_operating_review(db: Session = Depends(get_db), authorization: str | None = Header(None)):
+    """Read-only pilot evidence for unbound headquarters administrators."""
+    staff = _current_staff(authorization, db)
+    _require_headquarters_admin(staff)
+    return operating_review(db, datetime.now(UTC))
 
 
 @router.get("/brand/overview")

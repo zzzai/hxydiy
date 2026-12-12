@@ -3,6 +3,7 @@ import { PageContainer } from '@ant-design/pro-components';
 import { Alert, Button, Card, Col, DatePicker, Empty, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
+import OperatingReview from './OperatingReview';
 import { getBrandExceptions, getBrandOverview, getBrandWorkforce } from '../api';
 
 type StoreOverview = {
@@ -131,6 +132,7 @@ export default function BrandOverviewPage() {
           <Col xs={12} md={8} xl={4}><Card><Statistic title="评价数" value={summary.review_count} suffix={summary.average_rating === null ? '' : `均分 ${ratio(summary.average_rating)}`} /></Card></Col>
           <Col xs={12} md={8} xl={4}><Card><Statistic title="低分待跟进" value={summary.pending_low_rating_count} valueStyle={summary.pending_low_rating_count > 0 ? { color: 'var(--hxy-warning)' } : undefined} /></Card></Col>
         </Row>
+        <OperatingReview />
         <Card style={{ marginTop: 16 }}>
           <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 12 }}>
             <Typography.Text strong>门店经营明细</Typography.Text>

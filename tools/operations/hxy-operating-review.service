@@ -1,0 +1,15 @@
+[Unit]
+Description=HXY operating review (aggregate read-only snapshot)
+After=docker.service
+
+[Service]
+Type=oneshot
+StateDirectory=hxy-operating-review
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -B /usr/local/lib/hxy-operating-review/operating_review_snapshot.py
+TimeoutStartSec=60s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
