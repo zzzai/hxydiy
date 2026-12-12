@@ -9,9 +9,9 @@ test('unknown data does not masquerade as a successful zero', () => {
 test('attention entries navigate to the actual operational destination', () => {
   assert.equal(attentionDestination('exception_queue'), '/exceptions');
   assert.equal(attentionDestination('exception_overdue'), '/exceptions');
-  assert.equal(attentionDestination('low_review'), '/feedback');
+  assert.equal(attentionDestination('low_review'), '/feedback?low=1');
   assert.equal(attentionDestination('unassigned_service'), '/service-positions');
-  assert.equal(attentionDestination('stale_order'), '/selection-sessions');
+  assert.equal(attentionDestination('stale_order'), '/selection-sessions?stale=1');
   assert.equal(attentionDestination('record_pending'), null);
 });
 test('acknowledged issues remain distinct from resolved records', () => {

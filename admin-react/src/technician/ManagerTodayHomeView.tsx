@@ -35,7 +35,8 @@ export default function ManagerTodayHomeView({agenda, tasks, openRecordings, ope
     const items = tasks.filter(t => t.group === group);
     if (group === '场') {
       const fixes = items.filter(t => t.target === 'issue' && !t.later).length;
-      return fixes ? '整改与补拍 ' + fixes : areas.length ? '待拍 ' + areas.length + ' 区' : '区域巡检';
+      if (fixes && areas.length) return <>待拍 {areas.length} 区<br/>整改与补拍 {fixes} 项</>;
+      return fixes ? '整改与补拍 ' + fixes + ' 项' : areas.length ? '待拍 ' + areas.length + ' 区' : '区域巡检';
     }
     if (group === '人') return items.length ? '跟进与带教 ' + items.length : '会员与技师';
     return items.length ? '货品事项 ' + items.length : '库存与采购';

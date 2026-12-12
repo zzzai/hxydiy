@@ -34,9 +34,10 @@ function MemberInsights({storeId}: {storeId: number}) {
   if (failed) return <div role="alert" className="jade-note">会员分析暂未加载 <button className="jade-link" onClick={() => setAttempt(n => n + 1)}>重试</button></div>;
   if (!page) return <p className="jade-note" role="status">正在读取本店会员记录…</p>;
   return <><section className="daily-callout">
-    <small>{page.coverage ? page.coverage.start + ' 至 ' + page.coverage.through + (page.coverage.complete ? '' : ' · 部分消费记录') : '本店会员'}</small>
-    <strong>{page.total ? '可分析 ' + page.total + ' 人' : '暂无可分析的会员'} · 营销短信未启用</strong>
-    <p>{page.total ? '点开会员，查看消费依据与跟进建议。' : '有可用的会员卡和消费记录后再分析。'}</p>
+    <small>{page.coverage ? '消费记录截至 ' + page.coverage.through + ' · 自 ' + page.coverage.start + ' 起' : '本店暂无已同步的消费记录'}</small>
+    <strong>{page.total ? '符合分析条件的会员 ' + page.total + ' 人' : '当前没有符合分析条件的会员'} · 营销短信未启用</strong>
+    {!page.coverage?.complete ? <p>消费记录尚未同步完整，暂不推荐复访。已约定的服务照常跟进。</p>
+      : page.total > 0 && <p>点开会员，查看消费依据与跟进建议。</p>}
   </section>
     {page.items.map(item => <details className="jade-member-row" key={item.id}><summary><div><strong>{item.member}</strong>
       <small>{item.cards.map(c => cardNames[c] || c).join(' / ')} · {stages[item.stage]}{item.latest && ' · ' + item.latest}</small></div><RightOutlined aria-hidden="true" /></summary>

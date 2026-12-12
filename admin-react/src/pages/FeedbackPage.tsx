@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Descriptions, Drawer, Empty, Input, Select, Space, Spin, Table, Tag, Typography } from 'antd';
+import { useSearchParams } from 'react-router-dom';
+import { Alert, App, Button, Checkbox, Descriptions, Drawer, Empty, Input, Select, Space, Spin, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { getFeedback, getFeedbackDetail, updateFeedbackFollowUp } from '../api';
 import { feedbackSourceLabel, feedbackTypeLabel, feedbackUsesServiceLink, type FeedbackType } from './feedback-page-model';
@@ -19,6 +20,8 @@ const typeOptions = [{ value: 'all', label: '全部反馈' }, { value: 'visit_fe
 export default function FeedbackPage() {
   const { message, modal } = App.useApp();
   const [rows, setRows] = useState<FeedbackRow[]>([]);
+  const [params, setParams] = useSearchParams();
+  const lowOnly = params.get('low') === '1';
   const [status, setStatus] = useState('open');
   const [type, setType] = useState<'all' | FeedbackType>('all');
   const [page, setPage] = useState(1);
@@ -40,7 +43,7 @@ export default function FeedbackPage() {
     const version = ++listVersion.current;
     setLoading(true); setError('');
     try {
-      const { data } = await getFeedback({ follow_up_status: status, feedback_type: type === 'all' ? undefined : type, page, page_size: 20 });
+      const { data } = await getFeedback({ follow_up_status: status, low_rating_only: lowOnly || undefined, feedback_type: type === 'all' ? undefined : type, page, page_size: 20 });
       if (!Array.isArray(data.items) || !Number.isFinite(data.total)) throw new Error('Invalid feedback response');
       if (version === listVersion.current) {
         setRows(data.items); setTotal(data.total);
@@ -48,7 +51,7 @@ export default function FeedbackPage() {
       }
     } catch { if (version === listVersion.current) { setRows([]); setError('顾客反馈加载失败，请重试。'); } }
     finally { if (version === listVersion.current) setLoading(false); }
-  }, [status, type, page]);
+  }, [status, type, lowOnly, page]);
   useEffect(() => { void load(); return () => { listVersion.current++; }; }, [load]);
   useEffect(() => () => { detailVersion.current++; }, []);
   const fetchDetail = async (row: FeedbackRow) => {
@@ -81,6 +84,10 @@ export default function FeedbackPage() {
   };
   return <div className="daily-page">
     <div className="page-heading"><div><h2>顾客反馈</h2><div className="page-kicker">查看门店反馈，记录跟进进度与处理结果。</div></div><Space wrap>
+      <Checkbox checked={lowOnly} disabled={saving} onChange={event => {
+        setPage(1);
+        setParams(event.target.checked ? { low: '1' } : {}, { replace: true });
+      }}>只看 1～2 星</Checkbox>
       <Select aria-label="反馈类型" value={type} disabled={saving} onChange={value => { setType(value); setPage(1); }} options={typeOptions} style={{ width: 130 }} />
       <Select aria-label="跟进状态筛选" value={status} disabled={saving} onChange={value => { setStatus(value); setPage(1); }} options={Object.entries(statusText).map(([value, label]) => ({ value, label }))} style={{ width: 130 }} />
       <Button icon={<ReloadOutlined />} disabled={saving} loading={loading} onClick={() => void load()}>刷新</Button>

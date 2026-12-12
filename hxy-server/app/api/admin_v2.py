@@ -34,6 +34,7 @@ from app.domain.coupon_issuance import coupon_budget_exhausted, lock_coupon_temp
 from app.domain.coupon_redeem import create_poster_token
 from app.domain.service_portions import PortionAction, change_portion, portions_view
 from app.domain.service_record_status import pending_record_summary
+from app.services.review_metrics import review_totals
 from app.models import (
     CouponTemplate, UserCoupon, CouponPosterLink, MemberPlan, Recharge,
     LearningCourseVersion, StaffLearningAssignment, StaffLearningEvent,
@@ -485,11 +486,7 @@ def brand_overview(
         Order.pay_status == "paid",
         Order.status.not_in(("cancelled", "expired", "refunded", "refund_rejected")),
     ))) if store_ids else []
-    feedback = list(db.scalars(select(ServiceFeedback).where(
-        ServiceFeedback.store_id.in_(store_ids),
-        ServiceFeedback.created_at >= start_at,
-        ServiceFeedback.created_at < end_at,
-    ))) if store_ids else []
+    feedback = review_totals(db, store_ids, start_at, end_at)
 
     rows = {
         store.id: {
@@ -505,7 +502,7 @@ def brand_overview(
             "average_rating": None,
             "low_rating_count": 0,
             "_customer_ids": set(),
-            "_rating_sum": 0,
+            "pending_low_rating_count": 0,
         }
         for store in stores
     }
@@ -517,22 +514,16 @@ def brand_overview(
         row["paid_amount_cents"] += order.pay_amount_cents or 0
         if order.user_id:
             row["_customer_ids"].add(order.user_id)
-    for item in feedback:
-        row = rows.get(item.store_id)
-        if row is None:
-            continue
-        row["review_count"] += 1
-        row["_rating_sum"] += item.rating
-        if item.rating <= 2:
-            row["low_rating_count"] += 1
-    for row in rows.values():
+    total_rating = 0
+    for store_id, row in rows.items():
         row["customer_count"] = len(row.pop("_customer_ids"))
-        rating_sum = row.pop("_rating_sum")
-        if row["review_count"]:
+        if store_id in feedback:
+            row.update(feedback[store_id])
+            rating_sum = row.pop("rating_sum")
+            total_rating += rating_sum
             row["average_rating"] = round(rating_sum / row["review_count"], 2)
 
     total_reviews = sum(row["review_count"] for row in rows.values())
-    total_rating = sum(item.rating for item in feedback)
     paid_order_count = sum(row["paid_order_count"] for row in rows.values())
     paid_amount_cents = sum(row["paid_amount_cents"] for row in rows.values())
     return {
@@ -551,6 +542,7 @@ def brand_overview(
             "review_count": total_reviews,
             "average_rating": round(total_rating / total_reviews, 2) if total_reviews else None,
             "low_rating_count": sum(row["low_rating_count"] for row in rows.values()),
+            "pending_low_rating_count": sum(row["pending_low_rating_count"] for row in rows.values()),
         },
         "stores": sorted(rows.values(), key=lambda row: row["store_id"]),
         "generated_at": datetime.now(UTC).isoformat(),
@@ -2352,7 +2344,8 @@ def _stale_selection_condition(now: datetime | None = None):
     ))
     return and_(
         SelectionSession.status.in_(("submitted", "confirmed")),
-        SelectionSession.created_at < cutoff,
+        # Legacy sessions may only have a confirmation time. Draft age is never evidence of waiting.
+        sa_func.coalesce(SelectionSession.submitted_at, SelectionSession.confirmed_at) < cutoff,
         ~served,
     )
 
@@ -2814,11 +2807,7 @@ def manager_workbench(
         Order.store_id == store_id,
         Order.status == "pending_checkout",
     )) or 0
-    low_reviews = db.scalar(select(sa_func.count()).select_from(ServiceFeedback).where(
-        ServiceFeedback.store_id == store_id,
-        ServiceFeedback.rating <= 2,
-        ServiceFeedback.follow_up_status == "open",
-    )) or 0
+    low_reviews = review_totals(db, [store_id]).get(store_id, {}).get("pending_low_rating_count", 0)
     open_exceptions = db.scalar(select(sa_func.count()).select_from(OperationalException).where(
         OperationalException.store_id == store_id,
         OperationalException.status.in_(("open", "acknowledged")),

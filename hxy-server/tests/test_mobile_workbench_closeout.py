@@ -221,6 +221,9 @@ class MobileWorkbenchCloseoutTests(unittest.TestCase):
             for key, occupancy_status, actual_start, actual_end in [
                 ('stale-unstarted', None, None, None),
                 ('stale-waiting', 'waiting_service', None, None),
+                ('old-draft-just-sent', None, None, None),
+                ('legacy-confirmed', None, None, None),
+                ('missing-clock', None, None, None),
                 ('stale-started', 'in_service', old, None),
                 ('stale-finished', 'released', old, old),
             ]:
@@ -228,6 +231,10 @@ class MobileWorkbenchCloseoutTests(unittest.TestCase):
                     id=key, access_token_hash='synthetic', store_id=self.store.id,
                     customer_id=self.user.id, status='confirmed', source='personal_qr',
                     items=[{'name': 'Test service'}], diy_preferences={}, created_at=old,
+                    submitted_at=old if key.startswith('stale-') else (
+                        datetime.now(timezone.utc) if key == 'old-draft-just-sent' else None
+                    ),
+                    confirmed_at=old if key == 'legacy-confirmed' else None,
                 ))
                 db.flush()
                 if occupancy_status:
@@ -246,10 +253,10 @@ class MobileWorkbenchCloseoutTests(unittest.TestCase):
         workbench = self.client.get('/api/v1/admin/v2/manager/workbench', headers=self.headers)
         self.assertEqual(workbench.status_code, 200, workbench.text)
         stale_attention = next(item for item in workbench.json()['attention'] if item['key'] == 'stale_order')
-        self.assertEqual(stale_attention['count'], 2)
+        self.assertEqual(stale_attention['count'], 3)
         listing = self.client.get('/api/v1/admin/v2/selection-sessions?stale_only=true&active_only=true', headers=self.headers)
         self.assertEqual(listing.status_code, 200, listing.text)
-        self.assertEqual({item['id'] for item in listing.json()['items']}, {'stale-unstarted', 'stale-waiting'})
+        self.assertEqual({item['id'] for item in listing.json()['items']}, {'stale-unstarted', 'stale-waiting', 'legacy-confirmed'})
 
     def test_service_anomalies_only_report_provable_current_model_breaks(self):
         with self.Session() as db:

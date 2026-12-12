@@ -7,7 +7,7 @@ export function exceptionStatus(status: string): string {
   return ({ open: '待核对', acknowledged: '已知悉 · 待处理', resolved: '已记录处理结果' } as Record<string, string>)[status] || '状态待核实';
 }
 export function attentionDestination(key: string): string | null {
-  return ({ low_review: '/feedback', exception_queue: '/exceptions', exception_overdue: '/exceptions', stale_order: '/selection-sessions', unassigned_service: '/service-positions' } as Record<string, string>)[key] || null;
+  return ({ low_review: '/feedback?low=1', exception_queue: '/exceptions', exception_overdue: '/exceptions', stale_order: '/selection-sessions?stale=1', unassigned_service: '/service-positions' } as Record<string, string>)[key] || null;
 }
 export function serviceStatus(status: string): string {
   return ({ submitted: '待确认', confirmed: '已确认', waiting: '待安排', waiting_service: '待服务', arrived: '已到店', checked_in: '已到店', assigned: '已安排技师', in_service: '服务中', completed: '已完成', finished: '已完成', pending_checkout: '服务已结束', post_service_present: '服务已结束', cancelled: '已取消' } as Record<string, string>)[status] || '进度待核实';

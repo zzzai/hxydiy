@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Alert, App, Button, Card, Collapse, Descriptions, Drawer, Empty, Input, Modal, Segmented, Select, Space, Table, Tag, Typography } from 'antd';
 import { CheckOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons';
 import { approveSelectionChangeRequest, cancelSelectionServiceLine, cancelSelectionSession, confirmSelectionSession, getCustomerProfileRecords, getSelectionChangeRequests, getSelectionSessions, getStaff, redeemAnnualGift, rejectSelectionChangeRequest } from '../api';
@@ -18,7 +19,12 @@ const dateText = (value?: string) => value ? new Date(value).toLocaleString('zh-
 export default function SelectionSessionsPage() {
   const { message, modal } = App.useApp();
   const readOnly = getStaff()?.role === 'staff';
-  const [status, setStatus] = useState('submitted');
+  const [params, setParams] = useSearchParams();
+  const [filter, setFilter] = useState('submitted');
+  const status = !readOnly && params.get('stale') === '1' ? 'stale' : filter;
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const pagination = { current: page, pageSize: 20, total, showSizeChanger: false, onChange: setPage };
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -38,9 +44,16 @@ export default function SelectionSessionsPage() {
     const version = ++loadVersion.current;
     setLoading(true); setLoadError('');
     try {
-      const response = await getSelectionSessions(status === 'all' || status === 'unassigned' ? undefined : status, status === 'unassigned' ? true : undefined);
-      if (!Array.isArray(response.data?.items)) throw new Error('Invalid selection response');
-      if (version === loadVersion.current) setItems(response.data.items);
+      const response = await getSelectionSessions(
+        ['all', 'unassigned', 'stale'].includes(status) ? undefined : status,
+        status === 'unassigned' || undefined, { page, page_size: 20 }, undefined, status === 'stale' || undefined,
+      );
+      if (!Array.isArray(response.data?.items) || !Number.isFinite(response.data.total)) throw new Error('Invalid selection response');
+      if (version === loadVersion.current) {
+        setItems(response.data.items);
+        setTotal(response.data.total);
+        if (!response.data.items.length && page > 1) setPage(Math.max(1, Math.ceil(response.data.total / 20)));
+      }
     } catch { if (version === loadVersion.current) { setItems([]); setLoadError('选单加载失败，暂时无法确认是否有新需求。请重试。'); } }
     finally { if (version === loadVersion.current) setLoading(false); }
   };
@@ -50,7 +63,7 @@ export default function SelectionSessionsPage() {
     catch { setChangeError('追加项目加载失败，请重新获取，避免遗漏顾客加选。'); }
     finally { setChangeLoading(false); }
   };
-  useEffect(() => { setItems([]); void load(); return () => { loadVersion.current++; }; }, [status]);
+  useEffect(() => { setItems([]); void load(); return () => { loadVersion.current++; }; }, [status, page]);
   useEffect(() => { if (!readOnly) void loadChangeRequests(); }, [readOnly]);
   useEffect(() => {
     let active = true;
@@ -154,7 +167,7 @@ export default function SelectionSessionsPage() {
   };
   if (readOnly) return <Space direction="vertical" size={18} style={{ width: '100%' }}>
     <div className="page-heading"><div><Typography.Title level={3} style={{ margin: 0 }}>到店服务选单</Typography.Title><Typography.Text type="secondary">仅查看本店已提交的服务需求</Typography.Text></div><Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>刷新</Button></div>
-    <Card>{loadError ? <Alert type="error" showIcon message={loadError} action={<Button onClick={() => void load()}>重试加载</Button>} /> : !loading && !items.length ? <Empty description="暂无选单" /> : <Table rowKey="id" loading={loading} dataSource={items} pagination={{ pageSize: 20 }} columns={[
+    <Card>{loadError ? <Alert type="error" showIcon message={loadError} action={<Button onClick={() => void load()}>重试加载</Button>} /> : !loading && !items.length ? <Empty description="暂无选单" /> : <Table rowKey="id" loading={loading} dataSource={items} pagination={pagination} columns={[
       { title: '提交时间', dataIndex: 'submitted_at', width: 180, render: dateText },
       { title: '来源', dataIndex: 'source', width: 180, render: (value: string, record: any) => <Tag>{sourceLabel(value)}{record.device_label ? ` · ${record.device_label}` : ''}</Tag> },
       { title: '座位', render: (_: unknown, record: any) => record.position?.name || (record.needs_position_assignment ? '待安排座位' : '未安排座位') },
@@ -174,7 +187,12 @@ export default function SelectionSessionsPage() {
         <Typography.Text type="secondary">安排后保留原选单，服务仍需技师确认开始。多人房间的其他床位是否可接待，以系统核验为准。</Typography.Text>
       </Space>
     </Modal>
-    <Card><Segmented value={status} onChange={(value) => setStatus(String(value))} options={[{ label: '待安排座位', value: 'unassigned' }, { label: '待确认', value: 'submitted' }, { label: '已确认', value: 'confirmed' }, { label: '已取消', value: 'cancelled' }, { label: '全部', value: 'all' }]} /></Card>
+    <Card><Segmented value={status} onChange={value => {
+      setPage(1);
+      if (value !== 'stale') setFilter(String(value));
+      setParams(value === 'stale' ? { stale: '1' } : {}, { replace: true });
+    }} options={[{ label: '待安排座位', value: 'unassigned' }, { label: '待确认', value: 'submitted' }, { label: '已确认', value: 'confirmed' }, { label: '超 30 分钟', value: 'stale' }, { label: '已取消', value: 'cancelled' }, { label: '全部', value: 'all' }]} /></Card>
+    {status === 'stale' && <Alert type="info" showIcon message="提交超过 30 分钟且未记录开始服务。旧单缺少提交时间时按确认时间计算，两者都缺时不判超时。" />}
     {changeError && <Alert type="error" showIcon message={changeError} action={<Button onClick={() => void loadChangeRequests()}>重新获取加选</Button>} />}
     {changeLoading || changeRequests.length > 0 ? <Card title="服务中追加项目" extra={<Button icon={<ReloadOutlined />} loading={changeLoading} onClick={() => void loadChangeRequests()}>刷新</Button>}>
       <Table rowKey="id" loading={changeLoading} dataSource={changeRequests} pagination={false} columns={[
@@ -185,8 +203,9 @@ export default function SelectionSessionsPage() {
         { title: '操作', width: 210, render: (_: unknown, record: any) => canApproveSelectionChange(record.state) ? <Space size={6}><Button size="small" type="primary" icon={<CheckOutlined />} onClick={() => approveChange(record)}>确认加选</Button>{canRejectSelectionChange(record.state) && <Button size="small" danger icon={<CloseOutlined />} onClick={() => rejectChange(record)}>拒绝</Button>}</Space> : <Typography.Text type="secondary">已处理</Typography.Text> },
       ]} />
     </Card> : !changeError && <div className="selection-change-quiet"><span>服务中追加项目</span><Typography.Text type="secondary">暂无待确认加选</Typography.Text></div>}
-    <Card className="selection-list-card">{loadError ? <Alert type="error" showIcon message={loadError} action={<Button onClick={() => void load()}>重试加载</Button>} /> : !loading && !items.length ? <Empty description="暂无选单" /> : <Table rowKey="id" loading={loading} dataSource={items} pagination={{ pageSize: 20 }} scroll={{ x: 1180 }} tableLayout="fixed" onRow={(record) => ({ onClick: () => setSelected(record), style: { cursor: 'pointer' } })} columns={[
-      { title: '提交时间', dataIndex: 'submitted_at', width: 170, render: dateText },
+    <Card className="selection-list-card">{loadError ? <Alert type="error" showIcon message={loadError} action={<Button onClick={() => void load()}>重试加载</Button>} /> : !loading && !items.length ? <Empty description="暂无选单" /> : <Table rowKey="id" loading={loading} dataSource={items} pagination={pagination} scroll={{ x: 1180 }} tableLayout="fixed" onRow={(record) => ({ onClick: () => setSelected(record), style: { cursor: 'pointer' } })} columns={[
+      { title: '提交时间', dataIndex: 'submitted_at', width: 185, render: (value, row) =>
+        !value && row.confirmed_at ? '确认于 ' + dateText(row.confirmed_at) : dateText(value) },
       { title: '选单号', width: 112, render: (_: unknown, record: any) => <Typography.Text className="selection-id" copyable={{ text: record.id }}>{record.id.slice(0, 8)}</Typography.Text> },
       { title: '座位', width: 140, render: (_: unknown, record: any) => record.position?.name || <Tag color={record.needs_position_assignment ? 'orange' : 'default'}>{record.needs_position_assignment ? '待安排座位' : '未安排座位'}</Tag> },
       { title: '顾客', dataIndex: 'customer', width: 170, render: (customer: any) => customer ? <Space size={4}><span>{customer.nickname || '已登录顾客'}</span>{customer.is_member && <Tag color="gold">会员</Tag>}</Space> : <Typography.Text type="secondary">未登录</Typography.Text> },

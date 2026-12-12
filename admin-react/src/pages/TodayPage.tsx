@@ -12,8 +12,8 @@ type Workbench = { generated_at?: string; summary: Record<string, number>; atten
 type Reconciliation = { summary: { anomaly_count: number; orders_checked: number; selections_checked: number } };
 const itemNames = (items: SelectionSummary['items']) => items.map(item => `${item.name || '服务项目'}${(item.quantity || 0) > 1 ? ` ×${item.quantity}` : ''}`).join('、');
 const taskCopy: Record<string, { label: string; hint: string; action: string }> = {
-  stale_order: { label: '超过30分钟的选单待核实', hint: '核对现场是否已开始服务，历史未完成事项也可能计入。', action: '核对选单' },
-  low_review: { label: '低分评价待跟进', hint: '查看顾客反馈，记录本次处理结果。', action: '查看评价' },
+  stale_order: { label: '等待超过 30 分钟', hint: '提交后还没有开始服务的记录，请核对现场进度。', action: '核对选单' },
+  low_review: { label: '低分评价待跟进', hint: '查看 1～2 星到店评价和服务评价，记录处理结果。', action: '查看评价' },
   unassigned_service: { label: '待服务项目尚未安排技师', hint: '查看对应服务位并核对现场安排。', action: '查看服务位' },
   record_pending: { label: '近30天服务记录待补填', hint: '按技师查看缺少的记录，由服务技师本人补填。', action: '查看待补记录' },
   exception_queue: { label: '服务信息待核对', hint: '已知悉的事项也会保留，直到记录处理结果。', action: '去处理' },

@@ -92,9 +92,9 @@ export default function AnalyticsPage() {
       <Alert type="info" showIcon style={{ marginBottom: 16 }} message="数据来源与边界"
         description="实收来自荷小悦 DIY 订单的已支付记录，按 UTC 自然日统计；不含外部智荟宝收银，也没有合并为全店真实营收。取消、过期、退款及退款驳回不计入实收；项目名使用订单冻结快照，目录改名不回写历史。" />
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={12} md={6}><Card><Statistic title="实收金额" value={formatYuan(transaction.paid_amount_cents)} /></Card></Col>
+        <Col xs={12} md={6}><Card><Statistic title="DIY 已付金额" value={formatYuan(transaction.paid_amount_cents)} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="订单数" value={transaction.orders_count || 0} /></Card></Col>
-        <Col xs={12} md={6}><Card><Statistic title="客单价" value={formatYuan(transaction.average_order_value_cents)} /></Card></Col>
+        <Col xs={12} md={6}><Card><Statistic title="每单均额" value={transaction.orders_count ? formatYuan(transaction.average_order_value_cents) : '—'} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="优惠金额" value={formatYuan(transaction.discount_cents)} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="服务位" value={positions.total_count || 0} suffix={`活跃 ${positions.active_count || 0}`} /></Card></Col>
       </Row>
@@ -103,7 +103,7 @@ export default function AnalyticsPage() {
           <Tag>上一周期 {summary.comparison.period?.start_date} ~ {summary.comparison.period?.end_date}</Tag>
           <Tag color={changeColor(summary.comparison.changes?.paid_amount_percent)}>实收 {changeLabel(summary.comparison.changes?.paid_amount_percent)}</Tag>
           <Tag color={changeColor(summary.comparison.changes?.orders_count_percent)}>订单 {changeLabel(summary.comparison.changes?.orders_count_percent)}</Tag>
-          <Tag color={changeColor(summary.comparison.changes?.average_order_value_percent)}>客单价 {changeLabel(summary.comparison.changes?.average_order_value_percent)}</Tag>
+          <Tag color={changeColor(summary.comparison.changes?.average_order_value_percent)}>每单均额 {transaction.orders_count && summary.comparison.transactions?.orders_count ? changeLabel(summary.comparison.changes?.average_order_value_percent) : '—'}</Tag>
           <Typography.Text type="secondary">上一周期实收 {formatYuan(summary.comparison.transactions?.paid_amount_cents || 0)} · 订单 {summary.comparison.transactions?.orders_count || 0}</Typography.Text>
         </Space> : <Typography.Text type="secondary">环比数据暂不可用</Typography.Text>}
       </Card>
@@ -126,11 +126,12 @@ export default function AnalyticsPage() {
           </Card>
         </Col>
         <Col xs={24} lg={12}>
-          <Card title="评价概览">
+          <Card title="到店与服务评价" extra={<Button type="link" onClick={() => navigate('/feedback?low=1')}>全部日期的低分待办</Button>}>
             <Row gutter={[8, 18]}>
-              <Col span={8}><Statistic title="评价数" value={feedback.count || 0} /></Col>
-              <Col span={8}><Statistic title="平均分" value={feedback.average_rating ?? '-'} precision={2} /></Col>
-              <Col span={8}><Button type="link" onClick={() => navigate('/feedback')} style={{ padding: 0, height: 'auto', textAlign: 'left' }}><Statistic title="低分待跟进" value={feedback.low_rating_count || 0} valueStyle={{ color: feedback.low_rating_count ? 'var(--hxy-error)' : undefined }} /></Button></Col>
+              <Col span={6}><Statistic title="评价数" value={feedback.count ?? '—'} /></Col>
+              <Col span={6}><Statistic title="平均分" value={feedback.average_rating ?? '—'} precision={2} /></Col>
+              <Col span={6}><Statistic title="低分总数" value={feedback.low_rating_count ?? '—'} /></Col>
+              <Col span={6}><Statistic title="低分待跟进" value={feedback.pending_low_rating_count ?? '—'} valueStyle={{ color: feedback.pending_low_rating_count ? 'var(--hxy-error)' : undefined }} /></Col>
             </Row>
           </Card>
         </Col>

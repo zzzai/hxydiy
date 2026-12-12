@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PageContainer } from '@ant-design/pro-components';
 import { Alert, Button, Card, Col, DatePicker, Empty, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
@@ -17,6 +17,7 @@ type StoreOverview = {
   review_count: number;
   average_rating: number | null;
   low_rating_count: number;
+  pending_low_rating_count: number;
 };
 
 type Overview = {
@@ -30,6 +31,7 @@ type Overview = {
     review_count: number;
     average_rating: number | null;
     low_rating_count: number;
+  pending_low_rating_count: number;
   };
   stores: StoreOverview[];
   generated_at: string;
@@ -68,23 +70,28 @@ export default function BrandOverviewPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const request = useRef(0);
   const load = async (next = range) => {
+    const version = ++request.current;
+    setData(undefined);
     setLoading(true);
     setError('');
     try {
       const [response, exceptionResponse, workforceResponse] = await Promise.all([
         getBrandOverview(next[0].format('YYYY-MM-DD'), next[1].format('YYYY-MM-DD')),
-        getBrandExceptions('open').catch(() => ({ data: { items: [], total: 0 } })),
-        getBrandWorkforce().catch(() => ({ data: { summary: {}, stores: [] } })),
+        getBrandExceptions('open').catch(() => undefined),
+        getBrandWorkforce().catch(() => undefined),
       ]);
+      if (version !== request.current) return;
       setData(response.data);
-      setExceptions(exceptionResponse.data);
-      setWorkforce(workforceResponse.data);
+      setExceptions(exceptionResponse?.data);
+      setWorkforce(workforceResponse?.data);
     } catch {
+      if (version !== request.current) return;
       setData(undefined);
       setError('品牌经营数据加载失败，请稍后重试。');
     } finally {
-      setLoading(false);
+      if (version === request.current) setLoading(false);
     }
   };
 
@@ -96,7 +103,7 @@ export default function BrandOverviewPage() {
   return (
     <PageContainer
       title="品牌总览"
-      content="跨门店经营汇总 · 按上海自然日统计；实收只统计已支付且未取消的订单。"
+      content="按北京时间统计。金额仅含 DIY 有效已付订单，不含智荟宝收银。评价包含到店和服务评价，待跟进指所选期间收到、当前尚未开始处理的 1～2 星评价。"
       extra={[
         <DatePicker.RangePicker
           key="range"
@@ -114,14 +121,15 @@ export default function BrandOverviewPage() {
     >
       {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={() => void load()}>重试</Button>} style={{ marginBottom: 16 }} />}
       {!error && !data && !loading && <Empty description="暂无品牌经营数据" />}
+      {loading && !summary && <Card loading />}
       {summary && <>
         <Row gutter={[12, 12]}>
           <Col xs={12} md={8} xl={4}><Card><Statistic title="门店数" value={summary.store_count} suffix={`/ ${summary.open_store_count} 营业`} /></Card></Col>
-          <Col xs={12} md={8} xl={4}><Card><Statistic title="实收金额" value={summary.paid_amount_cents / 100} precision={2} prefix="¥" /></Card></Col>
+          <Col xs={12} md={8} xl={4}><Card><Statistic title="DIY 已付金额" value={summary.paid_amount_cents / 100} precision={2} prefix="¥" /></Card></Col>
           <Col xs={12} md={8} xl={4}><Card><Statistic title="有效订单" value={summary.paid_order_count} /></Card></Col>
-          <Col xs={12} md={8} xl={4}><Card><Statistic title="客单价" value={summary.average_order_value_cents ? summary.average_order_value_cents / 100 : 0} precision={2} prefix="¥" /></Card></Col>
+          <Col xs={12} md={8} xl={4}><Card><Statistic title="每单均额" value={money(summary.average_order_value_cents)} /></Card></Col>
           <Col xs={12} md={8} xl={4}><Card><Statistic title="评价数" value={summary.review_count} suffix={summary.average_rating === null ? '' : `均分 ${ratio(summary.average_rating)}`} /></Card></Col>
-          <Col xs={12} md={8} xl={4}><Card><Statistic title="低分待跟进" value={summary.low_rating_count} valueStyle={summary.low_rating_count > 0 ? { color: 'var(--hxy-warning)' } : undefined} /></Card></Col>
+          <Col xs={12} md={8} xl={4}><Card><Statistic title="低分待跟进" value={summary.pending_low_rating_count} valueStyle={summary.pending_low_rating_count > 0 ? { color: 'var(--hxy-warning)' } : undefined} /></Card></Col>
         </Row>
         <Card style={{ marginTop: 16 }}>
           <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -133,26 +141,29 @@ export default function BrandOverviewPage() {
             loading={loading}
             dataSource={stores}
             pagination={false}
-            scroll={{ x: 900 }}
+            scroll={{ x: 1130 }}
             locale={{ emptyText: <Empty description="所选日期暂无门店数据" /> }}
             columns={[
               { title: '门店', dataIndex: 'name', render: (value, row) => <Space direction="vertical" size={0}><Typography.Text strong>{value}</Typography.Text><Typography.Text type="secondary">{row.store_code}</Typography.Text></Space> },
               { title: '城市', dataIndex: 'city', width: 110 },
               { title: '状态', dataIndex: 'status', width: 100, render: (value) => <Tag color={statusColors[value]}>{statusLabels[value] || value}</Tag> },
-              { title: '实收金额', dataIndex: 'paid_amount_cents', width: 130, align: 'right', render: (value) => money(value) },
+              { title: 'DIY 已付金额', dataIndex: 'paid_amount_cents', width: 130, align: 'right', render: (value) => money(value) },
               { title: '有效订单', dataIndex: 'paid_order_count', width: 100, align: 'right' },
               { title: '顾客数', dataIndex: 'customer_count', width: 100, align: 'right' },
               { title: '评价数', dataIndex: 'review_count', width: 90, align: 'right' },
               { title: '均分', dataIndex: 'average_rating', width: 80, align: 'right', render: (value) => ratio(value) },
-              { title: '低分', dataIndex: 'low_rating_count', width: 80, align: 'right', render: (value) => <span style={{ color: value > 0 ? 'var(--hxy-warning)' : undefined }}>{value}</span> },
+              { title: '低分总数', dataIndex: 'low_rating_count', width: 96, align: 'right' },
+              { title: '低分待跟进', dataIndex: 'pending_low_rating_count', width: 110, align: 'right', render: (value) => <span style={{ color: value > 0 ? 'var(--hxy-warning)' : undefined }}>{value}</span> },
             ]}
           />
         </Card>
-        <Card style={{ marginTop: 16 }} title={`跨店人力${workforce?.date ? ` · ${workforce.date}` : ''}`} extra={<Space size={6}><Tag color="green">在岗 {workforce?.summary?.on_duty ?? 0}</Tag><Tag color="gold">请假 {workforce?.summary?.on_leave ?? 0}</Tag><Tag color="blue">今日预约 {workforce?.summary?.bookings ?? 0}</Tag></Space>}>
+        {!workforce ? <Alert type="warning" showIcon message="跨店人力未能加载，请刷新重试。" /> :
+        <Card style={{ marginTop: 16 }} title={`跨店人力${workforce?.date ? ` · ${workforce.date}` : ''}`} extra={<Space size={6}><Tag color="green">标记在岗 {workforce?.summary?.on_duty ?? 0}</Tag><Tag color="gold">请假 {workforce?.summary?.on_leave ?? 0}</Tag><Tag color="blue">今日预约 {workforce?.summary?.bookings ?? 0}</Tag></Space>}>
           <Table
             rowKey="store_id"
             size="small"
-            dataSource={workforce?.stores || []}
+            caption="按技师档案的在岗、服务中状态统计，扣除请假人员，未核对实际出勤。"
+            dataSource={workforce.stores || []}
             pagination={false}
             locale={{ emptyText: <Empty description="暂无门店人力数据" /> }}
             expandable={{
@@ -161,12 +172,13 @@ export default function BrandOverviewPage() {
             columns={[
               { title: '门店', dataIndex: 'store_name', render: (value: string, row: any) => <Space direction="vertical" size={0}><Typography.Text strong>{value}</Typography.Text><Typography.Text type="secondary">{row.store_code}</Typography.Text></Space> },
               { title: '技师数', dataIndex: 'technician_count', width: 100, align: 'right' },
-              { title: '在岗', dataIndex: 'on_duty', width: 90, align: 'right' },
+              { title: '标记在岗', dataIndex: 'on_duty', width: 90, align: 'right' },
               { title: '请假', dataIndex: 'on_leave', width: 90, align: 'right' },
               { title: '今日预约', dataIndex: 'booking_count', width: 110, align: 'right' },
             ]}
           />
-        </Card>
+        </Card>}
+        {!exceptions ? <Alert type="warning" showIcon message="跨店异常未能加载，请刷新重试。" /> :
         <Card style={{ marginTop: 16 }} title="跨店异常" extra={<Space size={6}><Typography.Text type="secondary">待处理 {exceptions?.total || 0} 条</Typography.Text>{exceptions?.summary?.overdue ? <Tag color="red">逾期 {exceptions.summary.overdue}</Tag> : null}</Space>}>
           <Table
             rowKey="id"
@@ -183,7 +195,7 @@ export default function BrandOverviewPage() {
               { title: '发现时间', dataIndex: 'created_at', width: 170, render: (value: string) => value?.slice(0, 19).replace('T', ' ') || '-' },
             ]}
           />
-        </Card>
+        </Card>}
       </>}
     </PageContainer>
   );

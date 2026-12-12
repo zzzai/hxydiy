@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.domain.coupon_issuance import lock_coupon_template, require_issued_value_unchanged
 from app.domain.coupon_rules import coupon_config_errors, coupon_config_warnings, require_valid_coupon_config
+from app.services.review_metrics import review_totals
 from app.models import (
     AuditLog,
     CouponTemplate,
@@ -32,7 +33,6 @@ from app.models import (
     OperationalException,
     PositionOccupancy,
     Room,
-    ServiceFeedback,
     ServiceLine,
     SelectionRevision,
     SelectionSession,
@@ -536,14 +536,8 @@ def operations_summary(
     ) if funnel["project_view"] else 0
 
     from sqlalchemy import func
-    feedback_stmt = select(ServiceFeedback).where(
-        ServiceFeedback.created_at >= start_at,
-        ServiceFeedback.created_at < end_at,
-    )
-    if selected_store_id is not None:
-        feedback_stmt = feedback_stmt.where(ServiceFeedback.store_id == selected_store_id)
-    feedback = list(db.scalars(feedback_stmt))
-    ratings = [item.rating for item in feedback]
+    feedback = review_totals(db, [selected_store_id], start_at, end_at).get(selected_store_id, {})
+    review_count = feedback.get("review_count", 0)
 
     # 项目销量只基于已支付订单的冻结行快照，避免目录改名、调价或下架改写历史事实。
     # 不聚合行金额：优惠券和组合加项的实际分摊属于结算范围，不应在经营看板中伪造项目收入。
@@ -700,9 +694,10 @@ def operations_summary(
             },
         },
         "feedback": {
-            "count": len(feedback),
-            "average_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
-            "low_rating_count": sum(1 for rating in ratings if rating <= 2),
+            "count": review_count,
+            "average_rating": round(feedback["rating_sum"] / review_count, 2) if review_count else None,
+            "low_rating_count": feedback.get("low_rating_count", 0),
+            "pending_low_rating_count": feedback.get("pending_low_rating_count", 0),
         },
         "project_sales": project_sales,
         "data_quality": {
