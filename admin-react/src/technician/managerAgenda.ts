@@ -1,3 +1,5 @@
+import { actionLabels, cycleHint, type MeetingWork } from './meetingWork';
+import { followUpPlans, type BoardRow } from './learning/learningCycleModel';
 import type { InspectionStatus } from './inspectionAgenda';
 import type { Supply } from './ManagerSupplyShelf';
 import { displayTime, type Followup } from './memberFollowups';
@@ -19,9 +21,9 @@ export type Goal = {
 };
 export type Task = {
   id: string; group: '人' | '货' | '场'; subject: string; business: string; reason: string; action: string;
-  target: 'followup' | 'area' | 'issue' | 'tech' | 'goal' | 'delivery'; ref: string; rank: number; later?: boolean;
+  target: 'followup' | 'area' | 'issue' | 'tech' | 'goal' | 'delivery' | 'cycle' | 'stock'; ref: string; rank: number; later?: boolean;
 };
-export function managerAgenda(snapshot: TodaySnapshot | null, team: TeamMember[], goals: Goal[], supply: Supply | null): Task[] {
+export function managerAgenda(snapshot: TodaySnapshot | null, team: TeamMember[], goals: Goal[], supply: Supply | null, board: BoardRow[] = [], links: MeetingWork[] = []): Task[] {
   const tasks: Task[] = [];
   for (const item of snapshot?.followups ?? []) {
     const due = item.due_at && Date.parse(item.due_at) <= Date.parse(snapshot!.as_of);
@@ -61,6 +63,17 @@ export function managerAgenda(snapshot: TodaySnapshot | null, team: TeamMember[]
     tasks.push({ id: 'tech-' + tech.staff_id, group: '人', subject: tech.name, business: returned ? '技师复训' : '学习逾期',
       reason: (returned ? tech.assessment?.course_name : tech.learning?.title) || '查看学习与考核记录',
       action: '查看学习与考核', target: 'tech', ref: String(tech.staff_id), rank: 4 });
+  }
+  for (const row of followUpPlans(board, snapshot?.business_date || '')) {
+    const onsite = row.stage === 'onsite';
+    tasks.push({id:'cycle-' + row.plan_id, group:'人', target:'cycle', ref:row.plan_id, rank:4, later:!onsite,
+      subject:row.staff_name + ' · ' + row.title, business:actionLabels[row.stage], reason:cycleHint(row),
+      action:onsite ? '去复评' : '查看复练安排'});
+  }
+  for (const link of links) {
+    if (link.kind !== 'stock' || link.done || link.state !== 'count' || tasks.some(task => task.id === 'stock-' + link.ref)) continue;
+    tasks.push({id:'stock-' + link.ref, group:'货', target:'stock', ref:link.ref, rank:3,
+      subject:link.title, business:'会议事项', reason:link.day + ' 会议安排，按货品核对实物数量。', action:'去盘点'});
   }
   for (const area of snapshot?.areas ?? []) tasks.push({ id: 'area-' + area.key, group: '场', subject: area.label,
     business: '区域巡检', reason: '当日清单尚无该区域的现场照片', action: '前往拍摄点', target: 'area', ref: area.key, rank: 5 });

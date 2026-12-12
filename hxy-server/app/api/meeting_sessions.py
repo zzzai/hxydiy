@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admin import _current_staff
 from app.api.admin_v2 import _audit, _require_admin
+from app.api import meeting_actions
 from app.core.config import settings
 from app.db.session import get_db
 from app.models import DailyMeetingPart, DailyMeetingRecording, DailyMeetingSession, DailyStoreCheckin, MediaAsset, Staff
@@ -109,7 +110,7 @@ def start(body: MeetingStart, staff: Manager, db: Database):
             with db.begin_nested():
                 item = DailyMeetingSession(capture_id=key, staff_id=staff.id, store_id=staff.store_id,
                     created_at=now, retention_until=now + timedelta(days=90), business_date=business_date(now),
-                    parent_id=parent_id)
+                    parent_id=parent_id, decision={"work_version": 1, "links": []})
                 db.add(item)
                 db.flush()
             audit(db, staff, item, "start")
@@ -324,11 +325,11 @@ def appeal(capture_id: UUID, body: MeetingAppeal, staff: Manager, db: Database):
 def decision(capture_id: UUID, body: MeetingDecision, staff: Manager, db: Database):
     item = editable(db, staff, capture_id)
     if item.quality != "valid":
-        raise error(409, "MEETING_VALID_REQUIRED", "会议计入后可登记交接")
+        raise error(409, "MEETING_VALID_REQUIRED", "会议计入后可登记约定")
     data = body.model_dump(mode="json")
     if item.decision and all(item.decision.get(k) == v for k, v in data.items()):
         return view(db, item, staff.id)
-    item.decision = {**data, **stamp(staff)}
+    item.decision = {**(item.decision or {}), **data, **stamp(staff)}
     audit(db, staff, item, "decision")
     db.commit()
     return view(db, item, staff.id)
@@ -353,4 +354,39 @@ def retry(capture_id: UUID, background: BackgroundTasks, staff: Manager, db: Dat
     item.quality, item.reason = "pending", "等待重新转写"
     db.commit()
     background.add_task(process_meeting, item.capture_id)
+    return view(db, item, staff.id)
+
+
+class ActionLink(MeetingStrictInput):
+    kind: Literal["issue", "cycle", "stock"]
+    ref: str = Field(min_length=1, max_length=100)
+
+
+@router.get("/work/actions")
+def actions(staff: Manager, db: Database):
+    return meeting_actions.project(db, staff)
+
+
+@router.get("/{capture_id}/actions")
+def action_list(capture_id: UUID, staff: Manager, db: Database):
+    item = load(db, staff, capture_id)
+    if not meeting_actions.eligible(item):
+        raise error(409, "MEETING_ACTIONS_UNAVAILABLE", "本次会议不能关联事项")
+    return meeting_actions.project(db, staff, item)
+
+
+@router.post("/{capture_id}/actions")
+def link_action(capture_id: UUID, body: ActionLink, staff: Manager, db: Database):
+    item = editable(db, staff, capture_id)
+    if not meeting_actions.eligible(item):
+        raise error(409, "MEETING_ACTIONS_UNAVAILABLE", "本次会议不能关联事项")
+    links = item.decision["links"]
+    if not any((link["kind"], link["ref"]) == (body.kind, body.ref) for link in links):
+        target = meeting_actions.candidates(db, staff, {body.kind}).get((body.kind, body.ref))
+        if not target or target["done"]:
+            raise error(409, "MEETING_TARGET_UNAVAILABLE", "本店事项已变化，请重新查看")
+        link = {**body.model_dump(), "title": target["title"], **stamp(staff)}
+        item.decision = {**item.decision, "links": [*links, link]}
+        audit(db, staff, item, "link_" + body.kind)
+        db.commit()
     return view(db, item, staff.id)

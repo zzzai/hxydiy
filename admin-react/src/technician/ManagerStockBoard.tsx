@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { InboxOutlined } from '@ant-design/icons';
 import { qty, stateNames, type Inventory, type StockProduct, type StockRow } from './managerInventory';
 
-type Props = {busy: boolean; products: StockProduct[]; data?: Inventory; stale: boolean; open: (code: string) => void; count: (code: string) => void; traffic: () => void; purchase: () => void};
-export default function ManagerStockBoard({busy, products, data, stale, open, count, traffic, purchase}: Props) {
+type Props = {busy: boolean; products: StockProduct[]; data?: Inventory; stale: boolean; open: (code: string) => void; count: (code: string) => void; purchase: () => void};
+export default function ManagerStockBoard({busy, products, data, stale, open, count, purchase}: Props) {
   const [area, setArea] = useState('');
   const [category, setCategory] = useState('');
   const [filter, setFilter] = useState('all');
@@ -39,7 +39,7 @@ export default function ManagerStockBoard({busy, products, data, stale, open, co
       </div>{low.length > 0 && !stale ? <button className="stock-primary" onClick={purchase}>去补货</button>
         : left > 0 && !counting && !stale && <button className="stock-primary" disabled={busy} onClick={startCounting}>{counted ? '继续盘点' : '开始盘点'}</button>}
     </div>
-    <button className="stock-traffic" onClick={traffic} disabled={busy}><span><strong>全店客量日结</strong><small>{data.business_day} · {closed ? '已登记 ' + closed.guests + ' 人' : '尚未登记'}</small></span>登记与更正 ›</button></>}
+    {closed && <p className="jade-note">{data.business_day} · 客量记录 {closed.guests} 人</p>}</>}
     <div className="stock-catalog-head"><h2>{counting ? '待盘货品' : '门店货品'}</h2>
       {counting ? <button className="stock-list-action" onClick={() => setFilter('all')}>查看全部</button>
         : low.length > 0 && left > 0 && !stale ? <button className="stock-list-action" disabled={busy} onClick={startCounting}>继续盘点</button>

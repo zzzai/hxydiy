@@ -129,7 +129,7 @@ function Shelf({storeId, order, product: initialProduct, initialPanel, staffId}:
         {!stock && !stockError && <p role="status">正在核对本店库存…</p>}
         <ManagerStockBoard busy={!!pending || busy} products={shelf.products} data={stock} stale={shelf.stale} open={code => { setSelected(code); setCountFromList(false); setError(''); }}
           count={code => { if (!busy && !pending) { setSelected(code); setCountFromList(true); begin('count'); } }}
-          traffic={() => { if (!pending && !busy) begin('traffic'); }} purchase={() => setPanel('purchase')} />
+          purchase={() => setPanel('purchase')} />
       </>}
       {panel === 'orders' && <ManagerSupplyOrders shelf={shelf} focus={focusOrder} time={shownTime} openPurchase={number => { setPurchaseOrder(number); setPanel('purchase'); }} />}
       {product && !mode && !pending && <ManagerStockDetail product={product} row={row} day={stock?.business_day} editable={!shelf.stale && !pending && !busy} close={close} edit={begin} />}

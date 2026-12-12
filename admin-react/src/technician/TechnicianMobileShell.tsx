@@ -6,6 +6,7 @@ import { getStaff, getTechnicianMe } from '../api';
 import { isMobileManager } from './managerMobile';
 import { technicianMobileTabs, TECHNICIAN_MOBILE_TAB_PATHS } from './technicianMobile';
 
+export const ManagerHeaderSlot = createContext<HTMLDivElement | null>(null);
 export const ManagerStoreNameContext = createContext<(name: string) => void>(() => undefined);
 
 const tabs = [
@@ -19,6 +20,7 @@ export default function TechnicianMobileShell({ children, onLogout, onOpenDeskto
   const location = useLocation();
   const { message } = App.useApp();
   const [me, setMe] = useState<any>();
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [verifiedStoreName, setVerifiedStoreName] = useState('');
   const manager = isMobileManager(getStaff());
   const managerTechnician = manager && Boolean(getStaff()?.technician_id);
@@ -39,14 +41,13 @@ export default function TechnicianMobileShell({ children, onLogout, onOpenDeskto
   return (
     <div className={'technician-mobile-app' + (manager ? ' manager-mobile-app' : '') + (technicianSurface ? ' technician-layout' : '')}>
       <header className="technician-mobile-header">
-        <div>{manager ? <details className="manager-mobile-more manager-store-switch"><summary aria-label="查看当前门店或切换账号">{verifiedStoreName || staff?.store_name || '当前门店'} ▾</summary><div>
+        <div>{manager ? <details className="manager-mobile-more manager-store-switch"><summary aria-label="查看当前门店或切换账号">{(verifiedStoreName || staff?.store_name || '当前门店').replace(/^.*[（(](.+店)[）)]$/, '$1')} ▾</summary><div>
           <button onClick={() => { onLogout(); navigate('/store/login', {replace: true}); }}>切换门店账号</button></div></details>
           : <strong>{staff?.store_name || me?.store?.name || '当前门店'}</strong>}<span>{me?.technician?.name || staff?.name || (manager ? '店长' : '技师')}</span></div>
-        {manager && location.pathname === '/store' && <button type="button" className="manager-header-handoff"
-          onClick={() => navigate('/store', {replace: true, state:{openHandoff:true, managerScope: getStaff()?.id + '/' + getStaff()?.store_id}})}>当班交接</button>}
+        {manager && location.pathname === '/store' && <div className="daily-slot" ref={setSlot} />}
         <>{manager ? <details className="manager-mobile-more"><summary>更多</summary><div><button onClick={() => navigate('/store')}>门店工作台</button><button onClick={onOpenDesktop}>电脑后台</button><button onClick={logout}>退出登录</button></div></details> : <details className="manager-mobile-more"><summary>我的</summary><div><button onClick={() => navigate('/me')}>个人资料</button><button onClick={logout}>退出登录</button></div></details>}</>
       </header>
-      <main className="technician-mobile-content"><ManagerStoreNameContext.Provider value={setVerifiedStoreName}>{children}</ManagerStoreNameContext.Provider></main>
+      <main className="technician-mobile-content"><ManagerStoreNameContext.Provider value={setVerifiedStoreName}><ManagerHeaderSlot.Provider value={slot}>{children}</ManagerHeaderSlot.Provider></ManagerStoreNameContext.Provider></main>
       {visibleTabs.length > 0 && <nav className="technician-mobile-tabbar" aria-label="技师端导航" style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, 1fr)` }}>
         {visibleTabs.map((tab) => <button key={tab.path} className={activeTab === tab.path ? 'active' : ''} aria-current={activeTab === tab.path ? 'page' : undefined} onClick={() => navigate(tab.path)}>{tab.icon}<span>{tab.label}</span></button>)}
       </nav>}

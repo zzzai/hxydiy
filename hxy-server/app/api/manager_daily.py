@@ -249,6 +249,9 @@ def _daily_view(db: Session, checkin: DailyStoreCheckin | None, business_date: d
         "status": checkin.status if checkin else "draft",
         "submitted_at": _utc(checkin.submitted_at).isoformat() if checkin and checkin.submitted_at else None,
         "open_issues": [issue for issue in issues.values() if issue["status"] != "closed"],
+        "closed_issues": [{"id": issue["id"], "label": issue["label"], "business_date": issue["business_date"],
+                           "original_media": issue["original_media"], "last_media": issue["last_media"]}
+                          for issue in issues.values() if issue["status"] == "closed"],
         "areas": areas, "max_photos_per_area": PHOTO_LIMIT, "inspection_ai_enabled": settings.inspection_ai_ready,
         "meetings": [*legacy_upload_views(db, store_id, business_date), *[_meeting_view(db, item) for item in meetings]],
         "completion": {

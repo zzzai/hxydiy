@@ -63,16 +63,16 @@ async function main() {
     await page.getByLabel('供货品类').selectOption('');
     report.cases.push('message link, store filters and 320/390/768px geometry');
 
-    async function traffic(value) {
-      await button(/全店客量日结/).click();
-      await modal().getByLabel('营业日').fill(yesterday);
-      await modal().getByLabel('全店首钟客流人数').fill(String(value));
-      await modal().getByLabel('客量依据').fill('合成收银交班表');
-      await button('保存全店客量日结',modal()).click();
-      await modal().waitFor({state:'hidden'});
+    assert.equal(await button(/全店客量日结/).count(), 0);
+    for (const [revision, guests] of [[0,12],[1,13]]) {
+      const result = await ctx.request.post(api + '/admin/v2/manager/supply/inventory/traffic', {
+        headers:{Authorization:'Bearer ' + session.token},
+        data:{store_id:1, request_id:require('node:crypto').randomUUID(), day:yesterday, guests,
+          previous_revision:revision, evidence:'Synthetic business-day source'},
+      });
+      assert.ok(result.ok());
     }
-    await traffic(12);
-    await traffic(13);
+    await page.reload();
     await page.getByText('建议补 6 包').waitFor();
     await page.waitForFunction(() => document.querySelector('.stock-thumbnail img')?.naturalWidth > 0);
     await shot('stock-shelf-390');

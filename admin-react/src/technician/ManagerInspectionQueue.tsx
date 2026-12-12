@@ -15,8 +15,8 @@ function photoLabel(issue: InspectionIssue) {
   return issue.business_date + (issue.slot ? ' · 照片 ' + issue.slot : '');
 }
 
-export default function ManagerInspectionQueue({ issues, areas, initial, focusIssue, locked, retake }: {
-  issues: InspectionIssue[]; areas: InspectionArea[]; initial: Bucket; focusIssue?: number | null;
+export default function ManagerInspectionQueue({ issues, closedIssues, areas, initial, focusIssue, locked, retake }: {
+  issues: InspectionIssue[]; closedIssues?: Pick<InspectionIssue, 'id'|'label'|'business_date'|'original_media'|'last_media'>[]; areas: InspectionArea[]; initial: Bucket; focusIssue?: number | null;
   locked: boolean; retake: (issue: InspectionIssue) => void;
 }) {
   const [filter, setFilter] = useState<Bucket>(initial);
@@ -64,14 +64,18 @@ export default function ManagerInspectionQueue({ issues, areas, initial, focusIs
         : <button type="button" className="inspection-queue-action" disabled={locked} onClick={() => retake(issue)}>现场复拍</button>}
     </div>;
   }
-  const closed = selectedId && !selected && areas.flatMap(a => a.photos || (a.photo ? [a.photo] : [])).find(p => p.issue?.id === selectedId && p.issue.status === 'closed');
+  const closed = closedIssues?.find(v => v.id === selectedId) ?? areas.flatMap(a => a.photos || (a.photo ? [a.photo] : [])).find(p => p.issue?.id === selectedId && p.issue.status === 'closed')?.issue;
   return <section className="inspection-queue" aria-label="本店待处理巡检">
     <h3 ref={list} tabIndex={-1}>按区域处理</h3>
     <div className="inspection-queue-filters" role="group" aria-label="处理状态">
       <button type="button" aria-pressed={bucket === 'actions'} onClick={() => changeFilter('actions')}>待处理 {actions}</button>
       <button type="button" aria-pressed={bucket === 'progress'} onClick={() => changeFilter('progress')}>复查进度 {issues.length - actions}</button>
     </div>
-    {selectedId !== null && !selected && <div className="inspection-queue-notice"><p role="status">{closed ? closed.issue!.label + '复查通过，已结案。' : '这张照片已不在本店待办列表。'}</p>
+    {selectedId !== null && !selected && <div className="inspection-queue-notice"><p role="status">{closed ? closed.label + '复查通过，已结案。' : '这张照片已不在本店待办列表。'}</p>
+      {closed && <div className="inspection-evidence-images">
+        <figure><PhotoPreview photo={{media:closed.original_media}} label={closed.label + '原图'} size={108}/><figcaption>整改前</figcaption></figure>
+        {closed.last_media && <figure><PhotoPreview photo={{media:closed.last_media}} label={closed.label + '通过照片'} size={108}/><figcaption>复查通过</figcaption></figure>}
+      </div>}
       <button type="button" onClick={continueWork}>返回待处理列表</button></div>}
     {[...groups].map(([key, rows]) => {
       const open = openArea === key;

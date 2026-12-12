@@ -1,3 +1,5 @@
+import type { BoardRow } from './learning/learningCycleModel';
+import type { WorkResponse } from './meetingWork';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { client, getManagerTeam } from '../api';
 import { readMeetingDraftStatus, subscribeMeetingDrafts } from './meetingDrafts';
@@ -7,7 +9,7 @@ import { useTechnicianSession } from './useTechnicianSession';
 import type { Goal, TodaySnapshot } from './managerAgenda';
 
 export type Meetings = { store_id: number; business_date: string; day_complete: boolean; legacy_count: number; items: MeetingSession[] };
-export function useManagerAgenda(staffId: number, storeId: number, training: boolean, active: boolean) {
+export function useManagerAgenda(staffId: number, storeId: number, training: boolean, active: boolean, learning: boolean) {
   const current = useTechnicianSession();
   const [snapshot, setSnapshot] = useState<TodaySnapshot | null>(null);
   const [team, setTeam] = useState<Awaited<ReturnType<typeof getManagerTeam>>['data'] | null>(null);
@@ -15,6 +17,8 @@ export function useManagerAgenda(staffId: number, storeId: number, training: boo
   const [goals, setGoals] = useState<Goal[]>([]);
   const [meetings, setMeetings] = useState<Meetings | null>(null);
   const [draft, setDraft] = useState<'pending' | 'recording' | null>(null);
+  const [work, setWork] = useState<WorkResponse['items']>([]);
+  const [board, setBoard] = useState<BoardRow[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const revision = useRef(0);
@@ -26,9 +30,11 @@ export function useManagerAgenda(staffId: number, storeId: number, training: boo
       client.get<Meetings>(recordingBase),
       training ? client.get<{goals: Goal[]}>('/personal-training/goals') : Promise.resolve({ data: {goals: []} }),
       client.get<Supply>(supplyPath, {params: {summary: true}}),
+      client.get<WorkResponse>(recordingBase + '/work/actions'),
+      learning && training ? client.get<{rows: BoardRow[]}>('/staff-learning/progress-board') : Promise.resolve({data: {rows: []}}),
     ] as const);
     if (!current() || revision.current !== version) return;
-    const [agenda, roster, records, personal, inventory] = result;
+    const [agenda, roster, records, personal, inventory, linked, progress] = result;
     const missing: string[] = [];
     if (agenda.status === 'fulfilled' && agenda.value.data.staff_id === staffId && agenda.value.data.store_id === storeId) {
       setSnapshot(agenda.value.data);
@@ -43,8 +49,12 @@ export function useManagerAgenda(staffId: number, storeId: number, training: boo
     else { setGoals([]); missing.push('个人培养'); }
     if (inventory.status === 'fulfilled' && inventory.value.data.store_id === storeId) setSupply(inventory.value.data);
     else { setSupply(null); missing.push('供货单据'); }
+    if (linked.status === 'fulfilled' && linked.value.data.store_id === storeId && linked.value.data.staff_id === staffId && Array.isArray(linked.value.data.items)) setWork(linked.value.data.items);
+    else { setWork([]); missing.push('会议事项'); }
+    if (progress.status === 'fulfilled' && Array.isArray(progress.value.data.rows)) setBoard(progress.value.data.rows);
+    else { setBoard([]); missing.push('复练进度'); }
     setErrors(missing); setLoading(false);
-  }, [current, active, staffId, storeId, training]);
+  }, [current, active, staffId, storeId, training, learning]);
   useEffect(() => {
     if (!active) return;
     void refresh();
@@ -73,5 +83,5 @@ export function useManagerAgenda(staffId: number, storeId: number, training: boo
     window.addEventListener('focus', update);
     return () => { ++version; unsubscribe(); window.removeEventListener('focus', update); };
   }, [current, staffId, storeId, businessDate, active]);
-  return { snapshot, supply, team, goals, meetings, draft, errors, loading, refresh };
+  return { snapshot, work, board, supply, team, goals, meetings, draft, errors, loading, refresh };
 }

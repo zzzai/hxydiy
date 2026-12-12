@@ -79,7 +79,9 @@ function RecordingsRoom() {
   const current = useTechnicianSession();
   const staff = getStaff();
   const store = staff?.store_id;
-  const [date, setDate] = useState('');
+  const resume = location.state?.managerScope === staff?.id + '/' + store ? location.state : null;
+  const [date, setDate] = useState<string>(resume?.meetingDay || '');
+  const focus = useRef<string | undefined>(resume?.capture);
   const [today, setToday] = useState('');
   const [day, setDay] = useState<{business_date: string; meetings: Meeting[]; sessions: MeetingSession[]; complete: boolean} | null>(null);
   const [readError, setReadError] = useState(false);
@@ -118,6 +120,11 @@ function RecordingsRoom() {
     else navigate('/store', { replace: true });
   };
   const records = day?.sessions.filter(row => row.status === 'saved');
+  useEffect(() => {
+    if (!day || !focus.current) return;
+    document.getElementById(focus.current)?.scrollIntoView({block:'center'});
+    focus.current = undefined;
+  }, [day]);
   const partials = day?.sessions.filter(row => row.status === 'open' && row.parts.length);
   return <section className="manager-p0-page manager-recordings">
     <header className="manager-p0-head"><div><button type="button" className="manager-p0-back" aria-label="返回" onClick={goBack}><ArrowLeftOutlined /> 返回</button><h1>每日会议录音</h1></div></header>
@@ -130,7 +137,7 @@ function RecordingsRoom() {
         {readError && <p role="alert">无法读取录音。<Button size="small" onClick={() => void refresh()}>重新加载</Button></p>}
         {!day && !readError && <Spin aria-label="正在读取录音" />}
         {day && <><p>{day.complete ? '当日例会已计入' : '当日例会尚未计入'}</p>
-          {records?.map(row => <MeetingReview key={row.capture_id} row={row} refresh={refresh} replace={() => {
+          {records?.map(row => <MeetingReview recording={busy} key={row.capture_id} row={row} refresh={refresh} replace={() => {
             if (busy) return;
             setParent(row.capture_id); switchDate(''); window.scrollTo({top:0, behavior:'smooth'});
           }} />)}

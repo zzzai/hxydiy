@@ -83,7 +83,9 @@ def view(db: Session, item: DailyMeetingSession, staff_id: int):
             "technical_issues": item.technical_issues, "interrupted": item.interrupted, "parent_id": item.parent_id, "hard_failure": item.hard_failure,
             "duplicate_of": original.capture_id if original and original.store_id == item.store_id else None,
             "review_note": last.get("note"), "reviews": item.reviews, "appeal": item.appeal,
-            "original_result": item.original_result, "decision": item.decision,
+            "original_result": item.original_result, "decision": ({k: v for k, v in item.decision.items()
+                if k not in ("work_version", "links")} if (item.decision or {}).get("note") else None),
+            "supports_actions": (item.decision or {}).get("work_version") == 1,
             "can_edit_capture": item.staff_id == staff_id}
 
 

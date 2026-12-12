@@ -1,5 +1,9 @@
 # hxy-diy 共享记忆
 
+## 2026-12-12 店长四页与会议事项
+
+今日聚合人、货、场，会议入口归今日。会员与券展示策略和记录，技师跟进跨日复练与现场复评，门店分区域货架和巡检。去掉交接班和手填客量入口。新有效会议可关联本店实际问题、日课、货号，结果从原业务读取。未变更表结构或回填历史。见 docs/contracts/manager-daily-meeting.md、manager-daily-inspection.md 和 tests/test_manager_workflow.py。发布状态以 CURRENT-STATE.md 为准。
+
 ## 2026-12-05 店长按区域处理巡检
 
 今日拍摄按未拍区域计数，整改与补拍按未结原图计数。同一区域的跨日问题保留各自日期、照片序号与复拍回执。操作与字段见[每日巡检契约](contracts/manager-daily-inspection.md)。

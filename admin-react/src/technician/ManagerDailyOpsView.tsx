@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { Button, Spin, message } from 'antd';
-import { AudioOutlined, RightOutlined } from '@ant-design/icons';
 import { getManagerDaily, submitManagerDaily, type InspectionArea } from '../api';
 import ManagerAreaPhotos from './ManagerAreaPhotos';
 import InspectionHistory from './InspectionHistory';
 import type { InspectionEntry } from './inspectionAgenda';
 
 type Daily = Awaited<ReturnType<typeof getManagerDaily>>['data'];
-export default function ManagerDailyOpsView({ daily, loading, onRefresh, onOpenRecordings, focusIssue, focusArea, entry = 'today' }: {
-  entry?: InspectionEntry; focusIssue?: number | null; focusArea?: string; daily: Daily | null; loading: boolean; onRefresh: () => Promise<void>; onOpenRecordings: () => void;
+export default function ManagerDailyOpsView({ daily, loading, onRefresh, focusIssue, focusArea, entry = 'today' }: {
+  entry?: InspectionEntry; focusIssue?: number | null; focusArea?: string; daily: Daily | null; loading: boolean; onRefresh: () => Promise<void>;
 }) {
   const [view, setView] = useState<'today' | 'issues' | 'history'>(focusIssue || entry === 'actions' || entry === 'progress' ? 'issues' : 'today');
   const [selectedIssue, setSelectedIssue] = useState(focusIssue ?? null);
@@ -47,7 +46,7 @@ export default function ManagerDailyOpsView({ daily, loading, onRefresh, onOpenR
   const total = daily.completion.areas_total;
   const remaining = (daily.areas as InspectionArea[]).filter(area => !area.done);
   const canSubmit = total > 0 && done === total && !uploading && !submitting && daily.completion.has_meeting && daily.status !== 'submitted';
-  const areas = <ManagerAreaPhotos key={view} areas={daily.areas} issues={daily.open_issues} focusIssue={selectedIssue} focusArea={focusArea}
+  const areas = <ManagerAreaPhotos key={view} areas={daily.areas} issues={daily.open_issues} closedIssues={daily.closed_issues} focusIssue={selectedIssue} focusArea={focusArea}
     onOpenIssue={id => { setSelectedIssue(id); setView('issues'); }}
     worklist={view === 'issues' ? entry === 'progress' ? 'progress' : 'actions' : undefined} missingOnly={entry === 'missing'}
     reviewEnabled={daily.inspection_ai_enabled === true} limit={daily.max_photos_per_area} businessDate={daily.business_date}
@@ -62,9 +61,6 @@ export default function ManagerDailyOpsView({ daily, loading, onRefresh, onOpenR
       {remaining.length > 0 && remaining.length <= 3 && <p className="inspection-camera-note">
         待拍：{remaining.map(area => area.group === 'spa_rooms' ? 'SPA 房·' + area.label : area.label).join('、')}
       </p>}
-      <button type="button" className="inspection-meeting" onClick={onOpenRecordings}>
-        <span><AudioOutlined />晨会录音</span><span>{daily.completion.has_meeting ? '查看录音' : '去录音'}<RightOutlined /></span>
-      </button>
     </section>
 
     {areas}
@@ -75,7 +71,7 @@ export default function ManagerDailyOpsView({ daily, loading, onRefresh, onOpenR
       </Button>
       {!canSubmit && daily.status !== 'submitted' && !uploading && !submitting && <p>{[
         remaining.length ? '还有 ' + remaining.length + ' 个拍摄点待拍' : '',
-        daily.completion.has_meeting ? '' : '晨会录音待上传',
+        daily.completion.has_meeting ? '' : '请在「今日」完成每日会议',
       ].filter(Boolean).join('，')}</p>}
     </section>
   </div>;

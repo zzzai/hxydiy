@@ -84,12 +84,12 @@ function InspectionCamera({ label, emptyRoom, onSave, onClose }: {
 
 type Props = {
   areas: InspectionArea[]; reviewEnabled: boolean; limit?: number; businessDate: string; submitted: boolean; disabled: boolean;
-  issues?: InspectionIssue[]; focusIssue?: number | null; focusArea?: string;
+  issues?: InspectionIssue[]; closedIssues?: Pick<InspectionIssue, 'id'|'label'|'business_date'|'original_media'|'last_media'>[]; focusIssue?: number | null; focusArea?: string;
   worklist?: 'actions' | 'progress'; missingOnly?: boolean; onOpenIssue?: (id: number) => void;
   historical?: boolean; onBusy?: (value: boolean) => void; onRefresh: () => Promise<void>;
 };
 
-export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, businessDate, submitted, disabled, historical = false, issues = [], focusIssue, focusArea, worklist, missingOnly, onOpenIssue, onBusy, onRefresh }: Props) {
+export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, businessDate, submitted, disabled, historical = false, issues = [], closedIssues, focusIssue, focusArea, worklist, missingOnly, onOpenIssue, onBusy, onRefresh }: Props) {
   const [target, setTarget] = useState<{ area: Pick<InspectionArea, 'key' | 'label' | 'group'>; photo?: InspectionPhoto; issue?: InspectionIssue }>();
   const [busyArea, setBusyArea] = useState('');
   const [filter, setFilter] = useState<'all' | 'missing' | 'done'>(missingOnly ? 'missing' : 'all');
@@ -200,7 +200,7 @@ export default function ManagerAreaPhotos({ areas, reviewEnabled, limit, busines
     label={(target.area.group === 'spa_rooms' ? 'SPA 房·' : '') + target.area.label}
     emptyRoom={target.area.group === 'spa_rooms' || target.area.key === 'shower_room'}
     onSave={save} onClose={() => { if (!saving.current) setTarget(undefined); }} />;
-  if (worklist && !historical) return <>{camera}<ManagerInspectionQueue issues={issues} areas={areas} initial={worklist} focusIssue={focusIssue}
+  if (worklist && !historical) return <>{camera}<ManagerInspectionQueue issues={issues} closedIssues={closedIssues} areas={areas} initial={worklist} focusIssue={focusIssue}
     locked={locked || !writable} retake={issue => setTarget({area: {key: issue.area, label: issue.label,
       group: issue.area.startsWith('spa_') ? 'spa_rooms' : undefined}, issue})} /></>;
 

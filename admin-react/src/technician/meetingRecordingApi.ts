@@ -11,7 +11,7 @@ export type MeetingSession = {
   parts: Part[]; evidence: Evidence[]; hard_failure?: boolean; parent_id?: string; duplicate_of?: string;
   original_result?: { verdict: string; reason: string; at?: string }; reviews?: { decision?: string; verdict?: string; reason?: string; note?: string; staff_id?: number; at: string; part_index?: number; start_seconds?: number; end_seconds?: number }[];
   review_note?: string; appeal?: {note: string; resolved_at?: string | null} | null; decision?: {note: string; owner: string; due: string} | null;
-  can_edit_capture?: boolean; created_at?: string; retention_until?: string;
+  supports_actions?: boolean; can_edit_capture?: boolean; created_at?: string; retention_until?: string;
 };
 export function validateReceipt(row: MeetingSession, id: string, store: number, date?: string) {
   if (!row || row.capture_id !== id || row.store_id !== store || !/^\d{4}-\d{2}-\d{2}$/.test(row.business_date)

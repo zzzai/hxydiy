@@ -68,13 +68,21 @@ const { chromium } = require(process.env.MEETING_TEST_PLAYWRIGHT || 'playwright'
       }
       if(path===api+'/start') {
         const {capture_id,parent_id}=req.postDataJSON();
-        const row={capture_id,store_id:store,business_date:day,created_at:'2026-12-04T02:00:00Z',status:'open',quality:'pending',parts:[],evidence:[],reason:'',duration_seconds:0,parent_id,can_edit_capture:true};
+        const row={capture_id,store_id:store,business_date:day,created_at:'2026-12-04T02:00:00Z',status:'open',quality:'pending',parts:[],evidence:[],reason:'',duration_seconds:0,parent_id,can_edit_capture:true,supports_actions:true};
         sessions.set(capture_id,row); return json(row);
       }
       if(path.startsWith(api+'/')) {
         const [id,action,num]=path.slice(api.length+1).split('/'), row=sessions.get(id);
         if(!row||row.store_id!==store)return json({},404);
         if(!action && gone){goneReads++;return json({},404);} if(!action)return json(wrongReceipt ? {...row,store_id:999} : row);
+        if(action==='actions') {
+          const choice={ref:'13',kind:'issue',title:'打水房 · 第1张',state:'fix',done:false,detail:'擦净水迹'};
+          if(req.method()==='POST') {
+            assert.deepEqual(req.postDataJSON(),{ref:'13',kind:'issue'});
+            row.linked=true; return json(row);
+          }
+          return json({staff_id:store===1?7:8,store_id:store,items:row.linked?[{...choice,capture_id:id}]:[],choices:row.linked?[]:[choice]});
+        }
         if(action==='parts') {
           if(failPut || (failFrom>=0 && +num>=failFrom))return route.abort();
           const raw=req.postDataBuffer(), at=raw.indexOf('RIFF');
@@ -122,9 +130,14 @@ const { chromium } = require(process.env.MEETING_TEST_PLAYWRIGHT || 'playwright'
     await button('回听复核').click();await button('载入原音').click();const audio=page.getByLabel('会议原音');await audio.evaluate(el=>el.play());await audio.evaluate(el=>el.pause());
     await page.getByLabel('开始秒数').fill('1');await page.getByLabel('结束秒数').fill('4');await page.getByLabel('判定理由').fill('合成原声复核理由');
     await button('确认计入').click();await page.getByText('当日例会已计入',{exact:true}).waitFor();
-    await button('登记交接').click();await page.getByLabel('会议约定').fill('合成交接');await page.getByLabel('负责人').fill('合成负责人');await page.getByLabel('跟进日期').fill('2026-12-05');await button('提交交接').click();await page.getByText(/交接约定 · 合成交接/).waitFor();
+    await page.getByText('关联本店事项',{exact:true}).click();
+    await page.getByRole('button',{name:/打水房.*关联/}).click();
+    await page.getByText('已完成 0 / 1',{exact:true}).waitFor();
+    await page.reload();
+    await page.getByText('已完成 0 / 1',{exact:true}).waitFor();
+    await button('添加文字约定').click();await page.getByLabel('会议约定').fill('合成约定');await page.getByLabel('负责人').fill('合成负责人');await page.getByLabel('跟进日期').fill('2026-12-05');await button('提交约定').click();await page.getByText(/会议约定 · 合成约定/).waitFor();
     await button('申请复核').click();await page.getByLabel('原声位置和复核理由').fill('合成原声第一段');await button('提交申请').click();await page.getByText(/已申请复核 · 合成原声第一段/).waitFor();
-    console.log('PASS authenticated audio playback, evidence interval, handoff and justified appeal');
+    console.log('PASS authenticated audio playback, evidence interval, linked task, meeting decision and justified appeal');
     await button('开始录音').click();await waitRecording();await feed(5);
     await page.waitForFunction(async()=> (await window.readDraft('7/1'))?.chunks===1);
     assert.equal(await page.evaluate(()=>window.draftStatus(7,1,'2026-12-04')),'recording');

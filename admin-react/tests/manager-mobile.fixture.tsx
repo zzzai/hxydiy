@@ -189,6 +189,7 @@ client.defaults.adapter = async config => {
       cards:['annual'], stage:'card_only', strategy:'observe', visit_days:0, latest:null}]});
   if (method === 'get' && path === '/admin/v2/manager/coupons/history') return ok({
     summary: {issued:0,redeemed:0,unused:0,locked:0,expired:0}, items:[], next_offset:null});
+  if (method === 'get' && path === '/admin/v2/manager/daily/recordings/work/actions') return ok({staff_id:getStaff()!.id, store_id:getStaff()!.store_id, items:[], choices:[]});
   if (method === 'get' && path === '/staff-learning/progress-board') return ok({rows:[]});
   if (method === 'get' && path === '/staff-learning/bootstrap') {
     const staff = getStaff()!;

@@ -1,5 +1,7 @@
+import { actionLabels, cycleHint, lessonPath } from './meetingWork';
+import { followUpPlans } from './learning/learningCycleModel';
 import { useEffect, useState } from 'react';
-import { CheckCircleOutlined, RightOutlined, TeamOutlined } from '@ant-design/icons';
+import { RightOutlined } from '@ant-design/icons';
 import { client } from '../api';
 import { useTechnicianSession } from './useTechnicianSession';
 import { cycleLabels, studyTime, type BoardRow } from './learning/learningCycleModel';
@@ -39,19 +41,29 @@ export default function ManagerTeamHome({ staffId, storeId, enabled, training, g
   const stageMap = new Map([...data?.board ?? []].map(([id, row]) => [id, row.stage]));
   const today = data?.items.filter(item => item.learningDate === data.date) ?? [];
   const selected = onlyIncomplete ? today.filter(item => !completedPlan(item, stageMap)) : today;
-  const onsite = data?.items.find(item => { const row = data.board.get(item.dailyPlanId!);
-    return row?.stage === 'onsite' && !row.read_only && !item.readOnly && item.learningDate! <= data.date; });
+  const queue = data ? followUpPlans([...data.board.values()], data.date) : [];
+  const onsite = queue.find(row => row.stage === 'onsite');
   const goal = training ? goals.find(item => item.active_here && item.status === 'active' && item.knowledge_status === 'completed' && item.practice_status !== 'achieved') : undefined;
   const people = new Set(today.map(row => row.staffId));
   const incomplete = new Set(today.filter(row => !completedPlan(row, stageMap)).map(row => row.staffId));
-  const ready = !!(onsite || goal);
-  return <div className="jade-page"><header className="jade-title"><h1>技师</h1></header>
-    <section className="jade-coach"><span className="jade-kicker">{ready ? <TeamOutlined aria-hidden="true" /> : <CheckCircleOutlined aria-hidden="true" />}现场复评</span>
-      <h2>{onsite ? title(onsite) : goal?.course_title || (!enabled ? '本店带教' : error ? '复评进度暂未加载' : data ? '今天没有待复评' : '正在读取复评安排…')}</h2>
-      {onsite ? <><p>{onsite.staffName} 已完成复测，等待店长现场观察。</p><ol className="jade-steps"><li>首次答题</li><li>隔日复测</li><li>现场复评</li></ol>
-        <button className="jade-primary" onClick={() => learning(onsite)}>开始现场复评 <RightOutlined aria-hidden="true" /></button></>
-        : goal ? <><p>{goal.action}</p><button className="jade-primary" onClick={() => open('/store/training?goal=' + encodeURIComponent(goal.id))}>查看复评目标 <RightOutlined aria-hidden="true" /></button></>
-        : training && <button className="jade-link" onClick={() => open('/store/training')}>查看训练计划 <RightOutlined aria-hidden="true" /></button>}</section>
+  const focus = onsite || (!goal ? queue[0] : undefined);
+  return <div className="jade-page">
+    <section className="jade-coach">
+      {focus ? <><div className="daily-person">
+        <img src={import.meta.env.BASE_URL + 'manager-work/people.webp'} alt=""/>
+        <strong>{focus.staff_name}</strong><span>{actionLabels[focus.stage]}</span></div>
+        <div><h2>{focus.title}</h2><p>{cycleHint(focus)}</p></div>
+        <button className="jade-primary" onClick={() => open(lessonPath(focus.plan_id))}>
+          {onsite ? '去现场复评' : '查看复练安排'} <RightOutlined aria-hidden="true"/></button></>
+      : goal ? <><h2>{goal.course_title}</h2><p>{goal.action}</p>
+        <button className="jade-primary" onClick={() => open('/store/training?goal=' + encodeURIComponent(goal.id))}>查看复评目标 <RightOutlined aria-hidden="true"/></button></>
+      : <><h2>{!enabled ? '本店带教' : error ? '复评进度暂未加载' : data ? '暂无待复评或复练' : '正在读取复评安排…'}</h2>
+        {training && <button className="jade-link" onClick={() => open('/store/training')}>查看训练计划 <RightOutlined aria-hidden="true"/></button>}</>}
+    </section>
+    {!!queue.length && <><div className="jade-section-head"><h2>带教进度</h2><small>{new Set(queue.map(v => v.staff_id)).size} 人跟进中</small></div>
+      <section>{queue.map(row => <button className="jade-row" key={row.plan_id} onClick={() => open(lessonPath(row.plan_id))}>
+        <span><strong>{row.staff_name} · {row.title}</strong><small>{row.learning_date} · {cycleHint(row)}</small></span>
+        <span className="jade-row-end">{actionLabels[row.stage]} <RightOutlined/></span></button>)}</section></>}
     <div className="jade-section-head"><h2>今日学习</h2>{data && <button className="jade-link" aria-pressed={onlyIncomplete} onClick={() => filter(!onlyIncomplete)}>{onlyIncomplete ? '显示全部' : '只看未完成'}</button>}</div>
     <section className="jade-paper">{!enabled ? <p className="jade-note">本店尚未开放正式日课。</p> : error ? <p className="jade-note" role="alert">学习进度未加载 <button className="jade-link" onClick={() => setRevision(n => n + 1)}>重新读取</button></p>
       : !data ? <p className="jade-note" role="status">正在读取本店日课…</p> : <>

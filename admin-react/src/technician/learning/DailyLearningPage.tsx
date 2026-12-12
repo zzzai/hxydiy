@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeftOutlined, ArrowRightOutlined, CheckOutlined, ReadOutlined } from '@ant-design/icons';
 import { client } from '../../api';
 import { requestErrorMessage } from '../../requestError';
@@ -21,6 +21,8 @@ const stamp=(value:string)=>new Date(value).toLocaleString('zh-CN',{month:'numer
 const key=(actor:LearningActor,item:LearningAssignment)=>`hxy_learning_draft:v1:${learningIdentity(actor)}:${item.id}:${item.courseVersion}:${latestAttempt(item)?.id||'first'}`;
 function readDraft(actor:LearningActor,item:LearningAssignment,course:LearningCourse){try{const draft=JSON.parse(sessionStorage.getItem(key(actor,item))||'{}');return Object.fromEntries(course.questions.filter(q=>Number.isInteger(draft[q.id])&&draft[q.id]>=0&&draft[q.id]<q.choices.length).map(q=>[q.id,draft[q.id]]));}catch{return {};}}
 export default function DailyLearning({actor,courses,gateway,arrange,scheduleControls,learningDate=shanghaiDay(),dueTime='23:59',today=shanghaiDay(),roster=[],storeName,aiCoachEnabled=false,aiPlanEnabled=false}:Props){
+ const origin = useLocation().state?.managerOrigin;
+ const fromStore = actor.role === 'manager' && origin?.managerScope === actor.id + '/' + actor.storeId;
  const navigate=useNavigate();const [params,setParams]=useSearchParams();
  const [items,setItems]=useState<LearningAssignment[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const [phase,setPhase]=useState<'read'|'quiz'|'result'>('read');const [step,setStep]=useState(0);const [question,setQuestion]=useState(0);const [answers,setAnswers]=useState<Record<string,number>>({});
@@ -137,7 +139,7 @@ export default function DailyLearning({actor,courses,gateway,arrange,scheduleCon
  const cyclePanel = skillPlan && item?.dailyPlanId && (gateway.cycle ? <LearningCyclePanel key={item.dailyPlanId} actor={actor} gateway={gateway} planId={item.dailyPlanId} readOnly={readOnly} onReadOnly={setClosedPlan} onStudying={setCycleStudying}/> : <p className="dl-muted">技能复练暂未开放，请联系店长核对。</p>);
  const progressBoard = gateway.cycle && <LearningProgressBoard actor={actor} today={today} roster={roster} board={board} open={openId}/>;
  return <section className="dl-page" ref={surface}>
- <header className="dl-title"><button aria-label={selected?'返回学习列表':'返回工作台'} disabled={busy} onClick={()=>selected?back():navigate(manager?'/store':'/today')}><ArrowLeftOutlined/></button><h1>{selected?(manager?'学习跟进':course?.category||'课程'):(manager?'团队学习':'每日学习')}</h1>{!selected&&<small>{storeName}</small>}{!selected&&!manager&&<button className="dl-refresh" disabled={busy||loading} onClick={()=>void load()}>刷新学习进度</button>}</header>
+ <header className="dl-title"><button aria-label={selected && fromStore ? origin.capture ? '返回会议事项' : '返回门店工作台' : selected?'返回学习列表':'返回工作台'} disabled={busy} onClick={()=>selected && fromStore ? navigate(-1) : selected?back():navigate(manager?'/store':'/today')}><ArrowLeftOutlined/></button><h1>{selected?(manager?'学习跟进':course?.category||'课程'):(manager?'团队学习':'每日学习')}</h1>{!selected&&<small>{storeName}</small>}{!selected&&!manager&&<button className="dl-refresh" disabled={busy||loading} onClick={()=>void load()}>刷新学习进度</button>}</header>
  {!selected&&manager&&<button className="dl-refresh" disabled={busy||loading} onClick={()=>void load()}>刷新学习进度</button>}
  {error&&<div className="dl-error" role="alert">{error}{!busy&&<button onClick={()=>void load()}>重新读取</button>}</div>}
  {item?.dailyPlanId&&<p className="dl-date-note">{item.learningDate} · 截止 {stamp(item.dueAt!)} · {label(item)}</p>}
