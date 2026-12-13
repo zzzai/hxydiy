@@ -97,7 +97,7 @@ def _source_balance(db: Session, card: MembershipCard, state: str) -> dict:
         )
     ))
 
-    if not snapshots:
+    if card.source != settings.member_source or not snapshots:
         return card_fact_payload()
 
     newest_time = max(snapshot.observed_at for snapshot in snapshots)
@@ -198,6 +198,18 @@ def _source_balance(db: Session, card: MembershipCard, state: str) -> dict:
         "evidence": "balance_snapshot",
         "original": card_fact,
         "reconciliation": reconciliation,
+    }
+
+
+def explain_store_card(db: Session, card: MembershipCard, now: datetime) -> dict:
+    state = card_state(card, now)
+    balance = _source_balance(db, card, state)
+    return {
+        "source": card.source, "card_type": card.card_type, "state": state,
+        "started_at": card.started_at, "expires_at": card.expires_at,
+        "balance_cents": balance["amount_cents"], "balance_status": balance["status"],
+        "recorded_at": balance["observed_at"] or _iso(card.observed_at),
+        "balance_realtime": False,
     }
 
 

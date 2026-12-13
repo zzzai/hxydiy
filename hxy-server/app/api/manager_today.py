@@ -13,7 +13,7 @@ from app.domain.inspection_checklist import CHECKLISTS, HUAFU_SPA_ROOMS, new_che
 from app.models import DailyAreaPhoto, DailyStoreCheckin, MediaAsset, Store
 from app.models.member_followup import MemberFollowupTask
 from app.services import member_followups
-from app.services.manager_member_insights import member_insights
+from app.services.manager_member_insights import member_insights, store_member_profile
 from app.services.inspection_issues import followups_by_root, issue_status, latest_review, roots_query
 from app.services.inspection_reviews import review_view
 
@@ -95,3 +95,16 @@ def insights(request: Request, response: Response, offset: int = Query(0, ge=0),
         raise HTTPException(422, "仅支持本店名单分页")
     member_followups.check_actor(db, actor)
     return member_insights(db, actor.store_id, member_followups.now(), offset, limit)
+
+
+@router.get("/member-profile/{member_id}")
+def member_profile(member_id: int, request: Request, response: Response, offset: int = Query(0, ge=0),
+                   limit: int = Query(5, ge=1, le=20), actor=Depends(followup_manager), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    if set(request.query_params) - {"limit", "offset"}:
+        raise HTTPException(422, "仅支持本店消费分页")
+    member_followups.check_actor(db, actor)
+    result = store_member_profile(db, actor.store_id, member_id, member_followups.now(), offset, limit)
+    if result is None:
+        raise HTTPException(404, "本店没有该会员的消费档案")
+    return result

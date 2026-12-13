@@ -357,24 +357,33 @@ def test_dossier_revalidates_scope_after_previous_success(dossier, change):
     assert client.get(url, headers=headers).status_code == 404
 
 
-def test_reports_require_explicit_service_purpose_evidence_and_project_only_normalized_sections(dossier):
-    from app.services.technician_reports import ServicePurposeEvidence, TechnicianReportAccess, get_technician_report_access
-    client, _, ids, headers, *_ = dossier
+def test_personal_reports_are_inaccessible_even_during_a_bound_service(dossier):
+    client, factory, ids, headers, _, manager_headers = dossier
     url = f"/api/v1/technician/occupancies/{ids['occupancies'][0]}/customer-reports"
-    row = {"id": "synthetic-report", "title": "Synthetic report", "created_at": None, "store_id": ids["store_id"], "customer_id": ids["user_id"], "sections": [{"title": "Synthetic only", "content": "Synthetic content", "face_url": "https://example.invalid/private"}], "original_url": "https://example.invalid/private"}
-    def evidence(**context):
-        return ServicePurposeEvidence(**context, purpose="current_service", expires_at=datetime.now(timezone.utc) + timedelta(minutes=5))
-    app.dependency_overrides[get_technician_report_access] = lambda: TechnicianReportAccess(True, evidence, lambda **_: [row])
-    listed = client.get(url, headers=headers)
-    assert listed.status_code == 200, listed.text
-    assert listed.json()["items"] == [{"id": "synthetic-report", "created_at": None, "title": "Synthetic report"}]
-    detail = client.get(url + "/synthetic-report", headers=headers)
-    assert detail.json() == {"id": "synthetic-report", "created_at": None, "title": "Synthetic report", "sections": [{"title": "Synthetic only", "content": "Synthetic content"}]}
-    assert "url" not in detail.text
-    app.dependency_overrides[get_technician_report_access] = lambda: TechnicianReportAccess(True, lambda **_: None, lambda **_: [row])
-    assert client.get(url, headers=headers).status_code == 403
-    app.dependency_overrides[get_technician_report_access] = lambda: TechnicianReportAccess(True, evidence, lambda **_: [{**row, "customer_id": 999}])
-    assert client.get(url, headers=headers).status_code == 403
+    for route in (url, url + "/synthetic-report"):
+        assert client.get(route, headers=headers).status_code == 403
+        assert client.get(route, headers=manager_headers).status_code == 403
+    with factory() as db:
+        assert not db.scalars(select(AuditLog).where(AuditLog.action == "technician_customer_read")).all()
+
+
+def test_only_current_store_membership_level_is_available_in_service(dossier):
+    from app.models import MembershipCard
+    client, factory, ids, headers, *_ = dossier
+    url = f"/api/v1/technician/occupancies/{ids['occupancies'][0]}/customer-summary"
+    with factory.begin() as db:
+        user = db.get(User, ids["user_id"])
+        user.is_member = False
+        user.member_type = None
+        now = datetime.now(timezone.utc)
+        for store, kind in [(ids["store_id"], "stored"), (ids["other_store_id"], "annual")]:
+            db.add(MembershipCard(user_id=user.id, store_id=store, source="meiguanjia_export",
+                                  source_card_key=f"other-{store}", card_type=kind, status="active",
+                                  started_at=now - timedelta(days=1), expires_at=now + timedelta(days=20),
+                                  observed_at=now, balance_cents=1000 if kind == "stored" else 0))
+    reply = client.get(url, headers=headers)
+    assert reply.json()["membership"] == {"level": "stored"}
+    assert not any(key in reply.text for key in ("balance", "phone", "report", "tcm"))
 
 
 def test_my_tasks_has_hard_limit_of_one_hundred(dossier):

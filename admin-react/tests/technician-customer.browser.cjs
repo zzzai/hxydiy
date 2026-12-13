@@ -68,9 +68,9 @@ async function main() {
     assert.match(await visit.innerText(), /到店反馈/);
     assert.doesNotMatch(await visit.innerText(), /合成评价项目/);
     report.cases.push('same-id feedback types both visible; visit has no fabricated project');
-    await page.getByRole('tab', { name: '检测报告' }).click();
-    await page.getByText('报告暂不可用', { exact: false }).waitFor();
-    report.cases.push('report authorization failure stays denied');
+    assert.equal(await page.getByRole('tab', { name: '检测报告' }).count(), 0);
+    assert.equal(requests.some((r) => r.pathname.includes('/customer-reports')), false);
+    report.cases.push('no staff report tab or request');
     await page.getByRole('tab', { name: '运营标签' }).click();
     await page.getByRole('button', { name: '撤回本人添加', exact: true }).click();
     await page.getByText('已撤回本人添加，其他来源不受影响', { exact: true }).waitFor();

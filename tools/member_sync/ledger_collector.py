@@ -1,4 +1,4 @@
-"""Read matched bill evidence through the source virtual table and complete pages."""
+"""Read store evidence and retain the linked member subset through the source virtual table and complete pages."""
 import re
 from datetime import datetime, timezone
 
@@ -48,7 +48,7 @@ def collect_ledger(page, target_bills, checkpoint):
     for number in range(1, (total + 9)//10 + 1):
         before_total, before_last = ledger_pagination(page, number)
         require(before_total == total_text, "ledger_total_changed")
-        seen, matches = set(), {}
+        seen, observed, line_cells = set(), {}, {}
         expected = min(10,total-(number-1)*10)
         for observation in range(1000):
             rows = page.locator("table.vxe-table--body").evaluate_all("""(tables,args)=>{
@@ -61,25 +61,35 @@ def collect_ledger(page, target_bills, checkpoint):
                 const bill=copies.map(r=>r.querySelector('td.'+args.columns['单号']))
                   .filter(Boolean).map(c=>(c.innerText||c.textContent||'').trim()).find(Boolean);
                 if(!bill)return {key,identified:false,data:null};
-                if(!args.targets.includes(bill))return {key,identified:true,data:null};
-                const data={};
+                const data={}, parts={};
+                const fragments=cell=>{
+                  const out=[], nodes=document.createTreeWalker(cell,NodeFilter.SHOW_TEXT);
+                  while(nodes.nextNode()){
+                    const t=nodes.currentNode.textContent.trim(); if(t)out.push(t);
+                  }
+                  return out;
+                };
                 for(const row of copies) for(const [label,column] of Object.entries(args.columns)) {
                   const cell=row.querySelector('td.'+column); if(!cell)continue;
                   const text=cell.innerText || cell.textContent || '';
-                  if(text.trim() || !(label in data))data[label]=text.trim();
+                  if(text.trim() || !(label in data)){
+                    data[label]=text.trim();
+                    if(label==='消费内容'||label==='数量')parts[label]=fragments(cell);
+                  }
                 }
-                return {key,identified:true,data};
+                return {key,identified:true,data,parts};
               });
-            }""", {"columns":columns, "targets":list(target_bills)})
+            }""", {"columns":columns})
             for row in rows:
                 require(row["key"] is not None, "ledger_row_key_missing")
                 require(row["identified"], "ledger_bill_number_missing")
                 seen.add(row["key"])
-                if row["data"] is not None:
-                    require(row["data"]["消费门店"] == SHOP, "ledger_bill_store_conflict")
-                    if row["key"] in matches:
-                        require(matches[row["key"]] == row["data"], "ledger_row_changed")
-                    matches[row["key"]] = row["data"]
+                data = row["data"]
+                require(data and data.get("消费门店") == SHOP, "ledger_bill_store_conflict")
+                require(set(data) == set(FIELDS), "ledger_row_incomplete")
+                require(observed.setdefault(row["key"], data) == data, "ledger_row_changed")
+                parts = row["parts"]
+                require(line_cells.setdefault(row["key"], parts) == parts, "ledger_content_changed")
             if len(seen) == expected:
                 break
             require(scroller.count() == 1, "ledger_virtual_rows_incomplete")
@@ -96,7 +106,15 @@ def collect_ledger(page, target_bills, checkpoint):
         require(after_total == total_text and before_last == last, "ledger_page_changed")
         require(len(seen) == expected, "ledger_virtual_rows_incomplete")
         require(last == (number == (total+9)//10), "ledger_last_page_unproven")
-        result["pages"].append({"number":number,"source_rows":len(seen),"rows":list(matches.values()),"last":last})
+        store_rows = list(observed.values())
+        if len(result["query_dates"]) == 2:
+            start, end = result["query_dates"]
+            require(all(start <= item["结账时间"][:16] <= end for item in store_rows),
+                    "ledger_outside_selected_dates")
+        matches = [item for item in store_rows if item["单号"] in target_bills]
+        result["pages"].append({"number":number, "source_rows":len(seen), "rows":matches,
+                                "store_rows":store_rows, "content_cells":[line_cells[key] for key in observed],
+                                "last":last})
         checkpoint(result)
         if not last:
             advance_finance_page(page,number+1,"td."+columns["单号"])

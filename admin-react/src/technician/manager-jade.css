@@ -166,3 +166,9 @@
 .manager-jade .jade-page button, .manager-jade summary { scroll-margin-block: 54px 86px; }
 .manager-jade .jade-row > span:first-child { overflow-wrap: anywhere; }
 .manager-jade .jade-member-row, .manager-jade .jade-products button { scroll-margin-top: 60px; }
+
+.jade-consumption { border-top: 1px solid var(--hair); margin-top: 12px; padding-top: 12px; font-size: 14px; }
+.jade-consumption small { display: block; color: var(--quiet); font-size: 13px; line-height: 1.5; }
+.jade-bill { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; overflow-wrap: anywhere; }
+.jade-bill + .jade-bill { border-top: 1px solid var(--hair); }
+.jade-bill b { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }

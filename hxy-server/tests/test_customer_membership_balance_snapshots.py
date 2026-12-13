@@ -188,3 +188,33 @@ def test_null_total_is_not_zero_and_not_principal(balance_env):
     assert balance["principal_cents"] is None
     assert balance["bonus_cents"] is None
     assert balance["split"] == "unverified"
+
+
+@pytest.mark.parametrize("amount,conflict", [(6300, False), (0, False), (2550, True)])
+def test_manager_uses_customer_snapshot_without_changing_rights(balance_env, amount, conflict):
+    from app.api.admin import create_staff_token
+    from app.models import Staff
+
+    client, factory, token, _, batches, card, other = balance_env
+    stamp = datetime.now(UTC) - timedelta(hours=2)
+    with factory() as db:
+        db.add(Staff(id=17, username="scope", name="Test", password_hash="test", role="manager",
+                     store_id=card.store_id, status="active"))
+        for key, value in [("applied", amount), ("other_store", 9595), ("preview", 123)] + (
+                [("applied2", amount + 1)] if conflict else []):
+            db.add(MembershipBalanceSnapshot(card_id=card.id, source=card.source, store_id=card.store_id,
+                                             observed_at=stamp, total_cents=value, source_batch_id=batches[key].id,
+                                             evidence_ref="redacted"))
+        db.commit()
+    before = _balance(client, token, card.id)
+    response = client.get(f"/api/v1/admin/v2/users/{card.user_id}/membership-entitlements",
+                          headers=_headers(create_staff_token(17, "manager")))
+    assert response.status_code == 200, response.text
+    shown, = response.json()["cards"]
+    assert shown["balance_cents"] == before["amount_cents"] == (None if conflict else amount)
+    assert shown["balance_status"] == before["status"]
+    assert datetime.fromisoformat(shown["recorded_at"]) == datetime.fromisoformat(before["observed_at"])
+    assert shown["state"] == "active" and shown["balance_realtime"] is False
+    assert card.source_card_key not in response.text
+    with factory() as db:
+        assert db.get(MembershipCard, card.id).balance_cents == 15000

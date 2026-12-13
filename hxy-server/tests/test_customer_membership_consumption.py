@@ -345,3 +345,45 @@ def test_verified_second_store_cannot_mix_batches_or_owners(consumption_env):
     assert not body["coverage"]["complete"]
     assert sorted(x["store_id"] for x in body["bills"] if x["source_bill_no"] == "SYN-V1") == [1, 2]
     assert not _bill(_get(client, other_token).json(), "SYN-V1")
+
+
+def test_scoped_profile_separates_conflicts_and_never_follows_phone(consumption_env):
+    from app.services.manager_member_insights import store_member_profile, member_insights
+
+    _, factory, _, _, owner, other = consumption_env
+    at = datetime.now(UTC) + timedelta(seconds=2)
+    with factory.begin() as db:
+        batch = db.scalar(select(MembershipConsumptionBatch))
+        batch.page_count = 1
+        card = db.scalar(select(MembershipCard))
+        for bill in db.scalars(select(MembershipConsumptionBill)):
+            bill.card_id = card.id
+            lines = list(db.scalars(select(MembershipConsumptionLine).where(MembershipConsumptionLine.bill_id == bill.id)))
+            bill.content_sha256 = content_sha256_for(bill, lines)
+        db.flush()
+        assert store_member_profile(db, 2, owner, at, 0, 5) is None
+        assert store_member_profile(db, 1, other, at, 0, 5) is None
+        profile = store_member_profile(db, 1, owner, at, 0, 1)
+        assert profile["total"] == 2 and profile["visit_days"] == 1
+        assert profile["has_conflicts"] and len(profile["items"]) == 1
+        assert sorted([profile["items"][0]["settled_cents"],
+                       store_member_profile(db, 1, owner, at, 1, 1)["items"][0]["settled_cents"]]) == [7900, 24000]
+        assert profile["items"][0]["projects"] == [{"name": "合成服务", "quantity": 1}]
+        assert not any(key in str(profile) for key in ("SYN-", "138001", "tcm", "report", "source_card"))
+        assert member_insights(db, 1, at, 0, 10)["outcomes"]["identified"] == 0
+        card.user_id = other
+        db.flush()
+        assert store_member_profile(db, 1, owner, at, 0, 5) is None
+        assert store_member_profile(db, 1, other, at, 0, 5)["total"] == 1
+
+
+def test_repeat_and_retention_use_complete_windows_and_distinct_days():
+    from datetime import date
+    from app.services.manager_member_insights import fixed_window
+
+    first = date(2026, 10, 1)
+    days = {1: {first, first + timedelta(days=30)}, 2: {first, first + timedelta(days=31)},
+            3: {first + timedelta(days=32)}, 4: set()}
+    assert fixed_window(days, first + timedelta(days=29), 1, 30) == {"eligible": 0, "returned": 0}
+    assert fixed_window(days, first + timedelta(days=60), 1, 30) == {"eligible": 2, "returned": 1}
+    assert fixed_window(days, first + timedelta(days=60), 31, 60) == {"eligible": 2, "returned": 1}

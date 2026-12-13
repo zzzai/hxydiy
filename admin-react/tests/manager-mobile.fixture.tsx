@@ -184,7 +184,18 @@ client.defaults.adapter = async config => {
     const data = await (await fixtureFetch(imageUrl)).blob();
     return { ...ok(null), data };
   }
+  if (method === 'get' && /^\/admin\/v2\/manager\/member-profile\/(13|19)$/.test(path)) {
+    const store = getStaff()!.store_id;
+    const offset = Number(config.params?.offset || 0);
+    if (scenario === 'agenda-profile-race' && store === 1) await wait(1800);
+    return ok({store_id:store, member_id:Number(path.split('/').at(-1)), through:'2026-12-12', since:'2026-10-01',
+      visit_days:6, total:6, has_conflicts:false, items:Array.from({length:offset ? 1 : 5}, (_, i) => ({
+        projects:[{name:'合成项目' + store + '-' + (offset + i + 1), quantity:1}], settled_cents:offset ? 0 : 7900,
+        occurred_at:'2026-11-12T04:00:00+00:00'}))});
+  }
   if (method === 'get' && path === '/admin/v2/manager/member-insights') return ok({
+    outcomes:{identified:7, repeat_visitors:3, partial:true, return_7:{eligible:6, returned:2}, return_30:{eligible:5, returned:2},
+      repeat_30:{eligible:4, returned:1}, retained_31_60:{eligible:0, returned:0}},
     store_id: getStaff()!.store_id, total: 1, coverage: null, items: [{id: 19, member: '样本会员' + getStaff()!.store_id,
       cards:['annual'], stage:'card_only', strategy:'observe', visit_days:0, latest:null}]});
   if (method === 'get' && path === '/admin/v2/manager/coupons/history') return ok({
@@ -222,7 +233,8 @@ client.defaults.adapter = async config => {
       lines: config.params?.summary ? [] : [{name:'测试耗材',code:'P1',unit:'盒',ordered:2,shipped:2}]}] : []});
   if (method === 'get' && path === '/admin/v2/users') return ok({items:[{id:13,nickname:'合成会员',phone_masked:'138****1234',has_store_membership:true}],total:1});
   if (method === 'get' && path === '/admin/v2/users/13/membership-entitlements') return ok({active:true,store_id:getStaff()!.store_id,
-    legacy_active:true,cards:[]});
+    legacy_active:true,cards:[{card_type:'stored', state:'active', balance_status:'observed',
+      recorded_at:'2026-12-12T18:13:00Z', balance_cents:0, balance_realtime:false}]});
   if (path === '/admin/login') return ok({ token: 'synthetic-manager', staff: { ...manager, role: 'store_manager' }, workspaces: [], selector_token: null });
   if (scenario === 'expired') return fail(401, '合成会话已失效');
   if (method === 'get' && path === '/admin/v2/service-anomalies') return ok({ items: [], total: 0 });

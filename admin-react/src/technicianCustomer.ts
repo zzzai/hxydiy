@@ -20,8 +20,6 @@ export type CustomerReviewItem = {
   id: number; rating: number | null; content: string; created_at: string;
   feedback_type: 'service' | 'visit'; source: string; tags: string[]; projects: { name: string; quantity: number }[];
 };
-export type CustomerReportItem = { id: string; created_at: string | null; title: string };
-export type CustomerReportDetail = CustomerReportItem & { sections: { title: string; content: string }[] };
 export type TagOption = { id: number; name: string; color: string | null };
 export type CustomerOperationalTag = TagOption & {
   sources: { kind: 'legacy' | 'contribution'; contribution_id: number | null; owned_by_me: boolean; version: number | null }[];

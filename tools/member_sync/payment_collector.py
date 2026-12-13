@@ -27,13 +27,15 @@ def collect_payments(page, targets, checkpoint):
           const c=r.querySelectorAll('td'); const association=c[8].innerText.trim();
           const status=c[3].innerText.trim();
           const matched=targets.some(b=>association===b || association.startsWith(b+'(')||association.startsWith(b+'（'));
-          if(!matched && !status.includes('退款'))return [];
           return [{transaction:c[0].innerText.trim(),amount:c[1].innerText.trim(),method:c[2].innerText.trim(),
              status,time:c[4].innerText.trim(),association,refund_time:c[11].innerText.trim(),matched}];
         })""",list(targets))
         last='ant-pagination-disabled' in page.locator('.ant-pagination-next').get_attribute('class')
         require(last==(number==max(1,(total+14)//15)),"payment_last_page_unproven")
-        result['pages'].append({'number':number,'source_rows':expected,'rows':facts,'last':last});checkpoint(result)
+        matches = [item for item in facts if item["matched"] or "退款" in item["status"]]
+        result['pages'].append({'number':number, 'source_rows':expected, 'rows':matches,
+                                'store_rows':facts, 'last':last})
+        checkpoint(result)
         if not last:
             advance_finance_page(page,number+1,"td:first-child")
             page.wait_for_timeout(200)

@@ -12,13 +12,13 @@ from app.api.technician import current_technician
 from app.core.workbench_scope import store_enabled
 from app.db.session import get_db
 from app.domain.customer_operational_tags import operational_tag_view
+from app.domain.membership_entitlements import active_cards, legacy_membership_active
 from app.domain.technician_pricing import selection_pricing
 from app.models import AuditLog, CustomerProfileRecord, PositionOccupancy, SelectionSession, User
 from app.models.customer_tag_contribution import CustomerTagContribution
 from app.models.feedback import ServiceFeedback, VisitFeedback
 from app.models.operations import Room
 from app.models.scrm import CustomerTag
-from app.services.technician_reports import get_technician_report_access, read_service_reports
 
 router = APIRouter(prefix="/technician", tags=["technician-customers"])
 
@@ -124,7 +124,11 @@ def summary(occupancy_id: int, request: Request, authorization: str | None = Hea
     _reject_override(request)
     staff, technician = current_technician(authorization, db)
     occupancy, _, user = _scope(db, staff, technician, occupancy_id, bound=False)
-    result = {"occupancy_id": occupancy.id, "customer_id": user.id if user else None, "customer_name": user.nickname or None if user else None, "access": "granted" if user else "unbound", "membership": {"level": user.member_type} if user else None}
+    levels = {card.card_type for card in active_cards(db, user, store_id=staff.store_id)}
+    level = "annual" if "annual" in levels else "stored" if "stored" in levels else None
+    if not level and user and legacy_membership_active(user, datetime.now(timezone.utc)):
+        level = user.member_type
+    result = {"occupancy_id": occupancy.id, "customer_id": user.id if user else None, "customer_name": user.nickname or None if user else None, "access": "granted" if user else "unbound", "membership": {"level": level} if user else None}
     _audit(db, staff, occupancy, user, "summary")
     return result
 
@@ -172,19 +176,11 @@ def reviews(occupancy_id: int, request: Request, page: int = Query(1, ge=1), pag
 
 @router.get("/occupancies/{occupancy_id}/customer-reports")
 @router.get("/occupancies/{occupancy_id}/customer-reports/{report_id}")
-def reports(occupancy_id: int, request: Request, report_id: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), authorization: str | None = Header(None), db: Session = Depends(get_db), access=Depends(get_technician_report_access)):
+def reports(occupancy_id: int, request: Request, report_id: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), authorization: str | None = Header(None), db: Session = Depends(get_db)):
     _reject_override(request)
     staff, technician = current_technician(authorization, db)
-    occupancy, _, user = _scope(db, staff, technician, occupancy_id)
-    rows = read_service_reports(access, staff_id=staff.id, store_id=staff.store_id, customer_id=user.id, occupancy_id=occupancy.id)
-    if report_id is not None:
-        result = next((row for row in rows if row["id"] == report_id), None)
-        if result is None:
-            raise _error(404, "REPORT_NOT_FOUND", "报告不存在")
-    else:
-        result = {"items": [{key: row[key] for key in ("id", "created_at", "title")} for row in rows[(page - 1) * page_size:page * page_size]], "total": len(rows), "page": page, "page_size": page_size}
-    _audit(db, staff, occupancy, user, "report_detail" if report_id else "reports")
-    return result
+    _scope(db, staff, technician, occupancy_id)
+    raise _error(403, "REPORT_ACCESS_UNAVAILABLE", "体测报告仅限顾客本人查看")
 
 
 class TagContributionIn(BaseModel):

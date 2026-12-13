@@ -363,6 +363,11 @@ async function main() {
         if (shop === 1) {
           await page.getByText('样本会员1', {exact:true}).click();
           await page.getByText('继续观察', {exact:true}).waitFor();
+          await page.getByText('合成项目1-1',{exact:false}).waitFor();
+          await page.getByLabel('本店消费记录').getByRole('button',{name:'下一页'}).click();
+          await page.getByText('合成项目1-6',{exact:false}).waitFor();
+          await page.getByText('本店回访与复购',{exact:true}).click();
+          await page.getByText(/30 天内复购.*25.0%/).waitFor();
         }
         await page.getByRole('button', {name:/查看记录/}).click();
         await page.getByText('暂无本系统的营销短信回执', {exact:false}).waitFor();

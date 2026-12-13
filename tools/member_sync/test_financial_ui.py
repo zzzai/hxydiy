@@ -88,7 +88,8 @@ def test_date_query_requires_results_for_new_dates_even_when_page_one_is_already
       document.querySelector('button').onclick=()=>{document.querySelector('aside').textContent='menu updated'};}""")
     with pytest.raises(TimeoutError):submit_date_query(page,timeout=220)
     page.evaluate("""()=>{document.querySelector('button').onclick=()=>{
-      setTimeout(()=>{document.querySelector('tbody').innerHTML='<tr rowid="after"><td>synthetic</td></tr>'},100);
+      setTimeout(()=>{document.querySelector('tbody').innerHTML='<tr rowid="wrong-day"><td>old</td></tr>'},50);
+      setTimeout(()=>{document.querySelector('tbody').innerHTML='<tr rowid="after"><td>synthetic</td></tr>'},330);
     }}""")
     submit_date_query(page,timeout=1500)
     assert page.locator('tbody tr').get_attribute('rowid')=='after'
@@ -118,7 +119,7 @@ def test_ledger_scans_each_bill_page_when_table_reuses_row_slots(login_page,mode
         body.innerHTML=Array.from({length:Math.min(10,23-(number-1)*10)},(_,slot)=>{
           const idx=(number-1)*10+slot;
           return '<tr rowid="slot'+slot+'">'+fields.map((v,i)=>'<td class="col_'+i+'">'+
-            (v==='单号'?'SYN-'+idx:v==='消费门店'?store:'synthetic')+'</td>').join('')+'</tr>';}).join('');
+            (v==='单号'?'SYN-'+idx:v==='消费门店'?store:v==='消费内容'?'<span>A</span><span>A</span>':v==='数量'?'<span>1</span><span>2</span>':'synthetic')+'</td>').join('')+'</tr>';}).join('');
         if(number===2 && mode!=='scroll_handle')document.querySelector('.vxe-table--scroll-y-handle')?.remove();
         if(number===2 && mode==='partial_without_handle')body.lastElementChild.remove();
         if(number===2 && mode==='missing_bill_number')body.lastElementChild.firstElementChild.textContent='';
@@ -138,6 +139,8 @@ def test_ledger_scans_each_bill_page_when_table_reuses_row_slots(login_page,mode
         return
     result=collect_ledger(page,targets,lambda _:None)
     assert [p['source_rows'] for p in result['pages']]==[10,10,3]
+    assert [r["单号"] for p in result["pages"] for r in p["store_rows"]] == [f"SYN-{i}" for i in range(23)]
+    assert result["pages"][0]["content_cells"][0] == {"消费内容": ["A", "A"], "数量": ["1", "2"]}
     assert [p['last'] for p in result['pages']]==[False,False,True]
     assert [r['单号'] for p in result['pages'] for r in p['rows']]==['SYN-0','SYN-15','SYN-22']
 

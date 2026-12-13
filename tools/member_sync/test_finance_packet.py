@@ -132,3 +132,44 @@ def test_eligible_scoped_bill_requires_ledger_settlement_time(evidence):
     values["ledger-pass1.json"]["pages"][0]["rows"][0]["结账时间"] = "2026-11-14 10:01:00"
     with pytest.raises(Stop, match="ledger_settlement_time_mismatch"):
         write()
+
+
+def test_store_snapshot_preserves_nonmembers_without_attributing_their_bills(evidence):
+    values, write = evidence
+    ledger = values["ledger-pass1.json"]
+    ledger.update(store_name=SHOP, source_total=4)
+    page = ledger["pages"][0]
+    member = page["rows"][0]
+    member.update({"数量": "x1", "消费内容": "Synthetic", "入账": "￥79",
+                   "美团点评": "￥79(券码:1111111111111，2222222222222)", "抖音团购": ""})
+    guest = {**member, "单号": "GUEST", "美团点评": "￥20(券码:1111111111111，--)"}
+    void = {**guest, "单号": "REISSUE", "状态": "已撤单(已重录)"}
+    page.update(source_rows=4, store_rows=[member, guest, void, {**guest, "单号": "REISSUE"}])
+    page["content_cells"] = [{"消费内容": ["Synthetic"], "数量": ["x1"]} for _ in range(4)]
+    page["content_cells"][1] = {"消费内容": ["Synthetic"], "数量": []}
+    payment = values["payments-pass1.json"]
+    receipt = dict(transaction="TX", status="支付成功", method="Synthetic", amount="20", association="GUEST(20)",
+                   time="2026-11-14 10:00:00", refund_time="", matched=False)
+    payment.update(source_total=1)
+    payment["pages"][0].update(source_rows=1, store_rows=[receipt])
+    packet, _, report = write()
+    assert len(packet.bills) == 1
+    stats = report["store"]
+    assert stats["ledger_rows"] == 4 and stats["single_normal_bills"] == 2
+    assert stats["version_conflicts"] == 1 and stats["linked_payments"] == 1
+    assert stats["paired_contents"] == {"bills": 1, "lines": 1, "unpaired_bills": 1}
+    assert stats["channels"]["meituan"] == {
+        "marked_bills": 2, "bills_with_unique_code": 1, "unique_codes": 1, "repeated_codes": 1,
+        "missing_codes": 1, "identified": 1, "eligible_30": 0, "returned_30": 0}
+    assert not any(s in json.dumps(report) for s in ("GUEST", "1111111111111", "13900000001"))
+    assert report == write()[2]
+    receipt["time"] = "2026-11-17 15:00:00"
+    with pytest.raises(Stop, match="store_snapshot_time"):
+        write()
+    receipt["time"] = "2026-11-14 10:00:00"
+    guest["消费门店"] = "Other"
+    with pytest.raises(Stop, match="store_snapshot_bill"):
+        write()
+    page["store_rows"].pop()
+    with pytest.raises(Stop, match="store_snapshot_page"):
+        write()

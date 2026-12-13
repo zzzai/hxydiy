@@ -10,7 +10,8 @@ class MemberCardExplanation(BaseModel):
     state: Literal["active", "disabled", "scheduled", "expired", "invalid", "exhausted"]
     started_at: datetime
     expires_at: datetime | None
-    balance_cents: int
+    balance_cents: int | None
+    balance_status: Literal["observed", "source_snapshot", "not_applicable", "anomaly", "conflicted"] = "source_snapshot"
     balance_realtime: Literal[False] = False
     recorded_at: datetime
 

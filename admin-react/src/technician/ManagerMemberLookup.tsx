@@ -1,9 +1,15 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { getMembershipEntitlements, getUsers } from '../api';
 import { explainMemberCard, type MembershipExplanation } from '../memberCards';
+import ManagerMemberProfile from './ManagerMemberProfile';
 import { useTechnicianSession } from './useTechnicianSession';
 
 type Member = {id: number; nickname: string; phone_masked: string; has_store_membership: boolean};
+function localStamp(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', {timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false}).format(new Date(value));
+}
+
 export default function ManagerMemberLookup({storeId}: {storeId: number}) {
   const [term, setTerm] = useState('');
   const [rows, setRows] = useState<Member[]>([]);
@@ -53,8 +59,12 @@ export default function ManagerMemberLookup({storeId}: {storeId: number}) {
     {rights && selected && <section className="member-rights"><h3>{selected.nickname} · 本店权益</h3>
       {rights.legacy_active && <p>原有会员权益有效</p>}
       {rights.cards.map((card, i) => { const info = explainMemberCard(card); return <p key={i}>{info.kind} · {info.state}
-        <small>{card.expires_at ? '到期 ' + card.expires_at.slice(0, 10) : info.expiry}</small>
-        {card.balance_cents != null && <small>记录余额 ¥{(card.balance_cents / 100).toFixed(2)} · {card.recorded_at?.slice(0,10) || '记录日期待核实'}</small>}</p>; })}
-      {!rights.cards.length && !rights.legacy_active && <p>本店暂无已登记权益</p>}</section>}
+        <small>{card.expires_at ? '到期 ' + localStamp(card.expires_at).split(' ')[0] : info.expiry}</small>
+        {card.card_type === 'stored' && (card.balance_cents == null
+          ? <small>余额记录有差异，请以智荟宝为准</small>
+          : <small>{card.balance_status === 'observed' ? '同步余额' : '卡面记录'} ¥{(card.balance_cents / 100).toFixed(2)}
+            {card.recorded_at && ' · ' + localStamp(card.recorded_at)} · 非实时</small>)}</p>; })}
+      {!rights.cards.length && !rights.legacy_active && <p>本店暂无已登记权益</p>}
+      {rights.cards.length > 0 && <ManagerMemberProfile key={selected.id} storeId={storeId} memberId={selected.id} />}</section>}
   </section>;
 }

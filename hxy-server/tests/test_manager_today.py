@@ -121,6 +121,13 @@ def test_member_insights_never_contact_or_read_another_store(env):
         payload = response.json()
         assert payload["store_id"] == store and payload["coverage"] is None
         assert payload["items"][0]["member"] == f"Scoped {store}"
+        profile = PATH.replace("today", f"member-profile/{payload['items'][0]['id']}")
+        result = client.get(profile, headers=header(store))
+        assert result.status_code == 200 and result.json()["total"] == 0
+        assert "no-store" in result.headers["cache-control"]
+        assert client.get(profile, headers=header(3 - store)).status_code == 404
+        assert client.get(profile, headers=header(11)).status_code == 403
+        assert client.get(profile + "?store_id=2", headers=header(store)).status_code == 422
         assert payload["items"][0]["stage"] == "card_only" and payload["items"][0]["strategy"] == "observe"
         assert "1390000060" not in response.text and "no-store" in response.headers["cache-control"]
         assert client.get(path + "?offset=20", headers=header(store)).json()["items"] == []

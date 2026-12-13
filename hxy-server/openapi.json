@@ -73,6 +73,32 @@
         "title": "Action",
         "type": "object"
       },
+      "ActionLink": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "issue",
+              "cycle",
+              "stock"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref"
+        ],
+        "title": "ActionLink",
+        "type": "object"
+      },
       "ActivateIn": {
         "properties": {
           "password": {
@@ -3662,14 +3688,33 @@
       "MemberCardExplanation": {
         "properties": {
           "balance_cents": {
-            "title": "Balance Cents",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Cents"
           },
           "balance_realtime": {
             "const": false,
             "default": false,
             "title": "Balance Realtime",
             "type": "boolean"
+          },
+          "balance_status": {
+            "default": "source_snapshot",
+            "enum": [
+              "observed",
+              "source_snapshot",
+              "not_applicable",
+              "anomaly",
+              "conflicted"
+            ],
+            "title": "Balance Status",
+            "type": "string"
           },
           "card_type": {
             "enum": [
@@ -17765,6 +17810,53 @@
         ]
       }
     },
+    "/api/v1/admin/v2/manager/daily/recordings/work/actions": {
+      "get": {
+        "operationId": "actions_api_v1_admin_v2_manager_daily_recordings_work_actions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Actions",
+        "tags": [
+          "manager-daily"
+        ]
+      }
+    },
     "/api/v1/admin/v2/manager/daily/recordings/{capture_id}": {
       "get": {
         "operationId": "receipt_api_v1_admin_v2_manager_daily_recordings__capture_id__get",
@@ -17817,6 +17909,128 @@
           }
         },
         "summary": "Receipt",
+        "tags": [
+          "manager-daily"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/daily/recordings/{capture_id}/actions": {
+      "get": {
+        "operationId": "action_list_api_v1_admin_v2_manager_daily_recordings__capture_id__actions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "capture_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Capture Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Action List",
+        "tags": [
+          "manager-daily"
+        ]
+      },
+      "post": {
+        "operationId": "link_action_api_v1_admin_v2_manager_daily_recordings__capture_id__actions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "capture_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Capture Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Action",
         "tags": [
           "manager-daily"
         ]
@@ -18458,6 +18672,16 @@
         "parameters": [
           {
             "in": "query",
+            "name": "read_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Read Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "due_only",
             "required": false,
             "schema": {
@@ -18822,6 +19046,16 @@
             }
           },
           {
+            "in": "query",
+            "name": "read_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Read Only",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -19091,6 +19325,155 @@
         "summary": "Member-Followups-Manager Result",
         "tags": [
           "member-followups-manager"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/member-insights": {
+      "get": {
+        "operationId": "insights_api_v1_admin_v2_manager_member_insights_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "maximum": 40,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Insights",
+        "tags": [
+          "manager-today"
+        ]
+      }
+    },
+    "/api/v1/admin/v2/manager/member-profile/{member_id}": {
+      "get": {
+        "operationId": "member_profile_api_v1_admin_v2_manager_member_profile__member_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "title": "Member Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Member Profile",
+        "tags": [
+          "manager-today"
         ]
       }
     },
@@ -33831,6 +34214,16 @@
         "parameters": [
           {
             "in": "query",
+            "name": "read_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Read Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "due_only",
             "required": false,
             "schema": {
@@ -34145,6 +34538,16 @@
             "schema": {
               "title": "Task Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "read_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Read Only",
+              "type": "boolean"
             }
           },
           {

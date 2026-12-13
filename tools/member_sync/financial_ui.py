@@ -100,24 +100,41 @@ def submit_date_query(page,timeout=20000):
     # A pre-existing page one belongs to the previous date range until the source updates its results.
     watch=page.evaluate_handle("""()=> {
       const result='table.vxe-table--body tbody, .ant-pagination-total-text';
-      const state={changed:false};
+      const state={changed:false,lastChange:performance.now()};
       const isResult=node=>node.nodeType===1 && (node.matches(result) || node.querySelector(result));
       state.observer=new MutationObserver(records=>{
         for (const m of records) {
           const element=m.target.nodeType===1 ? m.target : m.target.parentElement;
           if(element?.closest(result) || [...m.addedNodes,...m.removedNodes].some(isResult)){
-            state.changed=true;break;
+            state.changed=true;state.lastChange=performance.now();break;
           }
         }
       });
       state.observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['rowid']});
       return state;
     }""")
+    # A delayed default query may repaint page one while the selected query is still in flight.
+    pending = set()
+    def started(request):
+        if request.resource_type in ("xhr", "fetch"):
+            pending.add(request)
+    def finished(request):
+        pending.discard(request)
+    listeners = [("request", started), ("requestfinished", finished), ("requestfailed", finished)]
+    for event, handler in listeners:
+        page.on(event, handler)
     try:
         activate(page.get_by_role('button',name=re.compile(r'^查\s*询$')))
         wait_source_change(page,'state=>state.changed',watch,timeout=timeout)
+        deadline = time.monotonic() + timeout / 1000
+        while pending:
+            require(time.monotonic() < deadline, "finance_query_not_finished")
+            page.wait_for_timeout(80)
+        wait_source_change(page, 'state=>performance.now()-state.lastChange >= 500', watch, timeout=timeout)
         wait_finance_page(page,1,timeout=timeout)
     finally:
+        for event, handler in listeners:
+            page.remove_listener(event, handler)
         try:watch.evaluate('state=>state.observer.disconnect()')
         finally:watch.dispose()
 

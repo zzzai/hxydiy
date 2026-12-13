@@ -74,6 +74,14 @@ def compile_packet(root, batch_key):
             require(page['number']==number and page['last']==(number==len(pages)) and
                     page['source_rows']==min(size,total-(number-1)*size),"finance_pages_incomplete")
     require(ledger['query_dates']==payments['query_dates'],"finance_date_scope_mismatch")
+    full_store = any("store_rows" in page for dataset in (ledger, payments) for page in dataset["pages"])
+    if full_store:
+        for page in ledger["pages"]:
+            require(page["rows"] == [r for r in page.get("store_rows", []) if r["单号"] in bills],
+                    "ledger_member_subset_mismatch")
+        for page in payments["pages"]:
+            require(page["rows"] == [r for r in page.get("store_rows", []) if r["matched"] or "退款" in r["status"]],
+                    "payment_member_subset_mismatch")
     versions={key:[] for key in bills}
     for page in ledger['pages']:
         for row in page['rows']:
@@ -151,6 +159,11 @@ def compile_packet(root, batch_key):
     packet=replace(packet,manifest_sha256=packet_sha256(packet))
     report.update(visible_bills=len(normalized),balance_snapshots=len(balances),manifest_sha256=packet.manifest_sha256,
                   source_snapshot_sha256=source_sha)
+    if full_store:
+        from store_ledger import store_summary
+        identities = {r.bill.source_bill_no: (source_key(r.card_number), r.bill.occurred_at.astimezone(TZ).date())
+                      for r in normalized}
+        report["store"] = store_summary(ledger, payments, identities)
     return packet,evidence,report
 
 def encode_packet(packet):

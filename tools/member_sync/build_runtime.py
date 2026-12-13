@@ -21,7 +21,7 @@ def main():
     root=Path("/root/hxy-diy-private-operations/member-sync-agent/runtime")/args.store/head
     root.mkdir(parents=True,mode=0o700)
     names=["server.py","controlled_batch.py","packet.py","runner.py","contracts.py"]
-    names += ["finance_server.py","finance_stage.py","finance_controlled.py","finance_entry.py","finance_packet.py","finance_acceptance.py","finance_schedule.py","financial_contracts.py"]
+    names += ["finance_server.py","finance_stage.py","finance_controlled.py","finance_entry.py","finance_packet.py","finance_acceptance.py","finance_schedule.py","financial_contracts.py","store_ledger.py"]
     names += ["batch/"+p.name for p in (source/"batch").glob("*.py")]
     entries={}
     for name in names:

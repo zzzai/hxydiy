@@ -19,7 +19,7 @@ from finance_controlled import digest,run,DEPLOY,PRIVATE
 
 AGENT=PRIVATE/'member-sync-agent'
 RUNTIME_FILES=('finance_entry.py','finance_packet.py','finance_acceptance.py','finance_schedule.py',
-               'finance_stage.py','finance_controlled.py','financial_contracts.py','contracts.py','runner.py',
+               'finance_stage.py','finance_controlled.py','financial_contracts.py','store_ledger.py','contracts.py','runner.py',
                'member_financial_import.py','member_finance_guard.py')
 
 
@@ -50,6 +50,7 @@ def process(root,run_id,upload_sha):
     run(['docker','cp',str(root)+'/.','hxy-diy-api:'+container])
     summary=json.loads(run(['docker','exec','--env','PYTHONPATH=/app','hxy-diy-api','python','-B',container+'/finance_stage.py',
                           '--root',container,'--batch-key','scheduled-finance-'+run_id],timeout=180))
+    require(summary.get('store', {}).get('schema') == 'store-reconciliation@1', 'full_store_evidence_required')
     for name in ('packet.json','source-index.json','source-summary.json'):
         run(['docker','cp','hxy-diy-api:'+container+'/'+name,str(root/name)]);os.chmod(root/name,0o600)
     request=dict(identity,manifest_sha256=summary['manifest_sha256'],input_sha256=digest(root/'packet.json'),

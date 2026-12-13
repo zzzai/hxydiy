@@ -503,3 +503,7 @@ The controlled finance verifier binds newly inserted counts to the current previ
 ## 2026-12-13 智荟宝双店同步
 
 已确认华富 99会员权益卡按来源原有效期享年卡会员价，单独挂起指定的两年卡。双店调度分别核对完整来源、卡、消费及储值余额，顾客只看本人数据。运行记录按门店分开，上一批保护和服务端写入锁保持全局。见 [双店口径](contracts/member-consumption-history-plan-20261113.md) 和 [受控任务](operations/member-sync-zero-token.md)。发布与生产入库结果以单独回执为准。
+
+## 2026-12-13 会员档案、全店流水和体测边界
+
+用户确认本店店长可看本店消费，体测只限本人。智荟宝消费栏中美团点评和抖音团购金额后可附多张券码，直接取原记录，不能以券码识别人。余额及回店口径见 contracts/member-card-entitlements.md，技师权限见 contracts/technician-workbench.md，全店快照与会员子集隔离见 operations/member-finance-incremental.md。短信不实发，模型仅回测。是否发布以实时 current 和受审回执为准。

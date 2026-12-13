@@ -2,7 +2,7 @@ import { requestErrorMessage } from './requestError.ts';
 import axios from 'axios';
 import { installSessionGuards } from './apiSession.ts';
 import { clearStaffSession, isStaleSessionError } from './wecomSession.ts';
-import type { Page, TechnicianCustomerTask, CustomerSummary, CustomerHistoryItem, CustomerReviewItem, CustomerReportItem, CustomerReportDetail, CustomerTags } from './technicianCustomer.ts';
+import type { Page, TechnicianCustomerTask, CustomerSummary, CustomerHistoryItem, CustomerReviewItem, CustomerTags } from './technicianCustomer.ts';
 import type { MembershipExplanation } from './memberCards';
 import type { LiveServicePositionMap, PositionOccupancy } from './servicePositions.ts';
 import { getEntryLoginPath, isTechnicianEntry } from './auth.ts';
@@ -79,10 +79,6 @@ export const getTechnicianCustomerHistory = (id: number, page = 1, pageSize = 20
   client.get<Page<CustomerHistoryItem>>(customerPath(id, 'history'), { params: { page, page_size: pageSize } });
 export const getTechnicianCustomerReviews = (id: number, page = 1, pageSize = 20) =>
   client.get<Page<CustomerReviewItem>>(customerPath(id, 'reviews'), { params: { page, page_size: pageSize } });
-export const getTechnicianCustomerReports = (id: number, page = 1, pageSize = 20) =>
-  client.get<Page<CustomerReportItem>>(customerPath(id, 'reports'), { params: { page, page_size: pageSize } });
-export const getTechnicianCustomerReport = (id: number, reportId: string) =>
-  client.get<CustomerReportDetail>(`${customerPath(id, 'reports')}/${encodeURIComponent(reportId)}`);
 export const getTechnicianCustomerTags = (id: number) => client.get<CustomerTags>(customerPath(id, 'tags'));
 export const addTechnicianCustomerTag = (id: number, tagId: number, idempotencyKey: string) =>
   client.post<{ id: number; tag_id: number; version: number }>(customerPath(id, 'tags'), { tag_id: tagId, idempotency_key: idempotencyKey });

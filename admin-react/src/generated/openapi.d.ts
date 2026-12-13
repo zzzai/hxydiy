@@ -1728,6 +1728,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/v2/manager/daily/recordings/work/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Actions */
+        get: operations["actions_api_v1_admin_v2_manager_daily_recordings_work_actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/v2/manager/daily/recordings/{capture_id}": {
         parameters: {
             query?: never;
@@ -1739,6 +1756,24 @@ export interface paths {
         get: operations["receipt_api_v1_admin_v2_manager_daily_recordings__capture_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/v2/manager/daily/recordings/{capture_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Action List */
+        get: operations["action_list_api_v1_admin_v2_manager_daily_recordings__capture_id__actions_get"];
+        put?: never;
+        /** Link Action */
+        post: operations["link_action_api_v1_admin_v2_manager_daily_recordings__capture_id__actions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2063,6 +2098,40 @@ export interface paths {
         put?: never;
         /** Member-Followups-Manager Result */
         post: operations["member_followups_manager_result_api_v1_admin_v2_manager_member_followups__task_id__result_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/v2/manager/member-insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Insights */
+        get: operations["insights_api_v1_admin_v2_manager_member_insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/v2/manager/member-profile/{member_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Member Profile */
+        get: operations["member_profile_api_v1_admin_v2_manager_member_profile__member_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6475,6 +6544,16 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** ActionLink */
+        ActionLink: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "issue" | "cycle" | "stock";
+            /** Ref */
+            ref: string;
+        };
         /** ActivateIn */
         ActivateIn: {
             /** Password */
@@ -7839,13 +7918,19 @@ export interface components {
         /** MemberCardExplanation */
         MemberCardExplanation: {
             /** Balance Cents */
-            balance_cents: number;
+            balance_cents: number | null;
             /**
              * Balance Realtime
              * @default false
              * @constant
              */
             balance_realtime: false;
+            /**
+             * Balance Status
+             * @default source_snapshot
+             * @enum {string}
+             */
+            balance_status: "observed" | "source_snapshot" | "not_applicable" | "anomaly" | "conflicted";
             /**
              * Card Type
              * @enum {string}
@@ -13962,6 +14047,37 @@ export interface operations {
             };
         };
     };
+    actions_api_v1_admin_v2_manager_daily_recordings_work_actions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     receipt_api_v1_admin_v2_manager_daily_recordings__capture_id__get: {
         parameters: {
             query?: never;
@@ -13974,6 +14090,76 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    action_list_api_v1_admin_v2_manager_daily_recordings__capture_id__actions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_action_api_v1_admin_v2_manager_daily_recordings__capture_id__actions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionLink"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -14353,6 +14539,7 @@ export interface operations {
     member_followups_manager_list_api_v1_admin_v2_manager_member_followups_get: {
         parameters: {
             query?: {
+                read_only?: boolean;
                 due_only?: boolean;
                 offset?: number;
             };
@@ -14552,7 +14739,9 @@ export interface operations {
     };
     member_followups_manager_detail_api_v1_admin_v2_manager_member_followups__task_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                read_only?: boolean;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -14675,6 +14864,76 @@ export interface operations {
                 "application/json": components["schemas"]["MemberFollowupResult"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    insights_api_v1_admin_v2_manager_member_insights_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    member_profile_api_v1_admin_v2_manager_member_profile__member_id__get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                member_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -23009,6 +23268,7 @@ export interface operations {
     member_followups_technician_list_api_v1_technician_member_followups_get: {
         parameters: {
             query?: {
+                read_only?: boolean;
                 due_only?: boolean;
                 offset?: number;
             };
@@ -23177,7 +23437,9 @@ export interface operations {
     };
     member_followups_technician_detail_api_v1_technician_member_followups__task_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                read_only?: boolean;
+            };
             header?: {
                 authorization?: string | null;
             };

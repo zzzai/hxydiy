@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.domain.learning_content import applies_to_store
 from app.models.membership import MembershipCard
-from app.domain.membership_entitlements import card_state, has_membership, legacy_membership_active
+from app.domain.membership_entitlements import has_membership, legacy_membership_active
 from app.schemas.member_cards import MembershipExplanation, MemberCardFactUpdate
 from app.core.config import settings
 
@@ -51,6 +51,7 @@ from app.domain.membership_pricing import price_book_snapshot
 from app.domain.customer_operational_tags import customer_tag_ids, tagged_user_ids
 from app.domain.occupancy import audit_occupancy, occupancy_view, release_occupancy
 from app.domain.staff_capabilities import staff_capabilities
+from app.services.customer_membership import explain_store_card
 from app.services.customer_profile_projection import rebuild_customer_profile_current
 from app.services.member_sync_receipts import load_member_sync_receipts
 from app.services.store_lifecycle import build_store_opening_check, enforce_store_opening_check, validate_store_can_close, validate_store_transition
@@ -5973,10 +5974,7 @@ def get_membership_entitlements(
     ).order_by(MembershipCard.id)).all()
     return {"active": has_membership(db, user, store_id=store_id, now=now),
             "store_id": store_id, "legacy_active": legacy_membership_active(user, now),
-            "cards": [{"source": card.source, "card_type": card.card_type,
-                       "state": card_state(card, now), "started_at": card.started_at,
-                       "expires_at": card.expires_at, "balance_cents": card.balance_cents,
-                       "recorded_at": card.observed_at, "balance_realtime": False} for card in cards]}
+            "cards": [explain_store_card(db, card, now) for card in cards]}
 
 
 @router.get("/users")
