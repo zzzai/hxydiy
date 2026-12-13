@@ -16,7 +16,7 @@ import unicodedata
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError, field_validator, model_validator
 from sqlalchemy import delete, select, func as sa_func, and_, exists, literal, or_, union, union_all
@@ -457,10 +457,11 @@ def store_opening_check(
 
 
 @router.get("/brand/operating-review")
-def brand_operating_review(db: Session = Depends(get_db), authorization: str | None = Header(None)):
+def brand_operating_review(response: Response, db: Session = Depends(get_db), authorization: str | None = Header(None)):
     """Read-only pilot evidence for unbound headquarters administrators."""
     staff = _current_staff(authorization, db)
     _require_headquarters_admin(staff)
+    response.headers["Cache-Control"] = "private, no-store"
     return operating_review(db, datetime.now(UTC))
 
 

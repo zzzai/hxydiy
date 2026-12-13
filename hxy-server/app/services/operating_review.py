@@ -11,6 +11,7 @@ from app.models.member_consumption import MembershipConsumptionBatch as Batch
 from app.services.inspection_issues import STORE_CODES, verdict
 from app.services.manager_member_insights import LOCAL, evidence_window, visit_evidence
 from app.services.member_followups import utc
+from app.services.pos_review import read_trade
 
 
 def _checkpoint(batches, at):
@@ -131,4 +132,5 @@ def operating_review(db, at: datetime):
                         Store.status.in_(("open", "trial_open"))).order_by(Store.id)).all()
     return {"version": 1, "as_of": now.isoformat(), "checkpoint": check_at.isoformat(),
             "stores": [{"store_id": s.id, "name": s.name, "membership": _membership(db, s.id, now, check_at),
+                        "trade": read_trade(s.id, s.store_code, now),
                         "inspection": _inspection(db, s.id, now)} for s in stores]}

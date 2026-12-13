@@ -60,6 +60,7 @@ class BrandOverviewTests(unittest.TestCase):
         self.assertEqual(self.client.get(url, headers=self.manager_headers).status_code, 403)
         response = self.client.get(url, headers=self.admin_headers)
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
         self.assertEqual(response.json()["stores"], [])
 
     def test_hq_overview_aggregates_all_stores(self):

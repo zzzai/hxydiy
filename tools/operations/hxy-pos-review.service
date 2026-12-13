@@ -1,0 +1,21 @@
+[Unit]
+Description=Reconcile completed POS receipts for the headquarters operating review
+Before=hxy-operating-review.service
+
+[Service]
+Type=oneshot
+StateDirectory=hxy-pos-review
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/hxy-pos-review/pos_review_snapshot.py
+TimeoutStartSec=45s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateNetwork=yes
+MemoryMax=192M
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=hxy-operating-review.service

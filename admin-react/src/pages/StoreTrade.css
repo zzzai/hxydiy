@@ -1,0 +1,58 @@
+.store-trade {
+  color: #25352e;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+
+.store-trade h3 {
+  font-size: 16px;
+  line-height: 1.4;
+  margin: 22px 0 10px;
+}
+
+.store-trade p {
+  margin: 12px 0 16px;
+  color: #56665e;
+  font-size: 13px;
+}
+
+.store-trade .trade-brief {
+  padding: 14px 16px;
+  background: #edf8f2;
+  border-radius: 12px;
+  color: #175640;
+}
+
+.store-trade strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 17px;
+}
+
+.store-trade table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 13px;
+}
+
+.store-trade :is(th, td) {
+  text-align: right;
+  padding: 9px 4px;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.store-trade th {
+  color: #53655d;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.store-trade :is(th, td):first-child {
+  text-align: left;
+  padding-left: 0;
+}
+
+.store-trade td:not(:first-child) {
+  white-space: nowrap;
+}

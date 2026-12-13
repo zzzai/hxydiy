@@ -9,11 +9,11 @@ CHANNELS = {"meituan": "美团点评", "douyin": "抖音团购"}
 NORMAL = "正常单(已结账)"
 
 
-def rows(dataset, kind, dates, columns):
+def rows(dataset, kind, dates, columns, *, shop_id=SHOP_ID):
     size = 10 if kind == "ledger" else 15
     total = dataset["source_total"]
     pages = dataset["pages"]
-    require(dataset["schema"] == f"source-{kind}-observation@1" and dataset["shop_id"] == SHOP_ID
+    require(dataset["schema"] == f"source-{kind}-observation@1" and dataset["shop_id"] == shop_id
             and dataset["query_dates"] == dates and dataset["status"] == "collected_unverified"
             and dataset["business_writes"] == 0 and len(pages) == max(1, (total + size - 1) // size),
             "store_snapshot_scope")

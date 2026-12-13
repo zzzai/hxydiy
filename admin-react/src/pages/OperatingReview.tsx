@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Drawer, Empty, Row, Space, Table, Tag, Typography } from 'antd';
 import { getOperatingReview } from '../api';
+import StoreTrade, { type Trade } from './StoreTrade';
 
 const states = {
   unknown: '未见接入批次', incomplete: '批次不完整', before_check: '未到核对时间',
@@ -15,6 +16,7 @@ type Area = {
 };
 type StoreResult = {
   store_id: number; name: string;
+  trade?: Trade | null;
   membership: {
     current: Check; checks: Check[]; partial: boolean;
     cohort: null | { start: string; before: string; through: string; initial: number; additional: number;
@@ -126,7 +128,12 @@ export default function OperatingReview() {
               {dates.length < 2 ? '记录不足，无法对照' : repeated.length ? repeated.join('、') + '连续两次提示整改' : '未见连续整改提示'}
             </Typography.Text></div>
           </Col>
-          <Col xs={24} md={4}><Button onClick={() => setSelected(store)}>查看依据</Button></Col>
+          <Col xs={24} md={4}>
+            <Space wrap size={6}>
+              <StoreTrade name={store.name} trade={store.trade} asOf={review.as_of} />
+              <Button onClick={() => setSelected(store)}>查看依据</Button>
+            </Space>
+          </Col>
         </Row>;
       })}
     </>}
