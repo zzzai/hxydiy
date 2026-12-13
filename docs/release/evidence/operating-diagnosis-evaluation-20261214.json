@@ -1,0 +1,121 @@
+{
+  "installation": {
+    "source": "179e9d2c0b4a96442b32d04e92edf69594e61b6a",
+    "hashes": {
+      "diagnosis_shadow.py": "1673b0bc4e4f7ff31f1f5aca4559db57d6e183b69f85afdc96575bb2f60ba1cc",
+      "diagnosis_owner.py": "9c48000f5f5f23d0f52ca02064c37ff85ac13cdc8256f75cf974aadb0a7b2f54"
+    },
+    "schedule": "Mon 2026-12-14 10:00:00 CST",
+    "installed_at": "2026-12-13T16:39:45.379695+00:00",
+    "phase": "scheduled",
+    "missing": [],
+    "live_days": 0,
+    "protected_files": 13,
+    "prior_files_intact": true,
+    "network_disabled": true,
+    "unchanged_application": "server-c3e88ed1b693-1797174072"
+  },
+  "previous_host_source": "9d4e85e0a08a9a00fdabc8114831995f8dc8440e",
+  "policy": "trade-shadow-v1",
+  "trial_dates": [
+    "2026-12-14",
+    "2026-12-27"
+  ],
+  "source_case_hashes": {
+    "1": "e9865453d5ef808ca4860f1179a7b4f5f87be939a35824dc7470a983ce5c5855",
+    "2": "ea5ef1e87434edca74429c711af74d318a927959e153cf601e42be83b66512ba"
+  },
+  "tests": "59 passed in 1.40s",
+  "isolated": {
+    "network_denied": true,
+    "private_sources_hidden": true,
+    "closed_cases": 2,
+    "stale_held": 2,
+    "outside_writes": 0,
+    "clock_boundaries": 3
+  },
+  "replay": {
+    "1": {
+      "rule": {
+        "starts": 20,
+        "continued": 26
+      },
+      "ai": {
+        "starts": 24,
+        "continued": 24
+      },
+      "compared": 72,
+      "different": 29,
+      "unreviewed": 0,
+      "held": 0,
+      "ai_pending": 7,
+      "ai_measured": 41,
+      "mature_different_metric": 16,
+      "extra_with_no_rule": 5,
+      "through": "2026-12-12",
+      "days": 72
+    },
+    "2": {
+      "rule": {
+        "starts": 4,
+        "continued": 6
+      },
+      "ai": {
+        "starts": 5,
+        "continued": 5
+      },
+      "compared": 10,
+      "different": 3,
+      "unreviewed": 0,
+      "held": 0,
+      "ai_pending": 7,
+      "ai_measured": 3,
+      "mature_different_metric": 1,
+      "extra_with_no_rule": 0,
+      "through": "2026-12-12",
+      "days": 10
+    }
+  },
+  "crosscheck": {
+    "1": {
+      "comparisons": 1440,
+      "days": 85,
+      "windows": 72,
+      "cadence_checked": true
+    },
+    "2": {
+      "comparisons": 200,
+      "days": 23,
+      "windows": 10,
+      "cadence_checked": true
+    }
+  },
+  "concentration_check": {
+    "1": {
+      "windows": 72,
+      "cutoff_verified": true,
+      "daily_reconciled": true
+    },
+    "2": {
+      "windows": 10,
+      "cutoff_verified": true,
+      "daily_reconciled": true
+    }
+  },
+  "external_dispatch": false,
+  "independent_human_labels": false,
+  "performance_claims": false,
+  "verified_hashes": {
+    "before.json": "5de3a1acbea26856962e05d7f255f23b02cd905caa6ebf2f17e0d6ade00d9637",
+    "before-tests.log": "8badee7081b1589b6da434c78e05c64f124acc39ab6d9080f0ab2523ed311c8f",
+    "tests.log": "acbc5b82dbbf83355fc7661fe53e83c9bff34fad07f9e38d4d777158d31ee242",
+    "stage.json": "875fdca19090144b07f266ab1bc5925f831d844643ded9c00286f458d482d98c",
+    "ref.json": "9959dce0f64e130e44ea87ef2665d4e4b539a4a249eef8ba479044dee7498d8f",
+    "install.json": "8df31b201f9b6927763d9317fd7196c345cd99558e5ade2b2b81939386febec3",
+    "history.json": "bf6fc1f436d1eaa04b0e580f8351b7825ef80b407a65a16b0a63a8a8d18e1141",
+    "independent.json": "9bbd4f6492ce5bf24a7748bc2cfdcc2bd995f9a4032da360b62215fb142b4f9b",
+    "focus.json": "ad8dfd48677ce2ec05ddcb14dbf741ca6b7ff2f33dfd73cb149ffb5585150362",
+    "verify.py": "80248b2341277f162f06bbf24046b07008f96de5d6e94d692f397fd304dbd0c4",
+    "independent.py": "caab9aeb503aa17b3e694c07c66ce2abfff9630b4a204692de2a0c42c9906820"
+  }
+}
