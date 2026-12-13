@@ -5,7 +5,7 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from contracts import require,SHOP,TENANT_MARKER,SHOP_MARKER
+from contracts import require,SHOP,SHOP_ID,TENANT_MARKER,SHOP_MARKER
 from collector import Collector
 from financial_collector import FinancialCollector,activate,wait_finance_page,wait_source_change
 from ledger_collector import collect_ledger
@@ -45,7 +45,7 @@ def select_store_dialog(page):
     if dialogs.count()==0:return False
     require(dialogs.count()==1,'finance_initial_store_dialog_ambiguous')
     require(page.get_by_text(TENANT_MARKER).filter(visible=True).count()==1,'tenant_not_verified')
-    target=dialogs.locator('.group-list__item[title="1581453 荷小悦"]').filter(has=page.get_by_text(SHOP,exact=True))
+    target=dialogs.locator(f'.group-list__item[title="{SHOP_ID} 荷小悦"]').filter(has=page.get_by_text(SHOP,exact=True))
     require(target.count()==1,'finance_initial_store_choice_ambiguous')
     target.click()
     return True
@@ -60,15 +60,18 @@ def member_query(page):
     f=card_frame(page)
     wait(page,lambda:f.locator('.shop-selector-input').count()==1,'finance_card_filter_missing')
     if f.locator('.shop-selector-input').inner_text().strip()!=SHOP:
-        f.locator('.shop-selector-input').click()
+        f.locator('.shop-selector-input').click(position={'x':12,'y':10})
         choices=f.locator('label.dialog-selector__item')
-        require(choices.locator('input[value="1581453"]').count()==1,'finance_store_choice_missing')
-        for label in choices.all():
+        choices.first.wait_for(state='visible')
+        target=choices.filter(has=f.locator(f'input[value="{SHOP_ID}"]'))
+        require(target.count()==1 and target.inner_text().strip()==SHOP,'finance_store_choice_missing')
+        for label in sorted(choices.all(),key=lambda item:item.locator('input').get_attribute('value')!=str(SHOP_ID)):
             checkbox=label.locator('input')
             require(checkbox.count()==1,'finance_store_choice_ambiguous')
-            desired=checkbox.get_attribute('value')=='1581453'
+            desired=checkbox.get_attribute('value')==str(SHOP_ID)
             if checkbox.is_checked()!=desired:label.click()
         activate(f.get_by_role('button',name='保存',exact=True))
+        wait(page,lambda:f.locator('.shop-selector-input').inner_text().strip()==SHOP,'finance_shop_not_selected',8)
     # Validate the complete scope, blank search and normal page size before querying.
     f=Collector(page,set()).frame()
     activate(f.get_by_role('button',name='查询',exact=True))
@@ -168,10 +171,21 @@ def collect_finance(page,source):
     collect_finance_ledgers(page,source,targets,dates)
 
 
+def select_ledger_store(page):
+    current=page.locator('.page_shop_selector__content:visible')
+    wait(page,lambda:current.count()==1,'ledger_shop_selector_missing',15)
+    if not SHOP_MARKER.fullmatch(current.inner_text()):
+        current.click()
+        wait(page,lambda:select_store_dialog(page),'ledger_shop_selection_failed',12)
+        wait(page,lambda:current.count()==1 and SHOP_MARKER.fullmatch(current.inner_text()),
+             'ledger_shop_selection_unproven',20)
+
+
 def collect_finance_ledgers(page,source,targets,dates):
     # Report pages can remount controls for longer than a single member detail dialog.
     page.set_default_timeout(45000)
     navigate(page,'流水','营业流水')
+    select_ledger_store(page)
     wait_query_controls(page,'ledger')
     set_dates(page,dates)
     collect_ledger(page,targets,lambda value:save(source/'ledger-pass1.json',value))

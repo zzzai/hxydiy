@@ -6,7 +6,7 @@ from app.models import (User, MembershipCard, MembershipConsumptionBill, Members
                         MembershipBalanceSnapshot)
 from app.services.member_financial_import import SOURCE, STORE_ID, owner
 from app.services.customer_consumption import build_customer_consumption_history
-from app.services.customer_membership import build_customer_membership_overview
+from app.services.customer_membership import build_customer_membership_overview, source_store_ids
 
 
 def expected_counts(preview):
@@ -42,19 +42,21 @@ def verify_projection(db, packet, batch, preview):
     for item in packet.balances:
         _, user = owner(db, item.card_number, item.phone)
         user_ids.add(user.id)
+    authorized = set(source_store_ids(db))
+    if STORE_ID not in authorized:
+        raise ValueError("customer_store_projection_unavailable")
     visible = 0
     checked_balances = set()
     for user_id in user_ids:
         user = db.get(User, user_id)
         history = build_customer_consumption_history(db, user, limit=5000)
-        actual = {bill["source_bill_no"] for bill in history["bills"]}
+        actual = {bill["source_bill_no"] for bill in history["bills"] if bill.get("store_id") == STORE_ID}
         if not expected_bills[user_id].issubset(actual):
             raise ValueError("customer_history_projection_mismatch")
-        # Existing rows outside this input remain legitimate history. Every visible
-        # row must still belong to this customer and the exact approved source/store.
+        # The same owner can hold cards in both stores. Check every returned bill.
         for item in history["bills"]:
             row = db.get(MembershipConsumptionBill, item["id"])
-            if row is None or row.user_id != user_id or row.store_id != STORE_ID or row.source != SOURCE:
+            if row is None or row.user_id != user_id or row.store_id != item.get("store_id") or row.store_id not in authorized or row.source != SOURCE:
                 raise ValueError("customer_history_owner_leak")
         if history["savings"]["amount_cents"] is not None:
             raise ValueError("unverified_savings_became_verified")

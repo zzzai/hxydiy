@@ -39,11 +39,13 @@ try:
             hashes = list(db.scalars(text('SELECT md5(row_to_json(t)::text) AS row_hash FROM '+name+' AS t ORDER BY row_hash')))
             financial[name] = {'rows':len(hashes),'sha256':hashlib.sha256(json.dumps(hashes,separators=(',',':')).encode()).hexdigest()}
         assert financial == baseline['financial_tables'], 'financial_protection_changed'
-        receipts = db.scalars(select(guard.AuditLog).where(guard.AuditLog.action=='member_card_batch_applied',guard.AuditLog.store_id==1,guard.AuditLog.detail['manifest_sha256'].as_string()==MANIFEST_SHA)).all()
+        receipts = db.scalars(select(guard.AuditLog).where(guard.AuditLog.action=='member_card_batch_applied',guard.AuditLog.store_id==guard.STORE_ID,guard.AuditLog.detail['manifest_sha256'].as_string()==MANIFEST_SHA)).all()
         expected_users = len(baseline['protected_users']['rows']) + (batch['manifest']['new_users'] if PHASE=='after' else 0)
         expected_cards = len(baseline['protected_cards']['global_rows']) + (batch['manifest']['cards'] if PHASE=='after' else 0)
         assert (len(state['users']),len(state['cards']),len(receipts)) == (expected_users,expected_cards,1 if PHASE=='after' else 0)
-        prior = db.scalars(select(guard.AuditLog).where(guard.AuditLog.action=='member_card_batch_applied',guard.AuditLog.store_id==1,guard.AuditLog.detail['manifest_sha256'].as_string()==config['prior_manifest_sha256'])).all()
+        prior_id = baseline['previous_store_id']
+        assert prior_id in (1, 2)
+        prior = db.scalars(select(guard.AuditLog).where(guard.AuditLog.action=='member_card_batch_applied',guard.AuditLog.store_id==prior_id,guard.AuditLog.detail['manifest_sha256'].as_string()==config['prior_manifest_sha256'])).all()
         assert len(prior) == 1, 'prior_batch_audit_changed'
         if PHASE == 'after':
             candidates = guard.candidate_records(db,batch)

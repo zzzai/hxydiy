@@ -67,8 +67,9 @@ def scheduled_sync(root,page,card_sync=None,finance_sync=None,prepare=None,notif
         if prepare is None:
             from financial_ui import member_query
             from source_login import ensure_login
+            from session import login_root
             def prepare(page):
-                ensure_login(page,root)
+                ensure_login(page,login_root(root))
                 member_query(page)
         prepare(page)
         if card_sync is None:

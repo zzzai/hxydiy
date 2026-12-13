@@ -21,20 +21,27 @@ def same_rows(state, expected):
     assert len(state["cards"]) == len(expected["cards"]), "unexpected_prior_cards"
 
 
+STORES = {"hxy-anyang-ziwei-001": (1, "3f30e71c3909725e255d8ae7c41362e8f65938cbef384062261dc0c9faf23925"),
+          "hxy-anyang-huafu-002": (2, "a6c2c10cce3519359e3fe53158fe9e0f0dde6fca7b562a0779393f187966dfa2")}
+
+
 def verify_continuity(db, guard, root, request, state, phones, new_keys):
     prior = read(root, "prior-protection-private.json", request["prior_protection_sha256"])
     previous_input = read(root, "prior-input-private.json", request["prior_input_sha256"])
+    code = previous_input["store_code"]
+    prior_store, prior_runner = STORES[code]
+    assert previous_input["source"] == guard.SOURCE
     receipt = db.scalars(select(guard.AuditLog).where(
-        guard.AuditLog.action == "member_card_batch_applied", guard.AuditLog.store_id == 1,
+        guard.AuditLog.action == "member_card_batch_applied", guard.AuditLog.store_id == prior_store,
         guard.AuditLog.detail["manifest_sha256"].as_string() == request["prior_manifest_sha256"])).one().detail
     assert receipt["input_sha256"] == request["prior_input_sha256"]
-    assert receipt["runner_sha256"] == request["runner_sha256"]
+    assert receipt["runner_sha256"] == prior_runner
     card_ids = []
     for row in previous_input["cards"]:
         card = db.scalars(select(guard.MembershipCard).where(
             guard.MembershipCard.source == guard.SOURCE,
-            guard.MembershipCard.source_card_key == guard.source_key(row["source_card_id"]))).one()
-        assert db.get(guard.User, card.user_id).phone == row["phone"] and card.store_id == 1
+            guard.MembershipCard.source_card_key == hashlib.sha256((code + "\0" + str(row["source_card_id"])).encode()).hexdigest())).one()
+        assert db.get(guard.User, card.user_id).phone == row["phone"] and card.store_id == prior_store
         assert card.status == row["status"] == "active"
         assert card.card_type == ("annual" if row["card_name"] == "荷小悦年度权益会员卡" else "stored")
         assert card.balance_cents == row["balance_cents"]
@@ -79,7 +86,7 @@ def verify_continuity(db, guard, root, request, state, phones, new_keys):
     assert len(matches) == len({r.phone for r in matches}), "ambiguous_phone_owner"
     assert all(r.id in permitted_ids for r in matches), "new_registration_candidate_overlap"
     return {"status": "passed", "protected_prior_users": protected_count,
-            "prior_inserted_cards_verified": len(card_ids), "prior_audit_count": 1,
+            "prior_inserted_cards_verified": len(card_ids), "prior_audit_count": 1, "prior_store_id": prior_store,
             "existing_user_matches": len(matches), "unexpected_account_changes": 0,
             "current_protected_users": len(state["users"]), "current_protected_cards": len(state["cards"]),
             "business_writes": 0, "continuity_mode": request["continuity_mode"]}

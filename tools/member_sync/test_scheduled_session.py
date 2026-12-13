@@ -1,5 +1,6 @@
 """Regression coverage for the real scheduled browser lifecycle, using a local fake source."""
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import tempfile
@@ -114,12 +115,44 @@ class ScheduledSessionTests(unittest.TestCase):
         self.assertFalse((self.root / "request.json").exists())
 
     def test_browser_start_failure_is_a_readonly_stop_before_login(self):
-        with patch.object(session, "scheduled_page", side_effect=OSError("private message")), patch.object(runner, "notify", return_value="test_only"):
+        before = self.state.read_bytes()
+        with patch.object(session.time, "sleep"), patch.object(session, "scheduled_page",
+                side_effect=OSError("private message")) as launch:
             result = session.scheduled_once(self.root, self.package)
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["business_writes"], 0)
-        self.assertEqual(read(self.state)["mode"], "readonly")
-        self.assertEqual(read(self.state)["run_id"], result["run_id"])
+        self.assertEqual(result["code"], "scheduled_browser_start_failed")
+        self.assertEqual(launch.call_count, 2)
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertFalse((self.root / "request.json").exists())
+        self.assertEqual(read(self.root / "request-result.json")["report"]["business_outcome"], "not_started")
+
+    def test_logon_does_not_reopen_browser_after_verified_0200(self):
+        run = "20261212T180033Z-fdda6335"
+        folder = self.root / "finance-runs" / run
+        (folder / "server-result").mkdir(parents=True)
+        server = {"status": "applied_verified", "old_data_unchanged": True}
+        runner.save(folder / "server-result" / "PRODUCTION-RESULT.json", server)
+        runner.save(folder / "sync-result.json", dict(server, run_id=run, local_receipt_files_verified=36, model_calls=0))
+        history = self.root / "schedule-history"
+        history.mkdir()
+        runner.save(history / "20261212T180004049621Z.json", {
+            "status": "completed_and_verified", "run_id": run, "started_at_utc": "2026-12-12T18:00:04+00:00",
+            "completed_at_utc": "2026-12-12T18:22:55+00:00"})
+        runner.save(history / "20261212T193415123456Z.json", {"status": "blocked"})
+        now = datetime(2026, 12, 12, 19, 34, tzinfo=timezone.utc)
+        with patch.object(session, "datetime", wraps=datetime) as clock, patch.object(session, "scheduled_page") as page:
+            clock.now.return_value = now
+            result = session.scheduled_once(self.root, self.package)
+            self.assertEqual(result["status"], "already_verified")
+            self.assertEqual(result["run_id"], run)
+            page.assert_not_called()
+        with patch.object(session, "TARGET_STORE_ID", 2):
+            self.assertIsNone(session.verified_today(self.root, now))
+        self.assertIsNone(session.verified_today(self.root, datetime(2026, 12, 13, 18, tzinfo=timezone.utc)))
+        runner.save(folder / "server-result" / "PRODUCTION-RESULT.json", dict(server, old_data_unchanged=False))
+        with self.assertRaises(session.Stop):
+            session.verified_today(self.root, now)
 
     def test_task_records_why_login_was_skipped_and_returns_failure(self):
         runner.save(self.state, {"blocked": True, "code": "source_adverse_state", "run_id": "proof"})

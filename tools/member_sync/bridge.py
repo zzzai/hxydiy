@@ -7,6 +7,7 @@ import subprocess
 
 from contracts import Stop
 import runner
+from contracts import TARGET_STORE_ID
 
 
 def sha(path):
@@ -25,8 +26,11 @@ def apply(root, report):
     run_id=report["run_id"]
     assert re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}",run_id)
     config=json.loads((runner.HERE/"server-runtime.json").read_bytes())
-    runtime=config["path"]; runtime_sha=config["manifest_sha256"]
-    assert re.fullmatch(r"/root/hxy-diy-private-operations/member-sync-agent/runtime/[a-f0-9]{40}",runtime)
+    runtime=config["path"];runtime_sha=config["manifest_sha256"]
+    store={1:"ziwei",2:"huafu"}[TARGET_STORE_ID]
+    if config.get("store")!=store or runtime!="/root/hxy-diy-private-operations/member-sync-agent/runtime/"+store+"/"+config["source_revision"]:
+        raise ValueError("server_store_revision_mismatch")
+    assert re.fullmatch(r"/root/hxy-diy-private-operations/member-sync-agent/runtime/(?:ziwei|huafu)/[a-f0-9]{40}",runtime)
     assert re.fullmatch(r"[a-f0-9]{64}",runtime_sha)
     remote="/root/hxy-diy-private-operations/member-sync-agent/batches/"+run_id
     directory=root/"runs"/run_id

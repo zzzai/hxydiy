@@ -1,7 +1,7 @@
 """Read only financial receipt fields and preserve unresolved refunds separately."""
 import re
 from datetime import datetime, timezone
-from contracts import SHOP_MARKER, require
+from contracts import SHOP_ID, SHOP_MARKER, require
 from financial_collector import advance_finance_page,wait_finance_page
 
 HEADERS = ["收款交易号", "支付金额", "支付方式", "支付状态", "支付时间", "收款渠道", "收款账户", "交易模式", "关联流水", "支付备注", "退款人", "退款时间", "退款原因", "操作"]
@@ -13,7 +13,7 @@ def collect_payments(page, targets, checkpoint):
     require(page.locator('table.vxe-table--header th').all_text_contents()==HEADERS,"payment_schema_changed")
     total_text=page.locator('.ant-pagination-total-text').inner_text()
     total=int(re.fullmatch(r"共计\s*(\d+)\s*条",total_text.strip())[1])
-    result={"schema":"source-payment-observation@1","shop_id":1581453,"business_writes":0,
+    result={"schema":"source-payment-observation@1","shop_id":SHOP_ID,"business_writes":0,
             "query_dates":page.locator('.range-input').evaluate_all("es=>es.map(e=>e.value)"),
             "source_total":total,"pages":[],"status":"collecting"}
     require(page.locator('.ant-pagination .ant-select-selection-item').inner_text()=="15 条/页","payment_size_changed")

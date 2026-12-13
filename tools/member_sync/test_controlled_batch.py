@@ -34,6 +34,7 @@ class ApplyTests(unittest.TestCase):
         cb.save(root,"execution-config.json",{"manifest_sha256":cb.sha(root/"candidate-manifest.json")})
         cb.save(root,"backup-recovery-result.json",{"status":"backup_and_real_recovery_passed","apply_executed":False})
         cb.save(root,"continuity-result.json",{"status":"passed","unexpected_account_changes":0})
+        cb.save(root,"source-status-attestation.json",{"user_confirmation_date":"2026-10-25"})
         cb.save(root,"formal-preflight.json",{})
         cb.save(root,"recovery-evidence.json",{})
         batch.release_locks=lambda:contextlib.nullcontext()

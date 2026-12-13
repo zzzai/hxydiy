@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import re
 import time
 from urllib.parse import urlsplit
-from contracts import SCOPE, SHOP, TENANT_MARKER, Stop, BAD_STATE, CARD_NAMES, require, source_key
+from contracts import SCOPE, SHOP, TENANT_MARKER, Stop, BAD_STATE, supported_card, require, source_key
 
 HOST = "gray.aizhb.net"
 SEARCH = "请输入顾客姓名或手机号或卡号进行搜索"
@@ -34,7 +34,7 @@ class Collector:
                 "shop_filter_not_verified")
         selected = f.locator("label.dialog-selector__item input:checked").evaluate_all(
             "(xs)=>xs.map(x=>x.value)")
-        require(selected == ["1581453"], "shop_id_not_verified")
+        require(selected == [str(SCOPE["shop_id"])], "shop_id_not_verified")
         require(f.locator(".el-pagination__sizes input").input_value() == "15条/页",
                 "page_size_changed")
         require(f.locator(".ant-drawer:visible,.ant-modal-wrap:visible").count() == 0,
@@ -160,8 +160,7 @@ class Collector:
                 require(not BAD_STATE.search(row["state_text"]), "source_adverse_state")
                 key = source_key(row["card_number"])
                 if key not in self.known:
-                    require(row["card_name"] in CARD_NAMES
-                            and row["source_card_type"] == "储值消费卡", "unsupported_candidate_card")
+                    require(supported_card(row), "unsupported_candidate_card")
                     details[key] = self.detail(f, i, row)
             def protection_view(items):
                 return [r if source_key(r["card_number"]) not in self.known else

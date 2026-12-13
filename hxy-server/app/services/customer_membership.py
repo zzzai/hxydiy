@@ -18,6 +18,15 @@ from app.models import MembershipBalanceSnapshot, MembershipCard, MembershipCons
 from app.core.config import settings
 
 
+def source_store_ids(db: Session) -> list[int]:
+    primary = settings.member_source_store_id
+    if settings.member_source == "meiguanjia_export" and primary == 1:
+        huafu = db.scalar(select(Store.id).where(Store.id == 2, Store.store_code == "hxy-anyang-huafu-002"))
+        if huafu is not None:
+            return [primary, huafu]
+    return [primary]
+
+
 ANNUAL_BENEFITS = (
     "会员价",
     "周二会员活动（按门店价消费主项买一赠一；适用主项、赠送搭配、补差和叠加由门店确认）",
@@ -81,9 +90,9 @@ def _source_balance(db: Session, card: MembershipCard, state: str) -> dict:
         .where(
             MembershipBalanceSnapshot.card_id == card.id,
             MembershipBalanceSnapshot.source == settings.member_source,
-            MembershipBalanceSnapshot.store_id == settings.member_source_store_id,
+            MembershipBalanceSnapshot.store_id == card.store_id,
             MembershipConsumptionBatch.source == settings.member_source,
-            MembershipConsumptionBatch.store_id == settings.member_source_store_id,
+            MembershipConsumptionBatch.store_id == card.store_id,
             MembershipConsumptionBatch.status == "applied",
         )
     ))
@@ -195,10 +204,11 @@ def _source_balance(db: Session, card: MembershipCard, state: str) -> dict:
 def build_customer_membership_overview(db: Session, user: User) -> dict:
     # Explicit, verified source scope. Legacy user.membership_store_id is not
     # an entitlement restriction and must not hide real cards for this source.
+    store_ids = source_store_ids(db)
     card_query = select(MembershipCard).where(
         MembershipCard.user_id == user.id,
         MembershipCard.source == settings.member_source,
-        MembershipCard.store_id == settings.member_source_store_id,
+        MembershipCard.store_id.in_(store_ids),
     )
     cards = list(db.scalars(card_query.order_by(MembershipCard.store_id, MembershipCard.started_at, MembershipCard.id)))
     store_names = {
@@ -243,7 +253,7 @@ def build_customer_membership_overview(db: Session, user: User) -> dict:
         "card_count": len(card_items),
         "coverage": {
             "source": settings.member_source,
-            "store_ids": [settings.member_source_store_id],
+            "store_ids": store_ids,
             "returned_store_ids": sorted({card.store_id for card in cards}),
             "card_snapshot": "returned" if card_items else "no_source_card",
             "history": "unverified",

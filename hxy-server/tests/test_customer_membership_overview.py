@@ -140,3 +140,18 @@ def test_customer_membership_overview_is_self_only_and_read_only(customer_member
     spoof = client.get(f"/api/v1/auth/h5/membership-overview?user_id={other_id}&phone=13800138002", headers=_headers(tokens["owner"]))
     assert spoof.status_code == 200
     assert spoof.json()["card_count"] == 2
+
+
+def test_verified_huafu_card_is_visible_only_to_its_owner(customer_membership):
+    client, factory, tokens, owner_id, other_id = customer_membership
+    path = "/api/v1/auth/h5/membership-overview"
+    with factory() as db:
+        db.get(Store, 2).store_code = "hxy-anyang-huafu-002"
+        db.commit()
+    owner = client.get(path, headers=_headers(tokens["owner"])).json()
+    assert owner["coverage"]["returned_store_ids"] == [1, 2]
+    assert owner["card_count"] == 3
+    assert [c["balance"]["amount_cents"] for c in owner["cards"] if c["store_id"] == 2] == [9000]
+    other = client.get(path, headers=_headers(tokens["other"])).json()
+    assert other["coverage"]["returned_store_ids"] == [1]
+    assert other["card_count"] == 1

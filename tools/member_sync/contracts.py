@@ -5,12 +5,30 @@ import hashlib
 import json
 import re
 
-SCOPE = {"tenant_id": 1581452, "shop_id": 1581453, "store_id": 1,
-         "source": "meiguanjia_export", "store_code": "hxy-anyang-ziwei-001"}
-SHOP = "紫薇壹号店"
+# The release builder pins a single store in each immutable collector.
+TARGET_STORE_ID = 1
+STORES = {1: (1581453, "hxy-anyang-ziwei-001", "紫薇壹号店"),
+          2: (1582031, "hxy-anyang-huafu-002", "华富世家店")}
+HELD_DIGEST = None
+SHOP_ID, STORE_CODE, SHOP = STORES[TARGET_STORE_ID]
+SCOPE = {"tenant_id": 1581452, "shop_id": SHOP_ID, "store_id": TARGET_STORE_ID,
+         "source": "meiguanjia_export", "store_code": STORE_CODE}
 TENANT_MARKER = re.compile(r"^\s*荷小悦\s*[（(]\s*1581452\s*[)）]\s*$")
-SHOP_MARKER = re.compile(r"^\s*紫薇壹号店\s*[（(]\s*1581453\s*[)）]\s*$")
-CARD_NAMES = {"荷小悦年度权益会员卡", "荷小悦会员卡"}
+SHOP_MARKER = re.compile(r"^\s*" + re.escape(SHOP) + r"\s*[（(]\s*" + str(SHOP_ID) + r"\s*[)）]\s*$")
+STORED_NAMES = {"荷小悦会员卡"}
+ANNUAL_NAMES = {"荷小悦年度权益会员卡"}
+if TARGET_STORE_ID == 2:
+    STORED_NAMES.update({"500会员卡", "1000会员卡", "2000"})
+    ANNUAL_NAMES.add("99会员权益卡")
+CARD_NAMES = STORED_NAMES | ANNUAL_NAMES
+
+
+def supported_card(row):
+    name = row.get("card_name")
+    expected = "现金消费卡" if name == "99会员权益卡" else "储值消费卡"
+    return name in CARD_NAMES and row.get("source_card_type") == expected
+
+
 BAD_STATE = re.compile("停用|退卡|挂失|注销|冻结")
 SHA = re.compile(r"[a-f0-9]{64}")
 TZ = timezone(timedelta(hours=8))
@@ -34,6 +52,13 @@ def source_key(raw):
     require(type(raw) is str and bool(raw.strip()), "invalid_raw_card_number")
     # Preserve all characters, including leading zeros and whitespace.
     return hashlib.sha256((SCOPE["store_code"] + "\0" + raw).encode()).hexdigest()
+
+
+def held(key):
+    if TARGET_STORE_ID == 1:
+        return False
+    require(HELD_DIGEST and SHA.fullmatch(HELD_DIGEST), "missing_store_hold")
+    return hashlib.sha256(key.encode()).hexdigest() == HELD_DIGEST
 
 
 def money(value):
@@ -70,8 +95,8 @@ def index_keys(index, now):
             "invalid_index_keys")
     require(len(set(keys)) == len(keys) and index.get("source_cards") == len(keys),
             "duplicate_index_keys")
-    # This installation already has cards. An empty index must not turn every row into new.
-    require(len(keys) > 0, "empty_existing_index")
+    require(keys or (TARGET_STORE_ID == 2 and index.get("empty_store_verified") is True
+                     and index.get("transaction_read_only") is True), "empty_existing_index")
     return set(keys)
 
 
@@ -100,7 +125,7 @@ def flatten_pass(observation):
 
 
 def candidate(row, detail):
-    require(row.get("card_name") in CARD_NAMES and row.get("source_card_type") == "储值消费卡",
+    require(supported_card(row),
             "unsupported_candidate_card")
     require(detail.get("card_number") == row["card_number"]
             and detail.get("card_name") == row["card_name"]
@@ -117,10 +142,11 @@ def candidate(row, detail):
         require(date_only(expiry) >= opened and detail.get("expiry_text") == expiry,
                 "candidate_expiry_mismatch")
     else:
-        require(row["card_name"] == "荷小悦会员卡" and detail.get("expiry_text") == "不限期",
+        require(row["card_name"] in STORED_NAMES and detail.get("expiry_text") == "不限期",
                 "candidate_unlimited_not_proven")
     balance = money(row.get("balance_yuan"))
     require(balance == money(detail.get("balance_yuan")), "candidate_balance_changed")
+    require(row["card_name"] != "99会员权益卡" or balance == 0, "cash_benefit_balance_conflict")
     return {"card_number": row["card_number"], "source_key": source_key(row["card_number"]),
             "phone": phone, "card_name": row["card_name"], "source_card_type": row["source_card_type"],
             "store_name": SHOP, "masked_phone": row["masked_phone"], "balance_cents": balance,
@@ -137,6 +163,7 @@ def verify(index, passes, now=None):
     maps = [{source_key(r["card_number"]): r for r in scan} for scan in rows]
     require(maps[0].keys() == maps[1].keys(), "source_keyset_changed")
     new_keys = sorted(maps[0].keys() - known)
+    excluded = {key for key in new_keys if held(key)}
     for observation in passes:
         require(type(observation.get("details")) is dict
                 and set(observation["details"]) == set(new_keys), "candidate_details_scope_mismatch")
@@ -148,14 +175,15 @@ def verify(index, passes, now=None):
             require(key in details, "candidate_detail_missing")
             values.append(candidate(maps[pass_no][key], details[key]))
         require(values[0] == values[1], "candidate_changed_between_passes")
-        validated.append(values[0])
+        if key not in excluded:
+            validated.append(values[0])
     keyset_sha = hashlib.sha256("\n".join(sorted(maps[0])).encode()).hexdigest()
-    return {"version": 1, "status": "readonly_passed" if new_keys else "no_new",
+    return {"version": 1, "status": "readonly_passed" if validated else "no_new",
             "scope": SCOPE, "verified_at_utc": now.isoformat(),
             "source_keyset_sha256": keyset_sha, "index_sha256": digest(index),
             "source_evidence_sha256": digest(passes), "source_cards": len(maps[0]),
-            "new_cards": len(validated), "candidate_people": len({r["phone"] for r in validated}),
+            "held_cards": len(excluded), "new_cards": len(validated), "candidate_people": len({r["phone"] for r in validated}),
             "existing_source_cards_missing": len(known - maps[0].keys()),
-            "standing_confirmation_date": "2026-10-25",
+            "standing_confirmation_date": "2026-12-13" if TARGET_STORE_ID == 2 else "2026-10-25",
             "confirmation_basis": "standing_confirmation_bound_to_this_snapshot",
             "business_writes": 0, "apply_enabled": False, "candidates": validated}

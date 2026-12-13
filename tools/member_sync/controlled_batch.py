@@ -119,7 +119,7 @@ class Batch:
             assert before["status"] == "passed"
             save(self.root,"exact-batch-authorization.json",{"manifest_sha256":manifest_sha,
                 "source_keyset_sha256":self.request["source_keyset_sha256"],"new_cards":manifest["cards"],
-                "new_users":manifest["new_users"],"standing_confirmation_date":"2026-10-25",
+                "new_users":manifest["new_users"],"standing_confirmation_date":json.loads((self.root/"source-status-attestation.json").read_bytes())["user_confirmation_date"],
                 "authorization_basis":"user authorized controlled additive automation; current source and protection verified",
                 "verification_date":self.request["verification_date"]})
             save(self.root,"formal-apply-attempt.json",{"manifest_sha256":manifest_sha,"retry_permitted":False,

@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.services.customer_membership import source_store_ids
 from app.domain.member_consumption import (
     BillLine,
     ConsumptionBill,
@@ -135,11 +136,12 @@ def _bill_payload(bill: MembershipConsumptionBill, lines: list[MembershipConsump
     }
 
 
-def _coverage(applied_batches: list[MembershipConsumptionBatch], has_bills: bool, conflict_groups: int) -> dict:
+def _coverage(applied_batches: list[MembershipConsumptionBatch], has_bills: bool, conflict_groups: int,
+              store_ids: list[int]) -> dict:
     if not applied_batches:
         return {
             "source": settings.member_source,
-            "store_ids": [settings.member_source_store_id],
+            "store_ids": store_ids,
             "history": "no_source_data",
             "applied_batch_count": 0,
             "complete": None,
@@ -177,10 +179,17 @@ def _coverage(applied_batches: list[MembershipConsumptionBatch], has_bills: bool
                 merged.append((start, end))
         contiguous = len(merged) == 1
 
+    # Overlapping ranges from different stores cannot fill each other's coverage gaps.
     complete = all_pages_complete and valid_ranges and contiguous and not has_declared_gaps
+    if len(store_ids) > 1:
+        per_store = [_coverage([b for b in applied_batches if b.store_id == store_id], has_bills, 0, [store_id])
+                     for store_id in store_ids]
+        complete = complete and all(item["complete"] is True for item in per_store) and len({
+            (item["query_range_start"], item["query_range_end"]) for item in per_store
+        }) == 1
     return {
         "source": settings.member_source,
-        "store_ids": [settings.member_source_store_id],
+        "store_ids": store_ids,
         "history": "returned" if has_bills else "no_source_data",
         "applied_batch_count": len(applied_batches),
         "complete": complete,
@@ -196,11 +205,12 @@ def _coverage(applied_batches: list[MembershipConsumptionBatch], has_bills: bool
 def build_customer_consumption_history(
     db: Session, user: User, offset: int = 0, limit: int = 20
 ) -> dict:
+    store_ids = source_store_ids(db)
     applied_batches = list(db.scalars(
         select(MembershipConsumptionBatch)
         .where(
             MembershipConsumptionBatch.source == settings.member_source,
-            MembershipConsumptionBatch.store_id == settings.member_source_store_id,
+            MembershipConsumptionBatch.store_id.in_(store_ids),
             MembershipConsumptionBatch.status == "applied",
         )
         .order_by(MembershipConsumptionBatch.observed_at.desc())
@@ -208,7 +218,7 @@ def build_customer_consumption_history(
 
     if not applied_batches:
         return {
-            "coverage": _coverage([], False, 0),
+            "coverage": _coverage([], False, 0, store_ids),
             "store_price_comparison": _price_comparison_summary(0, 0, 0),
             "bills": [],
             "pagination": {"offset": offset, "limit": limit, "total": 0, "has_more": False},
@@ -225,10 +235,11 @@ def build_customer_consumption_history(
     batch_ids = [batch.id for batch in applied_batches]
     all_rows = list(db.scalars(
         select(MembershipConsumptionBill)
+        .join(MembershipConsumptionBatch, MembershipConsumptionBatch.id == MembershipConsumptionBill.batch_id)
         .where(
             MembershipConsumptionBill.batch_id.in_(batch_ids),
             MembershipConsumptionBill.source == settings.member_source,
-            MembershipConsumptionBill.store_id == settings.member_source_store_id,
+            MembershipConsumptionBill.store_id == MembershipConsumptionBatch.store_id,
         )
         .order_by(
             MembershipConsumptionBill.occurred_at.desc(),
@@ -312,7 +323,7 @@ def build_customer_consumption_history(
     total = len(visible_bills)
     page = visible_bills[offset:offset + limit]
     return {
-        "coverage": _coverage(applied_batches, bool(candidate_keys), conflict_groups),
+        "coverage": _coverage(applied_batches, bool(candidate_keys), conflict_groups, store_ids),
         "store_price_comparison": _price_comparison_summary(total, comparison_count, comparison_total),
         "bills": page,
         "pagination": {

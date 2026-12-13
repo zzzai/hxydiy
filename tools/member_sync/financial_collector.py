@@ -8,7 +8,7 @@ import re
 import time
 
 from collector import Collector, BODY, HOST
-from contracts import SCOPE, SHOP, BAD_STATE, CARD_NAMES, require, source_key
+from contracts import SCOPE, SHOP, BAD_STATE, supported_card, require, source_key
 from financial_contracts import amount, check_pages
 
 HISTORY_HEADERS = ["单号", "消费时间", "消费信息", "消费金额", "消费门店", "备注"]
@@ -100,7 +100,7 @@ def history_page_scope(drawer, registry):
         },
         moved: () => read().some(row => row[0]?.trim() && !positions.has(JSON.stringify(row)))
       };
-    }""", {"registry": registry, "target": SHOP, "other": "华富世家店"})
+    }""", {"registry": registry, "target": SHOP, "other": "华富世家店" if SCOPE["store_id"] == 1 else "紫薇壹号店"})
 
 
 class FinancialCollector(Collector):
@@ -269,7 +269,7 @@ class FinancialCollector(Collector):
             for position, row in enumerate(rows):
                 require(row["store_name"] == SHOP and row["allow_cross_store_text"] == "否" and not row["state_text"],
                         "finance_card_scope_conflict")
-                require(row["card_name"] in CARD_NAMES, "finance_card_type_unsupported")
+                require(supported_card(row), "finance_card_type_unsupported")
                 key = source_key(row["card_number"])
                 require(key not in seen, "finance_duplicate_card")
                 balance, history = self.member(f, position, row, lambda phone: phone not in result["histories"], registry)

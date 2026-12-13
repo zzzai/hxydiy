@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import sys
 from sqlalchemy import select, text
-from app.models import User, MembershipCard, Store, AuditLog
+from app.models import User, MembershipCard, Store
 
 ROOT = Path(__file__).resolve().parent
 RUNNER_SHA = '3f30e71c3909725e255d8ae7c41362e8f65938cbef384062261dc0c9faf23925'
@@ -18,7 +18,6 @@ request = json.loads((ROOT / 'batch-request.json').read_bytes())
 KEYSET_SHA = request['source_keyset_sha256']
 CARD_COUNT = request['new_cards']
 SOURCE_COUNT = request['source_cards']
-PRIOR_MANIFEST = request['prior_manifest_sha256']
 TZ = timezone(timedelta(hours=8))
 FACTS_SHA, CONFIRMATION_SHA = request['facts_sha256'], request['confirmation_sha256']
 FINANCIAL = ['membership_benefit_grants', 'order_events', 'orders', 'recharges', 'settlement_adjustments', 'user_coupons']
@@ -41,9 +40,15 @@ assert sha(ROOT / 'source-ui-facts-private.json') == FACTS_SHA
 assert sha(ROOT / 'source-status-attestation.json') == CONFIRMATION_SHA
 facts = json.loads((ROOT / 'source-ui-facts-private.json').read_bytes())
 confirmation = json.loads((ROOT / 'source-status-attestation.json').read_bytes())
-assert facts['scope'] == confirmation['scope'] == {'tenant_id':1581452,'shop_id':1581453,'store_id':1,'source':'meiguanjia_export','store_code':'hxy-anyang-ziwei-001'}
+shop_id, shop_name = {1: (1581453, '紫薇壹号店'), 2: (1582031, '华富世家店')}[guard.STORE_ID]
+expected_scope = {'tenant_id':1581452,'shop_id':shop_id,'store_id':guard.STORE_ID,
+                  'source':guard.SOURCE,'store_code':guard.STORE_CODE}
+assert facts['scope'] == confirmation['scope'] == expected_scope
 assert facts['source_keyset_sha256'] == confirmation['source_keyset_sha256'] == KEYSET_SHA
-assert confirmation['confirmation'] == '这个问题 以后不用问了，都是正常的，直接新增即可' and confirmation['user_confirmation_date'] == '2026-10-25'
+if guard.STORE_ID == 2:
+    assert confirmation['confirmation'] == '同享年卡会员价，按原到期日生效' and confirmation['user_confirmation_date'] == '2026-12-13'
+else:
+    assert confirmation['confirmation'] == '这个问题 以后不用问了，都是正常的，直接新增即可' and confirmation['user_confirmation_date'] == '2026-10-25'
 assert confirmation['applies_only_to_frozen_snapshot'] and confirmation['new_candidates_only']
 assert datetime.now(TZ).date().isoformat() == request['verification_date']
 keys = [guard.source_key(row['card_number']) for row in facts['rows']]
@@ -53,13 +58,26 @@ new_rows = [row for row in facts['rows'] if 'phone' in row]
 new_keys = {guard.source_key(row['card_number']) for row in new_rows}
 assert len(new_rows) == len(new_keys) == CARD_COUNT
 assert 0 < CARD_COUNT <= 100
+def canonical(row):
+    # Preserve the actual name and type in source-ui-facts-private.json.
+    name = row['card_name']
+    if guard.STORE_ID == 2 and name == '99会员权益卡':
+        assert row['source_card_type'] == '现金消费卡' and row['balance_cents'] == 0 and row['expires_at_date']
+        return '荷小悦年度权益会员卡'
+    assert row['source_card_type'] == '储值消费卡'
+    if guard.STORE_ID == 2 and name in {'500会员卡', '1000会员卡', '2000'}:
+        return '荷小悦会员卡'
+    assert name in {'荷小悦年度权益会员卡', '荷小悦会员卡'}
+    return name
+
+
 for row in new_rows:
     assert re.fullmatch(r'1[3-9]\d{9}', row['phone'])
-    assert row['store_name'] == '紫薇壹号店' and row['allow_cross_store_text'] == '否'
-    assert row['card_name'] in {'荷小悦年度权益会员卡', '荷小悦会员卡'} and row['source_card_type'] == '储值消费卡'
+    assert row['store_name'] == shop_name and row['allow_cross_store_text'] == '否'
+    canonical(row)
     assert row['ownership_evidence'] and row['phone'][:3] + '****' + row['phone'][-4:] == row['masked_phone']
 phones = {row['phone'] for row in new_rows}
-baseline = {'target_store': {'id':1,'store_code':guard.STORE_CODE},
+baseline = {'target_store': {'id':guard.STORE_ID,'store_code':guard.STORE_CODE},
             'protected_users': {'columns':list(User.__table__.columns.keys())},
             'protected_cards': {'columns':list(MembershipCard.__table__.columns.keys())}}
 with guard.core.SessionLocal() as db:
@@ -67,22 +85,21 @@ with guard.core.SessionLocal() as db:
     db.execute(text("SET LOCAL statement_timeout = '15s'"))
     db.execute(text("SET LOCAL lock_timeout = '5s'"))
     db.execute(text("SET LOCAL work_mem = '4MB'"))
-    store = db.get(Store, 1)
+    store = db.get(Store, guard.STORE_ID)
     assert store is not None and store.store_code == guard.STORE_CODE
     state = guard.snapshot(db, baseline)
     cards = [dict(row) for row in db.execute(select(MembershipCard.id, MembershipCard.source, MembershipCard.source_card_key, MembershipCard.store_id, MembershipCard.user_id).order_by(MembershipCard.id)).mappings()]
     source_cards = [row for row in cards if row['source'] == guard.SOURCE]
-    assert all(row['store_id'] == 1 for row in source_cards)
+    assert all(row['store_id'] in (1, 2) for row in source_cards)
+    source_cards = [row for row in source_cards if row['store_id'] == guard.STORE_ID]
     assert set(keys) - {row['source_card_key'] for row in source_cards} == new_keys, 'candidate_set_changed'
     assert not new_keys.intersection(row['source_card_key'] for row in source_cards)
-    receipts = db.scalars(select(AuditLog).where(AuditLog.action=='member_card_batch_applied', AuditLog.store_id==1, AuditLog.detail['manifest_sha256'].as_string()==PRIOR_MANIFEST)).all()
-    assert len(receipts) == 1 and receipts[0].detail['input_sha256'] == request['prior_input_sha256']
-    assert set(receipts[0].detail['card_ids']).issubset(row['id'] for row in source_cards)
     matches = db.execute(select(User.id, User.phone).where(User.phone.in_(phones))).all()
     assert len(matches) == len({row.phone for row in matches})
     from continuity import verify_continuity
     continuity_result = verify_continuity(db, guard, ROOT, request, state, phones, new_keys)
     save('continuity-result.json', continuity_result)
+    baseline['previous_store_id'] = continuity_result['prior_store_id']
     baseline['existing_cards'] = cards
     baseline['protected_users'].update(rows=state['users'], dataset_sha256=guard.fingerprint(state['users']))
     baseline['protected_cards'].update(global_rows=state['cards'], global_dataset_sha256=guard.fingerprint(state['cards']))
@@ -92,7 +109,7 @@ with guard.core.SessionLocal() as db:
         baseline['financial_tables'][name] = {'rows':len(hashes),'sha256':hashlib.sha256(json.dumps(hashes,separators=(',',':')).encode()).hexdigest()}
     baseline['database_identity'] = guard.database_identity(db)
     baseline['captured_at_utc'] = datetime.now(timezone.utc).isoformat()
-    baseline['previous_manifest_audit_count'] = len(receipts)
+    baseline['previous_manifest_audit_count'] = continuity_result['prior_audit_count']
     new_users = len(phones) - len(matches)
     db.rollback()
 
@@ -108,16 +125,16 @@ for row in facts['rows']:
     opening = row['opened_at_date']
     expiry = row['expires_at_date']
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2}',opening)
-    assert (expiry is None and row['card_name'] == '荷小悦会员卡' and row['source_expiry_unlimited']) or (isinstance(expiry,str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}',expiry))
+    assert (expiry is None and canonical(row) == '荷小悦会员卡' and row['source_expiry_unlimited']) or (isinstance(expiry,str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}',expiry))
     amount = Decimal(row['principal_yuan'])
     assert amount.is_finite() and amount >= 0 and amount*100 == (amount*100).to_integral_value()
-    rows.append([row['card_number'],row['phone'],row['card_name'],int(datetime.fromisoformat(opening).replace(tzinfo=TZ).timestamp()*1000),expiry,row['principal_yuan'],row['source_card_type'],row['allow_cross_store_text'],opening,'date_only'])
-source = {'source_tenant_id':1581452,'source_shop_id':1581453,'source_total_cards':SOURCE_COUNT,'columns':columns,'rows':rows,
+    rows.append([row['card_number'],row['phone'],canonical(row),int(datetime.fromisoformat(opening).replace(tzinfo=TZ).timestamp()*1000),expiry,row['principal_yuan'],'储值消费卡',row['allow_cross_store_text'],opening,'date_only'])
+source = {'source_tenant_id':1581452,'source_shop_id':shop_id,'source_total_cards':SOURCE_COUNT,'columns':columns,'rows':rows,
           'source_keyset_sha256':KEYSET_SHA,'opening_date_evidence':precision,'original_source_facts_sha256':FACTS_SHA,'source_status_confirmation_sha256':CONFIRMATION_SHA}
 source_sha = save('source-cards.json',source)
 batch_id = request['batch_id']
-save('bound-attestation.json',{'task_id':batch_id,'verified_status':'active','scope_excludes_future_cards':True,'confirmed_on':request['verification_date'],'user_confirmation_date':'2026-10-25','confirmation_basis':'standing_owner_confirmation_applied_to_current_frozen_snapshot','confirmed_on_semantics':'operator verification date binding standing confirmation to this snapshot; not a new user confirmation',
-    'scope':{'cards':SOURCE_COUNT,'tenant_id':1581452,'shop_id':1581453},'source_file_sha256':source_sha,
+save('bound-attestation.json',{'task_id':batch_id,'verified_status':'active','scope_excludes_future_cards':True,'confirmed_on':request['verification_date'],'user_confirmation_date':confirmation['user_confirmation_date'],'confirmation_basis':'standing_owner_confirmation_applied_to_current_frozen_snapshot','confirmed_on_semantics':'operator verification date binding standing confirmation to this snapshot; not a new user confirmation',
+    'scope':{'cards':SOURCE_COUNT,'tenant_id':1581452,'shop_id':shop_id},'source_file_sha256':source_sha,
     'source_rows_sha256':hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest(),
     'original_confirmation_sha256':CONFIRMATION_SHA,'source_keyset_sha256':KEYSET_SHA,'opening_date_evidence':precision})
 save('candidate-input.json',{'source':guard.SOURCE,'store_code':guard.STORE_CODE,'cards':[guard.project_source(dict(zip(columns,row,strict=True))) for row in rows if guard.source_key(row[0]) in new_keys]})
@@ -125,7 +142,7 @@ with os.fdopen(os.open(ROOT/'candidate-phones.txt',os.O_WRONLY|os.O_CREAT|os.O_E
     stream.write('\n'.join(sorted(phones))+'\n')
 save('baseline-private.json',baseline)
 names = {'source':'source-cards.json','attestation':'bound-attestation.json','input':'candidate-input.json','phones':'candidate-phones.txt','baseline':'baseline-private.json'}
-manifest = {'version':1,'batch_id':batch_id,'source':guard.SOURCE,'store_id':1,'store_code':guard.STORE_CODE,'cards':CARD_COUNT,'people':len(phones),'new_users':new_users,
+manifest = {'version':1,'batch_id':batch_id,'source':guard.SOURCE,'store_id':guard.STORE_ID,'store_code':guard.STORE_CODE,'cards':CARD_COUNT,'people':len(phones),'new_users':new_users,
             'new_source_keys':sorted(new_keys),'runner_sha256':RUNNER_SHA,'core_sha256':CORE_SHA,'files':{role:{'name':name,'sha256':sha(ROOT/name)} for role,name in names.items()}}
 manifest_sha = save('candidate-manifest.json',manifest)
 guard.load_batch(ROOT/'candidate-manifest.json',manifest_sha)

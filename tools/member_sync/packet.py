@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import subprocess
 import sys
 import time
 
-from contracts import verify, source_key, digest
+from contracts import verify, source_key, digest, held
 from controlled_batch import BASE, RUNNER_SHA, save, sha
 
 
@@ -37,10 +38,14 @@ def prepare_packet(root, context):
     assert 0 < checked["new_cards"] <= 100
     candidates={r["source_key"]:r for r in checked["candidates"]}
     rows=[]
+    eligible=[]
     for page in scans[0]["pages"]:
         for r in page["rows"]:
             row={"card_number":r["card_number"]}
             key=source_key(r["card_number"])
+            if held(key) and key not in index["source_keys"]:
+                continue
+            eligible.append(key)
             if key in candidates:
                 row=dict(candidates[key])
                 row["principal_yuan"]=str(Decimal(row["balance_cents"])/100)
@@ -48,12 +53,17 @@ def prepare_packet(root, context):
             rows.append(row)
     today=datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     assert observed.astimezone(timezone(timedelta(hours=8))).date().isoformat() == today
-    facts={"scope":checked["scope"],"rows":rows,"source_keyset_sha256":checked["source_keyset_sha256"],
+    assert len(eligible)+checked["held_cards"]==checked["source_cards"]
+    keyset=hashlib.sha256("\n".join(sorted(eligible)).encode()).hexdigest()
+    facts={"scope":checked["scope"],"rows":rows,"source_keyset_sha256":keyset,
+           "source_total_before_holds":checked["source_cards"],"held_cards":checked["held_cards"],
+           "full_keyset_sha256":checked["source_keyset_sha256"],
            "source_evidence_sha256":checked["source_evidence_sha256"],"verified_at_utc":observed.isoformat()}
     save(root,"source-ui-facts-private.json",facts)
     save(root,"source-status-attestation.json",{"scope":checked["scope"],
-        "source_keyset_sha256":checked["source_keyset_sha256"],"user_confirmation_date":"2026-10-25",
-        "confirmation":"这个问题 以后不用问了，都是正常的，直接新增即可",
+        "source_keyset_sha256":keyset,"user_confirmation_date":checked["standing_confirmation_date"],
+        "confirmation":("同享年卡会员价，按原到期日生效" if checked["scope"]["store_id"]==2
+                        else "这个问题 以后不用问了，都是正常的，直接新增即可"),
         "applies_only_to_frozen_snapshot":True,"new_candidates_only":True,
         "verification_date":today,"confirmation_basis":"standing_confirmation_not_a_new_user_confirmation"})
     helper=Path(__file__).resolve().parent/"batch"
@@ -73,8 +83,8 @@ def prepare_packet(root, context):
         os.chmod(path,0o600)
     identities={name:subprocess.check_output(["docker","inspect","--format","{{.Id}}","hxy-diy-"+name],text=True).strip() for name in ("api","db")}
     request={"batch_id":"MEMBER-SYNC-"+root.name,"container_path":"/tmp/hxy-msync-"+root.name,
-        "runner_sha256":RUNNER_SHA,"new_cards":checked["new_cards"],"source_cards":checked["source_cards"],
-        "verification_date":today,"source_keyset_sha256":checked["source_keyset_sha256"],
+        "runner_sha256":RUNNER_SHA,"new_cards":checked["new_cards"],"source_cards":len(eligible),"held_cards":checked["held_cards"],
+        "verification_date":today,"source_keyset_sha256":keyset,
         "facts_sha256":sha(root/"source-ui-facts-private.json"),
         "confirmation_sha256":sha(root/"source-status-attestation.json"),
         "current":str(Path("/root/hxy-diy-20260811/current").resolve(strict=True)),

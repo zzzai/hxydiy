@@ -499,3 +499,7 @@ The controlled finance verifier binds newly inserted counts to the current previ
 
 
 - 企微店长端的四个目的地统一使用浅翠绿设计。见 `docs/contracts/manager-daily-inspection.md` 的清单与会员分析读取契约。每日正式排课、个人训练和本周考核分别读取。营销短信渠道尚未启用，门店回访权限沿用现有约束。
+
+## 2026-12-13 智荟宝双店同步
+
+已确认华富 99会员权益卡按来源原有效期享年卡会员价，单独挂起指定的两年卡。双店调度分别核对完整来源、卡、消费及储值余额，顾客只看本人数据。运行记录按门店分开，上一批保护和服务端写入锁保持全局。见 [双店口径](contracts/member-consumption-history-plan-20261113.md) 和 [受控任务](operations/member-sync-zero-token.md)。发布与生产入库结果以单独回执为准。

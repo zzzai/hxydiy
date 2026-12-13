@@ -1,7 +1,7 @@
 """Own one ephemeral Chrome session through a private pipe; accept fixed read-only requests."""
 import argparse
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -12,7 +12,7 @@ import time
 import uuid
 
 import runner
-from contracts import Stop
+from contracts import Stop, TARGET_STORE_ID, TZ
 from collector import Collector, HOST
 
 START_URL = "https://" + HOST + "/shair/components/shair-web/base-system/index.html"
@@ -165,6 +165,43 @@ def unresolved_request(root, ident):
     return report
 
 
+def verified_today(root, now):
+    # A later logon failure must not obscure an earlier successful scheduled run.
+    due = now.astimezone(TZ).replace(hour=2, minute=0, second=0, microsecond=0)
+    if due > now:
+        due -= timedelta(days=1)
+    prefix = due.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    for path in sorted((root / "schedule-history").glob("*.json"), reverse=True):
+        if path.name < prefix:
+            break
+        record = json.loads(path.read_bytes())
+        if record.get("status") != "completed_and_verified" or record.get("store_id", 1) != TARGET_STORE_ID:
+            continue
+        if not due <= datetime.fromisoformat(record["started_at_utc"]) <= datetime.fromisoformat(record["completed_at_utc"]) <= now:
+            continue
+        ident = record["run_id"]
+        if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}", ident):
+            raise Stop("invalid_success_id")
+        directory = root / "finance-runs" / ident
+        result = json.loads((directory / "sync-result.json").read_bytes())
+        server = json.loads((directory / "server-result" / "PRODUCTION-RESULT.json").read_bytes())
+        if (result.pop("run_id") != ident or result.pop("local_receipt_files_verified") <= 0
+                or result.pop("model_calls") != 0 or server != result
+                or server.get("status") not in ("applied_verified", "no_new")
+                or server.get("old_data_unchanged") is not True):
+            raise Stop("confirmed_receipt_mismatch")
+        return ident
+    return None
+
+
+def login_root(root):
+    if TARGET_STORE_ID == 2:
+        if root.name != "huafu":
+            raise Stop("unexpected_store_root")
+        return root.parent
+    return root
+
+
 def scheduled_once(root, package_sha):
     from finance_schedule import scheduled_sync
     with (
@@ -190,6 +227,9 @@ def scheduled_once(root, package_sha):
                 pending.unlink()
                 return previous["report"]
             return unresolved_request(root, ident)
+        verified = verified_today(root, datetime.now(timezone.utc))
+        if verified:
+            return {"status": "already_verified", "run_id": verified, "business_writes": 0}
         ident = str(uuid.uuid4())
         runner.save(pending, {"id": ident, "action": "controlled_sync", "package_sha256": package_sha})
         runner.save(receipt, {"request_id": ident, "report": {"status": "running", "started_at_utc": runner.utc()}})
@@ -197,19 +237,28 @@ def scheduled_once(root, package_sha):
         saved = False
         try:
             status(root, package_sha, "collecting")
-            with scheduled_page() as page:
+            with contextlib.ExitStack() as stack:
+                for attempt in range(2):
+                    try:
+                        page = stack.enter_context(scheduled_page())
+                        break
+                    except Exception:
+                        if attempt:
+                            raise
+                        time.sleep(8)
                 dispatched = True
                 report = scheduled_sync(root, page)
                 # Commit the exact outcome before Chrome and its transport are torn down.
                 runner.save(receipt, {"request_id": ident, "completed_at_utc": runner.utc(), "report": report})
                 saved = True
-        except Exception:
+        except Exception as exc:
             if not saved:
                 if dispatched:
                     return unresolved_request(root, ident)
-                def failed_before_collection():
-                    raise Stop("scheduled_browser_start_failed")
-                report = runner.run(root, None, probe_fn=failed_before_collection, notify_fn=runner.notify)
+                # No login, collection or submission has started. Preserve the previous verified state.
+                report = {"status": "blocked", "code": "scheduled_browser_start_failed",
+                          "exception_type": type(exc).__name__, "business_writes": 0,
+                          "business_outcome": "not_started", "model_calls": 0}
                 runner.save(receipt, {"request_id": ident, "completed_at_utc": runner.utc(), "report": report})
         pending.unlink()
         status(root, package_sha, "finished" if report["status"] == "completed_and_verified" else "blocked")
@@ -220,15 +269,15 @@ def scheduled_command(root, package_sha):
     started = datetime.now(timezone.utc)
     try:
         result = scheduled_once(root, package_sha)
-    except (OSError, ValueError, Stop):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, Stop):
         result = {"status": "blocked", "code": "schedule_state_or_receipt_unreadable"}
-    outcome = {"started_at_utc": started.isoformat(), "completed_at_utc": runner.utc(),
+    outcome = {"store_id": TARGET_STORE_ID, "started_at_utc": started.isoformat(), "completed_at_utc": runner.utc(),
                "status": result["status"], "package_sha256": package_sha, "model_calls": 0,
                "login": "no_new_confirmation"}
-    if result["status"] in {"blocked_latched", "already_running"}:
+    if result["status"] in {"blocked_latched", "already_running", "already_verified"} or result.get("business_outcome") == "not_started":
         outcome["login"] = "not_started"
     else:
-        state = root / "login-state.json"
+        state = login_root(root) / "login-state.json"
         if state.exists():
             try:
                 login = json.loads(state.read_bytes())
@@ -245,13 +294,38 @@ def scheduled_command(root, package_sha):
     history.mkdir(mode=0o700, exist_ok=True)
     runner.save(history / (started.strftime("%Y%m%dT%H%M%S%fZ") + ".json"), outcome)
     print(json.dumps(outcome))
-    return 0 if result["status"] == "completed_and_verified" else 2
+    return 0 if result["status"] in ("completed_and_verified", "already_verified") else 2
+
+
+def paired_command(root, package_sha, huafu_sha):
+    import hashlib
+    with runner.single_instance(root, "daily.lock") as owned:
+        if not owned:
+            return 2
+        # Keep the scopes in separate processes. Neither process can switch its target at runtime.
+        primary = scheduled_command(root, package_sha)
+        folder = runner.HERE.parent / "huafu" / "member_sync"
+        manifest = (folder / "package-manifest.json").read_bytes()
+        if hashlib.sha256(manifest).hexdigest() != huafu_sha:
+            raise Stop("partner_integrity_failed")
+        for name, expected in json.loads(manifest).items():
+            if Path(name).name != name or hashlib.sha256((folder / name).read_bytes()).hexdigest() != expected:
+                raise Stop("partner_file_changed")
+        config = json.loads((folder / "server-runtime.json").read_bytes())
+        own = json.loads((runner.HERE / "server-runtime.json").read_bytes())
+        if config["store"] != "huafu" or config["source_revision"] != own["source_revision"]:
+            raise Stop("partner_scope_invalid")
+        secondary = subprocess.run([sys.executable, "-B", str(folder / "session.py"),
+            "--root", str(root / "huafu"), "--package-sha256", huafu_sha, "--scheduled"],
+            cwd=folder, stdin=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
+        return 0 if primary == secondary.returncode == 0 else 2
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--package-sha256", required=True)
+    parser.add_argument("--huafu-package-sha256")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--serve", action="store_true")
     mode.add_argument("--scheduled", action="store_true")
@@ -259,8 +333,15 @@ def main():
     os.umask(0o077)
     root = args.root.resolve()
     check_runtime(root, args.package_sha256)
+    if args.huafu_package_sha256:
+        if TARGET_STORE_ID != 1 or not args.scheduled:
+            parser.error("paired_scheduled_only")
+        return paired_command(root, args.package_sha256, args.huafu_package_sha256)
     if args.scheduled:
+        login_root(root)
         return scheduled_command(root, args.package_sha256)
+    if TARGET_STORE_ID != 1:
+        parser.error("huafu_scheduled_only")
     if not args.serve:
         result = request(root, args.package_sha256)
         with runner.single_instance(root, "owner.lock") as missing:

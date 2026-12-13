@@ -312,3 +312,36 @@ def test_manager_visit_evidence_requires_eligible_batches_and_owned_days(consump
         db.flush()
         row = member_insights(db, store_id, at, 0, 10)["items"][0]
         assert row["stage"] == "unavailable" and row["latest"] is None and row["strategy"] == "observe"
+
+
+def test_verified_second_store_cannot_mix_batches_or_owners(consumption_env):
+    client, factory, owner_token, other_token, owner_id, other_id = consumption_env
+    with factory() as db:
+        db.get(Store, 2).store_code = "hxy-anyang-huafu-002"
+        db.commit()
+    before = _get(client, owner_token).json()
+    assert before["coverage"]["complete"] is False
+    assert not _bill(before, "SYN-OTHER-STORE")
+    with factory() as db:
+        original = db.scalar(select(MembershipConsumptionBatch))
+        second = MembershipConsumptionBatch(
+            source=original.source, store_id=2, batch_key="SYN-BATCH-HF",
+            source_snapshot_sha256="a" * 64, manifest_sha256="b" * 64,
+            query_range_start=original.query_range_start + timedelta(days=1),
+            query_range_end=original.query_range_end,
+            last_page_complete=True, observed_at=original.observed_at, status="applied", evidence_ref="synthetic",
+        )
+        db.add(second)
+        db.flush()
+        bill = db.scalar(select(MembershipConsumptionBill).where(
+            MembershipConsumptionBill.source_bill_no == "SYN-OTHER-STORE"))
+        bill.batch_id = second.id
+        bill.source_bill_no = "SYN-V1"
+        lines = list(db.scalars(select(MembershipConsumptionLine).where(MembershipConsumptionLine.bill_id == bill.id)))
+        bill.content_sha256 = content_sha256_for(bill, lines)
+        db.commit()
+    body = _get(client, owner_token).json()
+    assert body["coverage"]["store_ids"] == [1, 2]
+    assert not body["coverage"]["complete"]
+    assert sorted(x["store_id"] for x in body["bills"] if x["source_bill_no"] == "SYN-V1") == [1, 2]
+    assert not _bill(_get(client, other_token).json(), "SYN-V1")

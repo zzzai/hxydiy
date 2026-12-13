@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from contracts import SCOPE, SHOP, require
+from contracts import SCOPE, SHOP, SHOP_ID, held, source_key, STORED_NAMES, ANNUAL_NAMES, require
 from financial_contracts import amount, bill_fact, check_pages
 from app.domain.member_consumption import BillLine, ConsumptionBill
 from app.services.member_financial_import import FinancialBatch, SourceBalance, SourceBill, packet_sha256
@@ -64,9 +64,9 @@ def compile_packet(root, batch_key):
         require(phone==bills1[key][0] and comparable(row)==comparable(bills1[key][1]),"source_bill_changed_between_passes")
         require(row['detail'].get('observed_title')=='单据详情-'+key,"source_bill_title_unproven")
     require(ledger['schema']=='source-ledger-observation@1' and ledger['status']=='collected_unverified' and
-            ledger['shop_id']==1581453 and ledger['business_writes']==0,"ledger_unverified")
+            ledger['shop_id']==SHOP_ID and ledger['business_writes']==0,"ledger_unverified")
     require(payments['schema']=='source-payment-observation@1' and payments['status']=='collected_unverified' and
-            payments['shop_id']==1581453 and payments['business_writes']==0,"payment_unverified")
+            payments['shop_id']==SHOP_ID and payments['business_writes']==0,"payment_unverified")
     for dataset,size in ((ledger,10),(payments,15)):
         pages=dataset['pages'];total=dataset['source_total']
         require(len(pages)==max(1,(total+size-1)//size),"finance_page_count_mismatch")
@@ -86,13 +86,22 @@ def compile_packet(root, batch_key):
     report={'source_cards':len(cards),'source_customers':len(two['histories']),'source_bills':len(bills),
             'shared_or_unresolved_bills':0,'non_service_bills':0,'revision_conflicts':0,
             'visible_bills':0,'balance_snapshots':0,'verified_savings_bills':0,'business_writes':0}
+    held_phones={c['phone'] for raw,c in cards.items() if held(source_key(raw))}
+    report['held_bills']=0
     for raw,c in cards.items():
-        if c['card_name']!='荷小悦会员卡':continue
-        require(c['source_bonus_cents']==0,"nonzero_bonus_semantics_unproven")
-        # List and detail agree on available balance; principal remains unknown.
+        if held(source_key(raw)):continue
+        require(c['card_name'] in STORED_NAMES | ANNUAL_NAMES, "unsupported_balance_card")
+        if c['card_name'] not in STORED_NAMES:continue
+        bonus=c['source_bonus_cents']
+        require(type(bonus) is int and bonus>=0 and (bonus==0 or SCOPE['store_id']==2),
+                "nonzero_bonus_semantics_unproven")
+        # Keep the displayed balance unchanged. A gift is a separate observation, never added to the balance.
         balances.append(SourceBalance(raw,c['phone'],datetime.fromisoformat(c['observed_at']),
-            c['source_balance_cents'],None,0,'source/collection-pass2.json'))
+            c['source_balance_cents'],None,bonus,'source/collection-pass2.json'))
     for key,(phone,row) in bills.items():
+        if phone in held_phones:
+            report['held_bills']+=1
+            continue
         fact=bill_fact(row,row['detail']); candidates=[c for c in cards.values() if c['phone']==phone]
         require(candidates,"source_card_owner_missing")
         if len(candidates)!=1 or fact['guest_count']!=1:
@@ -121,7 +130,7 @@ def compile_packet(root, batch_key):
         if all(x is not None for x in settled):
             require(sum(settled)==fact['settled_total_cents'],"source_line_total_mismatch")
         total_original=sum(originals) if originals and all(x is not None for x in originals) else None
-        bill=ConsumptionBill(key,digest({'personal':row,'ledger':ledger_row}),1,None,bill_type='service',
+        bill=ConsumptionBill(key,digest({'personal':row,'ledger':ledger_row}),SCOPE['store_id'],None,bill_type='service',
              bill_status='normal_settled',attribution_status='owned',refund_status='unknown',
              occurred_at=source_time(row['time']),settled_at=source_time(ledger_row['结账时间']),
              store_price_total_cents=total_original,settled_total_cents=fact['settled_total_cents'],lines=tuple(lines))
@@ -134,6 +143,8 @@ def compile_packet(root, batch_key):
         excluded_rows = sum(sum(counts) for counts in excluded.values())
         report['excluded_other_store_rows'] = excluded_rows
         gaps['excluded_other_store_rows'] = excluded_rows
+    if report['held_bills']:
+        gaps['excluded_held_bills']=report['held_bills']
     packet=FinancialBatch(batch_key,source_sha,'0'*64,start,end,observed,
                          len(two['card_pages'])+sum(len(h['pages']) for h in two['histories'].values())+len(ledger['pages'])+len(payments['pages']),
                          True,gaps,'source-index.json',tuple(normalized),tuple(balances))

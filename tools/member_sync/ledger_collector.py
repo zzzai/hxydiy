@@ -2,7 +2,7 @@
 import re
 from datetime import datetime, timezone
 
-from contracts import SHOP_MARKER, require, SHOP
+from contracts import SHOP_ID, SHOP_MARKER, require, SHOP
 from financial_collector import advance_finance_page,wait_finance_page
 
 FIELDS = ["单号", "状态", "消费内容", "数量", "消费门店", "顾客门店", "原价", "优惠", "售价",
@@ -41,7 +41,7 @@ def collect_ledger(page, target_bills, checkpoint):
     total_text, _ = ledger_pagination(page, 1)
     total = int(re.fullmatch(r"共计\s*(\d+)\s*条", total_text.strip())[1])
     require(0 < total <= 100000, "ledger_total_invalid")
-    result = {"schema":"source-ledger-observation@1", "store_name":SHOP, "shop_id":1581453,
+    result = {"schema":"source-ledger-observation@1", "store_name":SHOP, "shop_id":SHOP_ID,
               "query_dates":page.locator(".range-input").evaluate_all("es=>es.map(e=>e.value)"),
               "source_total":total, "page_size":10, "pages":[], "status":"collecting", "business_writes":0}
     scroller = page.locator(".vxe-table--scroll-y-handle")
