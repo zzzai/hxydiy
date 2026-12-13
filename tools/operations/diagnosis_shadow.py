@@ -97,6 +97,28 @@ def same_snapshot(row, source, end, captured):
     return days, fingerprint
 
 
+def concentrations(days, end):
+    """Dates explain totals, not causes. Compare the same weekdays within the closed window."""
+    prior = []
+    changes = []
+    for offset in range(6, -1, -1):
+        day = end - offset * ONE
+        current = days[day]
+        previous = days[day - WEEK]
+        if previous["card"]:
+            prior.append(dict(day=str(day - WEEK), bills=previous["card"], cents=previous["card_cents"]))
+        before = previous["group_cents"] + previous["other_cents"]
+        after = current["group_cents"] + current["other_cents"]
+        changes.append(dict(day=str(day), compared_to=str(day - WEEK), before_cents=before,
+                            current_cents=after, delta_cents=after - before))
+    drops = sorted((r for r in changes if r["delta_cents"] < 0), key=lambda r: r["delta_cents"])[:2]
+    net = sum(r["delta_cents"] for r in changes)
+    if net >= 0:
+        drops = []
+    return dict(previous_card_peak=max(prior, key=lambda r: r["cents"], default=None),
+                noncard_drops=drops, other_days_delta_cents=net - sum(r["delta_cents"] for r in drops))
+
+
 def one_store(rows, source, captured, previous):
     if len(rows) != 1:
         return dict(state="gap", reason="missing_or_duplicate_shop")
@@ -113,6 +135,8 @@ def one_store(rows, source, captured, previous):
     if trade["quality"]["unpaired"]:
         return dict(state="gap", reason="item_mapping")
     output = decide(days, end)
+    if output["state"] not in ("gap", "insufficient"):
+        output["concentrations"] = concentrations(days, end)
     output["source_sha256"] = fingerprint
     try:
         output["membership"] = member_status(row, end)
@@ -169,20 +193,37 @@ def run(now, archive, source_root, folder):
     return "saved" if save_once(path, data) else "already_saved"
 
 
-def report(folder, now):
-    last = min(now.astimezone(TZ).date(), STOP - ONE)
-    counts = {key: Counter() for key in ("1", "2")}
+def report(folder, now, *, snapshots=None):
+    local = now.astimezone(TZ)
+    current = local.date()
+    last = min(current, STOP - ONE)
+    if current < START:
+        phase = "before_trial"
+    elif current >= STOP:
+        phase = "finished"
+    elif local.hour < 10:
+        phase = "scheduled"
+    elif local.time() < time(10, 10):
+        phase = "awaiting_snapshot"
+    else:
+        phase = "missing"
+    counts = {str(key): Counter() for key in STORES}
     absent = []
     latest = None
     for i in range((last - START).days + 1):
         day = START + i * ONE
         path = folder / f"{day}.json"
-        if not path.exists():
-            absent.append(str(day))
+        if day == current and phase == "scheduled":
             continue
-        result, _ = load(path)
+        if not path.exists():
+            if day < current or phase == "missing":
+                absent.append(str(day))
+            continue
+        result, digest = load(path)
         require(result["date"] == str(day) and result["mode"] == "shadow"
-                and result["policy"] == POLICY, "wrong_archive")
+                and result["policy"] == POLICY and set(result["stores"]) == set(counts), "wrong_archive")
+        if snapshots is not None:
+            snapshots[day] = result, digest
         for key in counts:
             row = result["stores"][key]
             counts[key][row["state"]] += 1
@@ -190,10 +231,11 @@ def report(folder, now):
             if "below_baseline" in follow:
                 counts[key]["tracked"] += 1
                 counts[key]["still_below"] += int(follow["below_baseline"])
-        if day == last:
+        if day == current:
             latest = result
+            phase = "ready"
     return dict(start=str(START), last=str(STOP - ONE), target=str(last) if last >= START else None,
-                missing=absent, counts=counts, today=latest)
+                phase=phase, missing=absent, counts=counts, today=latest)
 
 
 if __name__ == "__main__":

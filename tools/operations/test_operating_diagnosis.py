@@ -202,12 +202,22 @@ def test_daily_and_review_record_until_trial_ends(tmp_path, monkeypatch):
         info = owner.brief(output, now)
         if i >= 7:
             assert info["today"]["stores"]["2"]["follow_up"]["below_baseline"]
-        picks = {"1": "observe", "2": "observe"}
+        picks = {"1": "group", "2": "noncard"} if i < 7 else {"1": "observe", "2": "observe"}
+        if 0 < i < 7:
+            assert info["evaluation"]["1"]["same_rule_focus"]
+            assert info["evaluation"]["2"]["same_choice_focus"]
         assert owner.record(output, now, now.date(), info["digest"], picks) == "recorded"
     assert job.run(AT + 14*ONE, tmp_path, tmp_path, output) == "outside_window"
     result = owner.brief(output, AT + 14*ONE)
     assert result["counts"]["1"]["tracked"] == 7
+    assert result["phase"] == "finished" and result["today"] is None
     assert len(result["reviewed"]) == 14
+    for key, metric in (("1", "group"), ("2", "noncard_cents")):
+        stats = result["evaluation"][key]
+        assert len(stats["ai_follow_up"]) == 7 and stats["ai_pending"] == 0
+        assert all(v["status"] == "observed" and v["metric"] == metric
+                   for v in stats["ai_follow_up"].values())
+        assert stats["ai"] == {"starts": 1, "continued": 6}
     assert len(list(output.iterdir())) == 28 and not result["missing"]
 
 
@@ -237,3 +247,125 @@ def test_no_symlink_no_free_text_and_baseline_revisions(tmp_path, monkeypatch):
     result = job.one_store([row], inputs[1], AT, old)
     assert result["follow_up"]["status"] == "changed_or_short_baseline"
     assert "PRIVATE" not in json.dumps(result)
+
+
+def test_calendar_distinguishes_waiting_from_missing_without_reusing_yesterday(tmp_path, monkeypatch):
+    path, output, _ = setup(tmp_path, monkeypatch)
+    first = AT.replace(hour=0, minute=0)
+    for now, phase in [(first - ONE, "before_trial"), (first, "scheduled"),
+                       (AT.replace(hour=9, minute=59), "scheduled"), (AT, "awaiting_snapshot")]:
+        view = owner.brief(output, now)
+        assert view["phase"] == phase
+        assert view["missing"] == [] and view["today"] is None and "digest" not in view
+    due = owner.brief(output, AT.replace(minute=10))
+    assert due["missing"] == [str(START)] and due["phase"] == "missing"
+    assert job.run(AT, tmp_path, tmp_path, output) == "saved"
+    assert owner.brief(output, AT)["phase"] == "ready"
+    morning = owner.brief(output, first+ONE)
+    assert morning["today"] is None and morning["missing"] == [] and not morning["reviewed"]
+    assert owner.brief(output, first+2*ONE)["missing"] == [str(START+ONE)]
+    assert owner.brief(output, first+14*ONE)["phase"] == "finished"
+
+
+def test_noncard_split_keeps_cents_and_excludes_card_volume():
+    pairs = dict(noncard=[73, 60], noncard_cents=[1025266, 759300], card=[3, 13])
+    impacts = owner.noncard_change(pairs)
+    assert sum(impacts.values()) == -265966
+    assert impacts["volume_cents"] == -182582
+    assert owner.noncard_change(dict(noncard=[0, 18], noncard_cents=[0, 5000])) is None
+    assert owner.noncard_change(dict(noncard=[2, 0], noncard_cents=[100, 0])) is None
+
+
+def test_review_tracks_selected_metric_and_prioritizes_new_evidence():
+    import copy
+    first = agent.decide(days(), END)
+    changed = copy.deepcopy(first)
+    changed["evidence"]["group_drop"]["item"] = "招牌草本泡"
+    gap = dict(state="gap", reason="no_fresh_close")
+    stream = {START: first, START+ONE: first, START+2*ONE: changed, START+3*ONE: gap,
+              START+4*ONE: first, START+6*ONE: first}
+    choices = {START: "noncard", START+ONE: "noncard", START+2*ONE: "group",
+               START+3*ONE: "gap", START+6*ONE: "group"}
+    stats = owner.assess(stream, choices)
+    assert (stats["rule"]["starts"], stats["rule"]["continued"]) == (4, 1)
+    assert (stats["ai"]["starts"], stats["ai"]["continued"]) == (3, 1)
+    assert stats["different"] == 2 and stats["compared"] == 4
+    assert stats["unreviewed"] == 1 and stats["held"] == 1
+    assert not stats["ai_follow_up"]
+    later = copy.deepcopy(first)
+    for pair in later["evidence"]["pairs"].values():
+        pair[0] = pair[1]
+    later["evidence"]["pairs"]["noncard_cents"][1] += 100
+    stream[START+WEEK] = later
+    follow = owner.assess(stream, choices)["ai_follow_up"][str(START)]
+    assert follow["metric"] == "noncard_cents" and follow["later"] == follow["current"] + 100
+    later["evidence"]["pairs"]["bills"][0] += 1
+    assert owner.assess(stream, choices)["ai_follow_up"][str(START)] == {"status": "baseline_changed"}
+    stream[START+WEEK] = gap
+    assert owner.assess(stream, choices)["ai_follow_up"][str(START)] == {"status": "unavailable"}
+
+
+def test_edited_or_wrong_day_opinion_never_counts(tmp_path, monkeypatch):
+    _, output, _ = setup(tmp_path, monkeypatch)
+    job.run(AT, tmp_path, tmp_path, output)
+    row = owner.brief(output, AT)
+    owner.record(output, AT, START, row["digest"], {"1": "group", "2": "observe"})
+    path = output / f"review-{START}.json"
+    opinion = json.loads(path.read_text())
+    bad = dict(opinion, date=str(START+ONE))
+    path.write_text(json.dumps(bad))
+    with pytest.raises(ValueError):
+        owner.brief(output, AT)
+    opinion["decisions"]["2"]["choice"] = "send"
+    path.write_text(json.dumps(opinion))
+    with pytest.raises(ValueError):
+        owner.brief(output, AT)
+
+
+def test_not_yet_mature_and_missing_follow_up_are_separate(tmp_path, monkeypatch):
+    _, output, _ = setup(tmp_path, monkeypatch)
+    job.run(AT, tmp_path, tmp_path, output)
+    view = owner.brief(output, AT)
+    owner.record(output, AT, START, view["digest"], {"1": "group", "2": "observe"})
+    early = owner.brief(output, (AT + WEEK).replace(hour=9))["evaluation"]
+    assert early["1"]["ai_pending"] == 1 and not early["1"]["ai_follow_up"]
+    assert early["2"]["ai_pending"] == 0 and early["2"]["different"] == 1
+    late = owner.brief(output, (AT + WEEK).replace(minute=10))["evaluation"]
+    assert late["1"]["ai_pending"] == 0
+    assert late["1"]["ai_follow_up"][str(START)] == {"status": "unavailable"}
+    assert not late["2"]["ai_follow_up"]
+
+
+def test_platform_changes_break_continuity_and_cash_recovery_is_not_a_decline():
+    import copy
+    first = agent.decide(days(), END)
+    second = copy.deepcopy(first)
+    split = second["evidence"]["group_drop"]["platform_split"]
+    split["meituan"], split["douyin"] = split["douyin"], split["meituan"]
+    assert owner.focus("group", first) != owner.focus("group", second)
+    first["evidence"]["pairs"]["card_cents"] = [150000, 10000]
+    second["evidence"]["pairs"]["card_cents"] = [10000, 150000]
+    assert owner.focus("card", first) != owner.focus("card", second)
+
+
+def test_previous_card_peak_and_same_weekday_concentration_reconcile(tmp_path, monkeypatch):
+    _, output, inputs = setup(tmp_path, monkeypatch)
+    bins = days()
+    bins[END - WEEK].update(card=2, card_cents=120000)
+    bins[END - ONE]["other_cents"] -= 5000
+    bins[END]["other_cents"] -= 10000
+    detail = job.concentrations(bins, END)
+    assert detail["previous_card_peak"] == {"day": str(END-WEEK), "bills": 2, "cents": 120000}
+    assert [r["day"] for r in detail["noncard_drops"]] == [str(END), str(END-ONE)]
+    assert detail["noncard_drops"][0]["compared_to"] == str(END-WEEK)
+    assert detail["other_days_delta_cents"] == -150000
+    assert sum(r["delta_cents"] for r in detail["noncard_drops"]) + detail["other_days_delta_cents"] == -225000
+    bins[END]["other_cents"] += 300000
+    assert not job.concentrations(bins, END)["noncard_drops"]
+    assert job.run(AT, tmp_path, tmp_path, output) == "saved"
+    view = owner.brief(output, AT)
+    for shop, (_, data, _) in inputs.items():
+        evidence = view["today"]["stores"][str(shop)]
+        assert evidence["concentrations"] == job.concentrations(data, END)
+        assert evidence["concentrations"]["previous_card_peak"] is None
+        assert view["evaluation"][str(shop)]["noncard_change"]["volume_cents"] == -210000
