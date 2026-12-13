@@ -19,7 +19,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError, field_validator, model_validator
-from sqlalchemy import delete, select, func as sa_func, and_, exists, literal, or_, union, union_all
+from sqlalchemy import case, delete, select, func as sa_func, and_, exists, literal, or_, union, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.domain.learning_content import applies_to_store
@@ -2183,32 +2183,54 @@ def update_feedback_follow_up(
 
 @router.get("/brand/exceptions")
 def brand_exceptions(
+    response: Response,
     status: str | None = "open",
+    focus: Literal["all", "overdue", "unassigned"] = "all",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(300, ge=1, le=300),
     db: Session = Depends(get_db),
     authorization: str | None = Header(None),
 ):
     """Cross-store exception queue for headquarters operations."""
     staff = _current_staff(authorization, db)
     _require_headquarters_admin(staff)
-    query = select(OperationalException, Store).join(Store, Store.id == OperationalException.store_id)
-    if status:
-        query = query.where(OperationalException.status == status)
-    rows = db.execute(query.order_by(OperationalException.id.desc()).limit(300)).all()
-    owner_ids = {exception.assigned_staff_id for exception, _store in rows if exception.assigned_staff_id}
-    owners = {member.id: member.name for member in db.scalars(select(Staff).where(Staff.id.in_(owner_ids)))} if owner_ids else {}
+    response.headers["Cache-Control"] = "private, no-store"
     now = datetime.now(UTC)
+    issue = OperationalException
+    is_late = and_(issue.status == "open", issue.due_at < now)
+    unassigned = issue.assigned_staff_id.is_(None)
+    query = select(issue, Store).join(Store, Store.id == issue.store_id)
+    if status:
+        query = query.where(issue.status == status)
+    counts = query.with_only_columns(
+        Store.id, Store.name, Store.store_code, issue.exception_type,
+        sa_func.count(issue.id), sa_func.sum(case((is_late, 1), else_=0)),
+        sa_func.sum(case((unassigned, 1), else_=0)),
+    ).group_by(Store.id, Store.name, Store.store_code, issue.exception_type)
     store_counts: dict[int, dict] = {}
     type_counts: dict[str, int] = {}
-    overdue_count = 0
+    totals = {"all": 0, "overdue": 0, "unassigned": 0}
+    for store_id, name, code, kind, count, late, vacant in db.execute(counts):
+        totals["all"] += count
+        totals["overdue"] += late
+        totals["unassigned"] += vacant
+        group = store_counts.setdefault(store_id, {
+            "store_id": store_id, "store_name": name, "store_code": code, "count": 0, "overdue": 0,
+        })
+        group["count"] += count
+        group["overdue"] += late
+        type_counts[kind] = type_counts.get(kind, 0) + count
+    if focus == "overdue":
+        query = query.where(is_late).order_by(issue.due_at.asc())
+    elif focus == "unassigned":
+        query = query.where(unassigned)
+    rows = db.execute(query.order_by(issue.id.desc()).offset(offset).limit(limit)).all()
+    owner_ids = {exception.assigned_staff_id for exception, _store in rows if exception.assigned_staff_id}
+    owners = {member.id: member.name for member in db.scalars(select(Staff).where(Staff.id.in_(owner_ids)))} if owner_ids else {}
     items = []
     for exception, store in rows:
         due_at = _summary_utc(exception.due_at) if exception.due_at else None
         overdue = bool(exception.status == "open" and due_at and due_at < now)
-        overdue_count += 1 if overdue else 0
-        store_counts.setdefault(store.id, {"store_id": store.id, "store_name": store.name, "store_code": store.store_code, "count": 0, "overdue": 0})
-        store_counts[store.id]["count"] += 1
-        store_counts[store.id]["overdue"] += 1 if overdue else 0
-        type_counts[exception.exception_type] = type_counts.get(exception.exception_type, 0) + 1
         items.append({
             "id": exception.id,
             "store_id": store.id,
@@ -2229,11 +2251,13 @@ def brand_exceptions(
         })
     return {
         "items": items,
-        "total": len(items),
+        "total": totals["all"],
+        "matched": totals[focus],
         "summary": {
             "by_type": type_counts,
             "by_store": sorted(store_counts.values(), key=lambda row: row["count"], reverse=True),
-            "overdue": overdue_count,
+            "overdue": totals["overdue"],
+            "unassigned": totals["unassigned"],
         },
     }
 

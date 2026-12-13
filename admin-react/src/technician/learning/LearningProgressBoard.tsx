@@ -3,29 +3,30 @@ import { ArrowRightOutlined } from '@ant-design/icons';
 import { cycleLabels, followUpPlans, learnerTimes, studyTime, uniquePlans, type BoardRow } from './learningCycleModel';
 import { learningIdentity, type LearningActor, type LearningGateway } from './learningModel';
 
-export function useLearningBoard(actor: LearningActor, gateway: LearningGateway | undefined, enabled: boolean) {
-  const [rows, setRows] = useState<BoardRow[]>([]);
+export function useLearningBoard(actor: LearningActor, gateway: LearningGateway | undefined, enabled: boolean, keepSelected = false) {
+  const scope = learningIdentity(actor);
+  const [snapshot, setSnapshot] = useState<{ scope: string; rows: BoardRow[]; error: string }>();
+  const visible = (enabled || keepSelected) && gateway?.cycle && snapshot?.scope === scope ? snapshot : undefined;
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
   useEffect(() => {
     const cycle = gateway?.cycle;
-    if (!cycle || !enabled) return;
+    if (!cycle || !enabled) { if (!keepSelected) setSnapshot(undefined); setLoading(false); return; }
     let active = true;
     const current = () => {
       const user = gateway.currentActor();
       return active && !!user && learningIdentity(user) === learningIdentity(actor);
     };
     setLoading(true);
-    setError('');
+    setSnapshot(undefined);
     void cycle.board(actor).then(values => {
-      if (current()) setRows(uniquePlans(values.filter(row => actor.role === 'manager' || row.staff_id === actor.id)));
+      if (current()) setSnapshot({ scope, rows: uniquePlans(values.filter(row => actor.role === 'manager' || row.staff_id === actor.id)), error: '' });
     }).catch(failure => {
-      if (current()) { setRows([]); setError(failure instanceof Error ? failure.message : '学习跟进暂未读取成功'); }
+      if (current()) setSnapshot({ scope, rows: [], error: failure instanceof Error ? failure.message : '学习跟进暂未读取成功' });
     }).finally(() => { if (current()) setLoading(false); });
     return () => { active = false; };
-  }, [actor, gateway, enabled, version]);
-  return { rows, loading, error, retry: () => setVersion(value => value + 1) };
+  }, [actor, gateway, enabled, version, scope, keepSelected]);
+  return { rows: visible?.rows ?? [], loading: !!(gateway?.cycle && enabled && (loading || !visible)), error: visible?.error ?? '', retry: () => setVersion(value => value + 1) };
 }
 
 type Props = {

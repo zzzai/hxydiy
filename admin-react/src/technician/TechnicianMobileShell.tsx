@@ -49,7 +49,7 @@ export default function TechnicianMobileShell({ children, onLogout, onOpenDeskto
       </header>
       <main className="technician-mobile-content"><ManagerStoreNameContext.Provider value={setVerifiedStoreName}><ManagerHeaderSlot.Provider value={slot}>{children}</ManagerHeaderSlot.Provider></ManagerStoreNameContext.Provider></main>
       {visibleTabs.length > 0 && <nav className="technician-mobile-tabbar" aria-label="技师端导航" style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, 1fr)` }}>
-        {visibleTabs.map((tab) => <button key={tab.path} className={activeTab === tab.path ? 'active' : ''} aria-current={activeTab === tab.path ? 'page' : undefined} onClick={() => navigate(tab.path)}>{tab.icon}<span>{tab.label}</span></button>)}
+        {visibleTabs.map((tab) => <button key={tab.path} aria-label={tab.label} className={activeTab === tab.path ? 'active' : ''} aria-current={activeTab === tab.path ? 'page' : undefined} onClick={() => navigate(tab.path)}>{tab.icon}<span>{tab.label}</span></button>)}
       </nav>}
     </div>
   );

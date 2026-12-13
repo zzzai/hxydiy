@@ -14659,6 +14659,44 @@
             }
           },
           {
+            "in": "query",
+            "name": "focus",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "overdue",
+                "unassigned"
+              ],
+              "title": "Focus",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 300,
+              "maximum": 300,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,

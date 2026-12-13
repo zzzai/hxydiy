@@ -12563,6 +12563,9 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string | null;
+                focus?: "all" | "overdue" | "unassigned";
+                offset?: number;
+                limit?: number;
             };
             header?: {
                 authorization?: string | null;

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Col, Drawer, Empty, Row, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Drawer, Empty, Space, Table, Tag, Typography } from 'antd';
+import { formatTrade, metrics, tradeComparison, type Metric } from './tradeComparison';
+import './brandOperations.css';
 import { getOperatingReview } from '../api';
 import StoreTrade, { type Trade } from './StoreTrade';
 
@@ -33,11 +35,12 @@ function firstStep({ membership, inspection }: StoreResult) {
   const now = membership.current;
   if (now.state === 'incomplete') return '先查采集时间和末页，暂停解读变化';
   if (now.state === 'late') return '先查智荟宝采集与入库记录';
-  if (inspection.repeated.length) return '对照' + inspection.repeated.join('、') + '两次原图与人工记录';
+  if (inspection.repeated.length) return '核对' + inspection.repeated.join('、') + '的两次原图和整改结果';
   if (now.state === 'unknown') return '核对本店智荟宝接入范围';
   if (membership.checks[membership.checks.length - 1]?.state === 'late' && now.state === 'on_time') return '核对上午采集延迟的原因';
   if (inspection.dates.length < 2) return '核对巡检提交记录';
-  return '按现有流程跟进';
+  if (now.state === 'before_check') return '等待上午 10 点核对会员批次';
+  return '本次核对未见新增提醒';
 }
 
 function conclusion(value: Verdict | null, manual: Verdict[]) {
@@ -87,58 +90,87 @@ function Evidence({ store }: { store: StoreResult }) {
 }
 
 export default function OperatingReview() {
+  const [metric, setMetric] = useState<Metric>('gross');
   const [review, setReview] = useState<Review>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState<StoreResult>();
   useEffect(() => {
     const controller = new AbortController();
-    setFailed(false);
+    setFailed(false); setReview(undefined); setSelected(undefined);
     getOperatingReview(controller.signal).then(({ data }) => {
       if (!controller.signal.aborted) setReview(data);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [retry]);
 
-  return <Card title="经营核对" style={{ marginTop: 16 }} loading={!failed && !review}>
-    {failed && <Alert type="warning" message="经营核对读取失败" action={
-      <Button size="small" onClick={() => setRetry(n => n + 1)}>重试</Button>} />}
-    {review && <>
-      <Typography.Paragraph type="secondary">
-        {review.as_of.slice(0, 16).replace('T', ' ')} · 北京时间 · 不随上方日期变化
-      </Typography.Paragraph>
-      {!review.stores.length && <Empty description="当前没有营业中的试点门店" />}
-      {review.stores.map(store => {
-        const { current, partial } = store.membership;
-        const { dates, repeated } = store.inspection;
-        return <Row align="middle" key={store.store_id} gutter={[12, 10]} style={{ borderTop: '1px solid #edf1ee', padding: '14px 0' }}>
-          <Col xs={24} md={8} xl={6}>
-            <Typography.Text strong>{store.name}</Typography.Text>
-            <div>{firstStep(store)}</div>
-          </Col>
-          <Col xs={24} md={6} xl={6}>
-            <Space wrap size={4}>会员消费<Tag color={current.state === 'late' ? 'orange' : 'default'}>{status(current)}</Tag></Space>
-            <div><Typography.Text type="secondary">
-              {current.through ? '覆盖至 ' + current.through + (partial ? ' · 部分数据' : '') : '覆盖范围未知'}
-            </Typography.Text></div>
-          </Col>
-          <Col xs={24} md={6} xl={8}>
-            巡检 · {dates.length ? '最近提交 ' + short(dates[0]) : '近 90 天无正式提交'}
-            <div><Typography.Text type="secondary">
-              {dates.length < 2 ? '记录不足，无法对照' : repeated.length ? repeated.join('、') + '连续两次提示整改' : '未见连续整改提示'}
-            </Typography.Text></div>
-          </Col>
-          <Col xs={24} md={4}>
-            <Space wrap size={6}>
-              <StoreTrade name={store.name} trade={store.trade} asOf={review.as_of} />
-              <Button onClick={() => setSelected(store)}>查看依据</Button>
-            </Space>
-          </Col>
-        </Row>;
-      })}
-    </>}
+  if (failed) return <Alert type="warning" message="经营核对读取失败" action={
+    <Button size="small" onClick={() => setRetry(n => n + 1)}>重试</Button>} />;
+  if (!review) return <Card loading aria-label="正在读取经营核对"/>;
+  if (!review.stores.length) return <Empty description="当前没有营业中的试点门店" />;
+  const { rows, totals, max } = tradeComparison(review.stores, review.as_of, metric);
+  const difference = (now: number, prior: number) => now === prior ? '持平' : formatTrade(now - prior, metric, true);
+  const period = (p: { start: string; through: string }) => short(p.start) + ' – ' + short(p.through);
+  return <div className="brand-review">
+    <section className="brand-surface" aria-label="全店经营核对">
+      <header className="brand-caption">
+        <h2>智荟宝 · 全店收银</h2>
+        <time>核对时间 {review.as_of.slice(0,16).replace('T',' ')} 北京时间</time>
+      </header>
+      <div className="brand-metrics" role="group" aria-label="选择收银指标">
+        {(Object.keys(metrics) as Metric[]).map(key => <button key={key} aria-pressed={metric === key}
+          onClick={() => setMetric(key)}>{metrics[key].label}</button>)}
+      </div>
+      <div className="brand-chart" aria-live="polite">
+        <div className="brand-figure">
+          <span>{totals ? rows.length + ' 店合计 · ' : '分店查看 · '}{metrics[metric].label}</span>
+          {totals ? <>
+            <strong>{formatTrade(totals.current, metric)}</strong>
+            <span>较前七天 <b>{difference(totals.current, totals.prior)}</b></span>
+            <small>本期 {period(totals.period.recent)}<br/>上期 {period(totals.period.previous)}</small>
+            {totals.period.lag > 0 && <em>历史数据 · 距昨日差 {totals.period.lag} 天</em>}
+          </> : <p>覆盖日期不同或记录不足，暂不合计。</p>}
+        </div>
+        <div className="brand-bars">
+          {rows.map(({store, pair, values, reason}) => <article key={store.store_id}>
+            <header><strong>{store.name}</strong>
+              {values && <span>变化 {difference(values.current, values.prior)}</span>}</header>
+            {values && pair ? <>
+              {!totals && <small>{pair.recent.through} 截止{pair.lag > 0 && ' · 距昨日差 ' + pair.lag + ' 天'}</small>}
+              {(['current', 'prior'] as const).map(k => <div className={'brand-bar ' + k} key={k}>
+                <span>{k === 'current' ? '本期' : '上期'}</span><i aria-hidden="true"><i style={{width: (100 * values[k] / max) + '%'}}/></i>
+                <b>{formatTrade(values[k], metric)}</b></div>)}
+            </> : <small>{reason}</small>}
+          </article>)}
+        </div>
+      </div>
+      <p className="brand-note">{metric === 'group' ? '美团、抖音按正常单的收银标记去重。双渠道只计一张，平台结算另核。'
+        : metric === 'bills' ? '正常单按账单计数。一张单可含多位顾客，单数不能替代客流。' :
+          '正常单含储值、优惠等，未扣退款。其他账单已剔除含卡整单。金额不代表服务收入，勿与 DIY 相加。'}</p>
+    </section>
+    <div className="brand-caption"><h2>逐店核对</h2><span>会员、巡检分别核查</span></div>
+    <div className="brand-stores">{review.stores.map((store, index) => {
+      const {current, partial} = store.membership;
+      const {dates, repeated} = store.inspection;
+      const {pair} = rows[index];
+      return <article key={store.store_id} className="brand-surface">
+        <h3>{store.name}</h3>
+        {pair && <div className="brand-breakdown">
+          <span>含卡整单变化<b>{formatTrade(pair.recent.card_cents - pair.previous.card_cents, 'gross', true)}</b></span>
+          <span>其他账单变化<b>{formatTrade(metrics.other.read(pair.recent) - metrics.other.read(pair.previous), 'other', true)}</b></span>
+        </div>}
+        <dl>
+          <dt>会员消费</dt><dd>{status(current)}{current.through ? ' · 至 ' + short(current.through) : ''}{partial && ' · 部分数据'}</dd>
+          <dt>区域巡检</dt><dd>{dates.length ? '上次 ' + short(dates[0]) : '近 90 天无正式提交'}
+            {dates.length > 0 && (dates.length < 2 ? ' · 无法对照' : repeated.length ? ' · ' + repeated.length + ' 区连续提示整改' : ' · 未见连续整改提示')}</dd>
+        </dl>
+        <p>{firstStep(store)}</p>
+        <Space wrap><StoreTrade name={store.name} trade={store.trade} asOf={review.as_of} />
+          <Button onClick={() => setSelected(store)}>查看依据</Button></Space>
+      </article>;
+    })}</div>
     <Drawer title={selected?.name} open={!!selected} width={480} onClose={() => setSelected(undefined)}>
       {selected && <Evidence store={selected} />}
     </Drawer>
-  </Card>;
+  </div>;
 }

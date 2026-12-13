@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, Drawer, Segmented, Typography } from 'antd';
 import './StoreTrade.css';
+import { comparePeriods, metrics } from './tradeComparison';
 
 type Period = {
   start: string; through: string; bills: number; gross_cents: number; project_bills: number;
@@ -25,7 +26,7 @@ const span = (p: Period) => date(p.start) + ' – ' + date(p.through);
 const money = (v: number) => (v / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const delta = (v: number) => v > 0 ? '+' + v : String(v);
 const units = (p: Period) => Object.values(p.projects).reduce((a, b) => a + b, 0);
-const groupBills = (p: Period) => p.meituan + p.douyin - p.dual;
+const groupBills = metrics.group.read;
 
 function Projects({ current, last }: { current: Period; last?: Period }) {
   const names = Array.from(new Set([...Object.keys(current.projects), ...Object.keys(last?.projects ?? {})]));
@@ -129,19 +130,20 @@ export default function StoreTrade({ name, trade, asOf }: { name: string; trade?
   const [tab, setTab] = useState('近七天');
   if (!trade) return <Typography.Text type="secondary">未取得全店流水</Typography.Text>;
   const { full } = trade;
+  const { pair, reason } = comparePeriods(trade, asOf);
   const lag = (Date.parse(asOf.slice(0, 10)) - Date.parse(full.through)) / 86400000 - 1;
   return <>
-    <Button onClick={() => { setTab(trade.previous ? '近七天' : '全期核对'); setOpen(true); }}>
+    <Button onClick={() => { setTab(pair ? '近七天' : '全期核对'); setOpen(true); }}>
       全店流水{lag > 0 && ' · 至 ' + date(full.through)}
     </Button>
     <Drawer title={name + ' · 全店流水'} width={510} open={open} onClose={() => setOpen(false)}
       styles={{ body: { padding: '14px 18px 28px' } }}>
       <div className="store-trade">
         <Segmented block options={['近七天', '团购回访', '全期核对']} value={tab} onChange={setTab} />
-        <p>智荟宝 · {tab === '近七天' && trade.previous ? trade.previous.start : full.start} 至 {full.through}
+        <p>智荟宝 · {tab === '近七天' && pair ? pair.previous.start : full.start} 至 {full.through}
           {trade.origin === 'verified_replay' && ' · 双次核对'}</p>
         {lag > 0 && <Alert type="warning" message={'距昨日差 ' + lag + ' 天，仅展示已有记录'} />}
-        {tab === '近七天' ? <Weeks trade={trade} /> : tab === '团购回访' ? <Channels trade={trade} /> : <Checks trade={trade} />}
+        {tab === '近七天' ? (pair ? <Weeks trade={trade} /> : <p>{reason}，暂不比较周变化。</p>) : tab === '团购回访' ? <Channels trade={trade} /> : <Checks trade={trade} />}
       </div>
     </Drawer>
   </>;

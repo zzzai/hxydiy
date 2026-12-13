@@ -112,7 +112,7 @@ export default function LearningLive({ entry = false, todayEntry = false, traini
   const gateway=useMemo<LearningGateway|null>(()=>!data ? null : {
     currentActor, cycle: trainingEnabled ? cycleGateway : undefined,
     list: async actor => {const snapshot=await readSnapshot(actor);if(alive.current){setToday(snapshot.learningToday ?? shanghaiDay());setData(previous=>{
-      if(!previous||JSON.stringify(previous.roster)===JSON.stringify(snapshot.roster)&&JSON.stringify(previous.assignableCourses)===JSON.stringify(snapshot.assignableCourses))return previous;
+      if(!previous||JSON.stringify(previous.roster)===JSON.stringify(snapshot.roster)&&JSON.stringify(previous.assignableCourses)===JSON.stringify(snapshot.assignableCourses)&&JSON.stringify(previous.courses)===JSON.stringify(snapshot.courses))return previous;
       return {...previous,roster:snapshot.roster,assignableCourses:snapshot.assignableCourses,courses:snapshot.courses};
     });}return tasks(snapshot);},
     execute: async(actor,command)=>{

@@ -118,3 +118,41 @@
 .inspection-weekly-report section { border-top: 1px solid #dce7df; padding: 16px 0; }
 .inspection-weekly-report h2 { margin: 0 0 8px; font-size: 17px; }
 .inspection-weekly-report p { margin: 5px 0; line-height: 1.65; }
+
+.technician-mobile-app.technician-layout:not(.manager-mobile-app) {
+  --mobile-bg: white;
+  --mobile-brand: #08634d;
+  --mobile-line: #e5ede8;
+  --mobile-selected: #dbf2e7;
+}
+.technician-layout:not(.manager-mobile-app) .technician-mobile-header {
+  background: #ffffffed;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.technician-layout:not(.manager-mobile-app) .technician-mobile-tabbar {
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  width: min(90%, 398px);
+  margin-inline: auto;
+  border-radius: 40px;
+  border: 1px solid #dfeae4;
+  box-shadow: 0 5px 22px #1e573917, inset 0 1px 1px #fff;
+  padding: 5px;
+  gap: 2px;
+  background: #ffffffed;
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+}
+.technician-layout .technician-mobile-tabbar button { min-height: 49px; border-radius: 32px; }
+.technician-layout .technician-mobile-tabbar button.active { background: var(--mobile-selected); color: var(--mobile-brand); }
+.technician-layout .dl-title h1 { font-size: 17px; }
+.technician-layout .dl-page .dl-title { margin-bottom: 12px; }
+.dl-day-summary { display:flex; justify-content:space-between; gap:8px; color:#52685f; font-size:13px; margin-bottom:10px; }
+.technician-layout .dl-page .dl-feature { background: #eff9f4; border-radius: 18px; padding: 17px; }
+.technician-layout .dl-page .dl-feature h2 { font-size: 18px; margin: 10px 0 5px; }
+.technician-layout .dl-list h2 { font-size: 16px; }
+.technician-layout .dl-cycle-board .dl-time-total { background: none; padding: 0; color: var(--mobile-muted); font-size: 13px; }
+.technician-layout .dl-cycle-board .dl-time-total strong { color: var(--mobile-brand); }
+@media (prefers-reduced-motion: reduce) {
+  .technician-layout .technician-mobile-tabbar button { transition: none; }
+}

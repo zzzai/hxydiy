@@ -1,5 +1,9 @@
 # hxy-diy 共享记忆
 
+## 三端工作台候选（2026-12-14）
+
+技师今天和课程列表共用[日课完成判断](contracts/technician-workbench.md)。店长保留四个主入口，今日按能否立即执行分开显示，点数量可按人货场筛选。会员先看[本人到期约定](contracts/technician-member-followups.md)。会议纪要留在今日。总部品牌总览分别处理[经营核对、异常、订单与评价、人力](contracts/admin-analytics.md)。异常汇总覆盖分页外记录。权限、派单、短信、私有诊断归属与数据库结构不变。受控发布状态以 CURRENT-STATE 和安装回执为准。
+
 ## 2026-12-13 经营诊断影子试点
 
 紫薇和华富每天核对后追加私有诊断。先用程序核对收银，再由当前会话的 Codex 复核，缺测和未复核分别统计。仅本人可从此会话接收分析，禁止对门店外发或自动执行。14 天后停止，详见[试点和退出步骤](operations/operating-diagnosis.md)。

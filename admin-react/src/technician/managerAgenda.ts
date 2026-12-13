@@ -2,7 +2,7 @@ import { actionLabels, cycleHint, type MeetingWork } from './meetingWork';
 import { followUpPlans, type BoardRow } from './learning/learningCycleModel';
 import type { InspectionStatus } from './inspectionAgenda';
 import type { Supply } from './ManagerSupplyShelf';
-import { displayTime, type Followup } from './memberFollowups';
+import { activeCommitment, dueForManager, displayTime, type Followup } from './memberFollowups';
 
 export type TodaySnapshot = {
   staff_id: number; store_id: number; store_name?: string; business_date: string; as_of: string;
@@ -26,13 +26,12 @@ export type Task = {
 export function managerAgenda(snapshot: TodaySnapshot | null, team: TeamMember[], goals: Goal[], supply: Supply | null, board: BoardRow[] = [], links: MeetingWork[] = []): Task[] {
   const tasks: Task[] = [];
   for (const item of snapshot?.followups ?? []) {
-    const due = item.due_at && Date.parse(item.due_at) <= Date.parse(snapshot!.as_of);
-    const active = item.status === 'pending' || item.status === 'awaiting_reply';
-    if (!item.available || !active) continue;
+    if (!activeCommitment(item)) continue;
+    const due = dueForManager(item, snapshot!.as_of);
     tasks.push({ id: 'followup-' + item.id, group: '人', subject: item.member_label, business: '会员服务约定',
       reason: [item.last_contact_result === 'not_reached' && '上次未联系上', item.due_at && ((item.last_contact_result === 'not_reached' ? '跟进提醒 ' : '约定 ') + displayTime(item.due_at)), item.reason, '负责人 ' + item.owner_label].filter(Boolean).join(' · '),
       action: item.owned ? '查看并跟进' : '查看约定', target: 'followup', ref: item.id,
-      rank: due && item.owned ? 1 : 6, later: !due || !item.owned });
+      rank: due ? 1 : 6, later: !due });
   }
   for (const issue of snapshot?.issues ?? []) {
     const reviewing = issue.status === 'reviewing';

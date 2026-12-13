@@ -33,3 +33,22 @@ export function learningStats(items:LearningAssignment[],day:string,rosterIds:nu
  coaching:selectDailyTasks(daily,day,'coach',stages).length,retry:selectDailyTasks(daily,day,'retry',stages).length,
  unassigned:rosterIds.filter(id=>!daily.some(i=>i.staffId===id)).length};
 }
+
+export function learningQueue(
+ actor: { id: number; storeId: number }, tasks: LearningAssignment[], courses: LearningCourse[],
+ today: string, stages: Stages,
+) {
+ const own = tasks.filter(item => item.staffId === actor.id && item.storeId === actor.storeId &&
+   !item.readOnly && item.dailyPlanId && item.learningDate && item.learningDate <= today && item.dailyStatus !== 'scheduled');
+ const active = own.filter(item => item.learningDate === today || item.overdue);
+ const scheduled = active.filter(item => item.learningDate === today);
+ const completed = scheduled.filter(item => completedPlan(item, stages)).length;
+ const available = orderedLessons(own, courses);
+ const pending = available.filter(item => active.includes(item) && !completedPlan(item, stages) &&
+   (!item.practiceVersion || (!item.attempts.length && (!stages.has(item.dailyPlanId!) || stages.get(item.dailyPlanId!) === 'first'))));
+ const next = pending.find(item => !needsCoaching(item)) ?? pending[0];
+ const unresolved = active.some(item => !completedPlan(item, stages) &&
+   (!available.includes(item) || (item.practiceVersion && !pending.includes(item) &&
+     !['recommend', 'practice', 'retest', 'onsite', 'waiting'].includes(stages.get(item.dailyPlanId!) ?? ''))));
+ return { next, available, unresolved, completed, assigned: scheduled.length };
+}

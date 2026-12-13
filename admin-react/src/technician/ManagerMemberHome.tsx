@@ -5,7 +5,7 @@ import { useTechnicianSession } from './useTechnicianSession';
 import ManagerMemberProfile, { StoreOutcomes, type Outcomes } from './ManagerMemberProfile';
 import ManagerMemberLookup from './ManagerMemberLookup';
 import ManagerCouponHistoryView from './ManagerCouponHistoryView';
-import { displayTime, type Followup } from './memberFollowups';
+import { dueForManager, displayTime, type Followup } from './memberFollowups';
 
 export type MemberSection = 'followups' | 'coupons' | 'reviews';
 type Insight = { id: number; member: string; cards: string[]; stage: 'returning' | 'first_visible' | 'card_only' | 'unavailable';
@@ -60,12 +60,12 @@ function MemberInsights({storeId}: {storeId: number}) {
 
 type Props = {storeId: number; section: MemberSection; change: (v: MemberSection) => void; commitments?: Followup[];
   permitted?: boolean; error: boolean; retry: () => void; openTask: (id: string) => void; followups: () => void;
-  reviews: () => void; createCoupon: () => void; couponBusy: boolean; redeem: () => void; day?: string};
-export default function ManagerMemberHome({storeId, section, change, commitments, permitted, error, retry, openTask, followups, reviews, createCoupon, couponBusy, redeem, day}: Props) {
+  reviews: () => void; createCoupon: () => void; couponBusy: boolean; redeem: () => void; asOf?: string};
+export default function ManagerMemberHome({storeId, section, change, commitments, permitted, error, retry, openTask, followups, reviews, createCoupon, couponBusy, redeem, asOf}: Props) {
   const [search, setSearch] = useState(false);
   const [delivery, setDelivery] = useState(false);
-  const due = commitments?.filter(item => item.available && item.due_at && day &&
-    new Date(Date.parse(item.due_at) + 8 * 3600000).toISOString().slice(0, 10) <= day);
+  const due = asOf ? commitments?.filter(item => dueForManager(item, asOf))
+    .sort((a, b) => Date.parse(a.due_at!) - Date.parse(b.due_at!)) : undefined;
   const coupons = section === 'coupons';
   return <div className="jade-page">
     <div className="jade-segment" role="group" aria-label="会员业务"><button aria-pressed={!coupons} onClick={() => change('followups')}>会员跟进</button>
@@ -73,20 +73,21 @@ export default function ManagerMemberHome({storeId, section, change, commitments
     {coupons ? <><div className="jade-section-head"><h2>本店优惠券</h2></div><div className="jade-actions">
       <button onClick={redeem}>核验券码</button><button disabled={couponBusy} onClick={createCoupon}>生成领券海报</button></div>
       <ManagerCouponHistoryView embedded /></> : <>
-      <div className="jade-section-head"><h2>跟进记录</h2>
+      <div className="jade-section-head"><h2>我的到期约定{permitted && due && !error ? ' · ' + due.length : ''}</h2>
         <button className="jade-link" aria-expanded={search} onClick={() => setSearch(!search)}><SearchOutlined aria-hidden="true" />{search ? '收起搜索' : '搜索会员'}</button></div>
       {search && <ManagerMemberLookup key={storeId} storeId={storeId}/>}
-      {permitted && <MemberInsights key={storeId} storeId={storeId}/>}
-      <div className="jade-section-head"><h2>服务约定</h2>{permitted && due && <small>到期 {due.length} 项</small>}</div>
+
       <section className="jade-paper">{error ? <p className="jade-note" role="alert">跟进名单暂未加载 <button className="jade-link" onClick={retry}>重试</button></p>
         : permitted === false ? <p className="jade-note">当前账号未开放本店回访。</p>
         : !due || permitted == null ? <p className="jade-note" role="status">正在读取本店跟进安排…</p>
-        : due.length ? due.map(item => <button key={item.id} className="jade-row" onClick={() => openTask(item.id)}>
+        : due.length ? due.slice(0, 3).map(item => <button key={item.id} className="jade-row" onClick={() => openTask(item.id)}>
           <span><strong>{item.member_label}</strong><small>{item.reason} · {displayTime(item.due_at!)}</small></span><RightOutlined aria-hidden="true" /></button>)
-        : <p className="jade-note">今天没有到期的服务约定。</p>}
+        : <p className="jade-note">暂无需要你跟进的到期约定。</p>}
         {permitted && <button className="jade-row" onClick={followups}><span>全部服务约定</span><RightOutlined aria-hidden="true" /></button>}</section>
+      <button className="jade-row jade-paper" onClick={reviews}><span>顾客评价</span><RightOutlined aria-hidden="true" /></button>
+      {permitted && <><div className="jade-section-head"><h2>会员消费与复访</h2></div><MemberInsights key={storeId} storeId={storeId}/></>}
       <button className="jade-row" aria-expanded={delivery} onClick={() => setDelivery(!delivery)}><span>发送与回店</span><span>{delivery ? '收起' : '查看记录'}</span></button>
       {delivery && <p className="jade-note">暂无本系统的营销短信回执，回店次数无法归因到短信。</p>}
-      <button className="jade-row jade-paper" onClick={reviews}><span>顾客评价</span><RightOutlined aria-hidden="true" /></button></>}
+    </>}
   </div>;
 }

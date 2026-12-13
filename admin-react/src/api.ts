@@ -254,8 +254,8 @@ export const getOperatingReview = (signal: AbortSignal) =>
   client.get('/admin/v2/brand/operating-review', { signal });
 export const getBrandOverview = (startDate: string, endDate: string) =>
   client.get('/admin/v2/brand/overview', { params: { start_date: startDate, end_date: endDate } });
-export const getBrandExceptions = (status = 'open') =>
-  client.get('/admin/v2/brand/exceptions', { params: { status } });
+export const getBrandExceptions = (status = 'open', focus = 'all', offset = 0, limit = 300, signal?: AbortSignal) =>
+  client.get('/admin/v2/brand/exceptions', { params: { status, focus, offset, limit }, signal });
 export const getBrandWorkforce = (day?: string) =>
   client.get('/admin/v2/brand/workforce', { params: { day } });
 export const getOperationsSummary = (startDate: string, endDate: string, compare = true) =>

@@ -142,7 +142,11 @@ async function main() {
       await page.getByRole('button',{name:/会议纪要/}).click();
       await page.getByText(/核对当班用品/).waitFor();
       await page.getByRole('button',{name:'返回',exact:true}).click();
-      await page.getByRole('button', {name:/测试供货单/}).click();
+      await page.getByRole('button', {name:/全部事项/}).click();
+      const agendaDialog = page.getByRole('dialog', {name:'今日事项'});
+      await agendaDialog.getByRole('button', {name:/^货 /}).click();
+      assert.equal(await agendaDialog.getByText('约定顾客1').count(), 0);
+      await agendaDialog.getByRole('button', {name:/测试供货单/}).click();
       await page.getByText(/下单 2 盒，已发 2 盒/).waitFor();
       await page.getByText('测试耗材', {exact:true}).first().waitFor();
       await tab('会员与券');

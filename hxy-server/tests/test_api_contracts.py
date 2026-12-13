@@ -840,6 +840,51 @@ class AdminV2ContractTests(unittest.TestCase):
         finally:
             self.__class__.current_staff_id = self.staff_id
 
+    def test_headquarters_exception_pages_keep_full_counts_and_old_overdue_items(self):
+        path = "/api/v1/admin/v2/brand/exceptions"
+        with self.SessionLocal() as db:
+            main = db.get(Staff, self.staff_id).store_id
+            db.add_all([
+                OperationalException(
+                    store_id=self.other_store_id if i == 0 else main, status="open",
+                    exception_type="amount_mismatch" if i == 0 else "missing_selection",
+                    dedupe_key=f"hq-paging-{i}", title=f"Case {i}",
+                    assigned_staff_id=self.staff_id if i > 1 else None,
+                    due_at=datetime.now(timezone.utc) - timedelta(days=2) if i == 0 else None,
+                ) for i in range(305)
+            ])
+            db.commit()
+        try:
+            local = {"Authorization": f"Bearer {create_staff_token(self.staff_id, 'admin')}"}
+            self.assertEqual(self.client.get(path, headers=local).status_code, 403)
+            self.__class__.current_staff_id = self.headquarters_admin_id
+            headers = {"Authorization": f"Bearer {create_staff_token(self.headquarters_admin_id, 'admin')}"}
+            response = self.client.get(path, headers=headers)
+            self.assertEqual(response.headers.get("cache-control"), "private, no-store")
+            first = response.json()
+            self.assertEqual(first["total"], 305)
+            self.assertEqual(len(first["items"]), 300)
+            self.assertEqual(first["summary"]["overdue"], 1)
+            self.assertEqual(first["summary"]["unassigned"], 2)
+            self.assertEqual(first["summary"]["by_type"]["missing_selection"], 304)
+            self.assertEqual(len(first["summary"]["by_store"]), 2)
+            last = self.client.get(path + "?offset=300", headers=headers).json()
+            self.assertEqual(len(last["items"]), 5)
+            self.assertEqual(len({row["id"] for row in first["items"] + last["items"]}), 305)
+            for focus, count in [("overdue", 1), ("unassigned", 2)]:
+                result = self.client.get(path + "?focus=" + focus, headers=headers).json()
+                self.assertEqual(result["matched"], count)
+                self.assertEqual(len(result["items"]), count)
+                self.assertEqual(result["summary"], first["summary"])
+                self.assertIn("Case 0", [row["title"] for row in result["items"]])
+            for query in ("?offset=-1", "?limit=301", "?focus=other"):
+                self.assertEqual(self.client.get(path + query, headers=headers).status_code, 422)
+        finally:
+            self.__class__.current_staff_id = self.staff_id
+            with self.SessionLocal() as db:
+                db.query(OperationalException).filter(OperationalException.dedupe_key.like("hq-paging-%")).delete(synchronize_session=False)
+                db.commit()
+
     def test_headquarters_admin_can_view_cross_store_exception_queue(self):
         with self.SessionLocal() as db:
             store_id = db.get(Staff, self.staff_id).store_id

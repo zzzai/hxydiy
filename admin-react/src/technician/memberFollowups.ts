@@ -39,7 +39,13 @@ export function followupPath(role: FollowupRole, path: string) {
   return '/api/v1/' + (role === 'manager' ? 'admin/v2/manager' : 'technician') + '/member-followups' + path;
 }
 export class FollowupRequestError extends Error {
-  constructor(message: string, readonly uncertain: boolean, readonly code?: string) { super(message); }
+  readonly uncertain: boolean;
+  readonly code?: string;
+  constructor(message: string, uncertain: boolean, code?: string) {
+    super(message);
+    this.uncertain = uncertain;
+    this.code = code;
+  }
 }
 export async function fetchFollowup<T>(role: FollowupRole, token: string, path: string,
   options: {signal?: AbortSignal; body?: object; key?: string} = {}): Promise<T> {
@@ -57,4 +63,12 @@ export async function fetchFollowup<T>(role: FollowupRole, token: string, path: 
     throw new FollowupRequestError(text || (response.status === 422 ? '请核对填写内容和约定时间' : '回访暂时无法加载'), response.status >= 500, detail?.code);
   }
   return response.json() as Promise<T>;
+}
+
+export function activeCommitment(item: Followup) {
+  return item.available && (item.status === 'pending' || item.status === 'awaiting_reply');
+}
+
+export function dueForManager(item: Followup, asOf: string) {
+  return activeCommitment(item) && item.owned && !!item.due_at && Date.parse(item.due_at) <= Date.parse(asOf);
 }

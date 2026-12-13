@@ -7,3 +7,13 @@
 .tech-feedback-card .ant-btn{height:auto;min-height:38px;white-space:normal}.tech-feedback-card label>.ant-btn{justify-self:start}
 .tech-feedback-card summary{color:#145545;cursor:pointer;font-weight:600}.tech-feedback-card article{border-top:1px solid #e5ede8;padding-top:8px}
 .tech-feedback-card article p{flex-basis:100%}.tech-feedback-card .ant-qrcode{justify-self:center}
+.technician-layout .tech-feedback { padding: 4px 0 12px; }
+.technician-layout .tech-feedback h1 { font-size: 18px; font-weight: 600; margin: 0; }
+.technician-layout .tech-feedback h2 { font-size: 16px; font-weight: 600; }
+.technician-layout .tech-feedback .ant-btn { min-height: 44px; border-radius: 13px; }
+.technician-layout .tech-feedback .ant-btn-primary { background: #07654e; }
+.technician-layout .tech-feedback-card { border: 1px solid #e1ece6; border-radius: 18px; margin: 16px 0; }
+.technician-layout .feedback-in-person { background: #ecf9f2; padding: 18px; border: none; }
+.technician-layout .feedback-in-person .ant-btn { text-align: left; justify-content: start; gap: 16px; border: none; min-height: 52px; color: #29483e; }
+.technician-layout .feedback-in-person strong { color: #07654e; }
+.technician-layout .feedback-in-person p { color: #4b675a; }

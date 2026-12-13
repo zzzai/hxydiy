@@ -247,7 +247,7 @@ export default function ManagerP0Page({ workbenchAccess, learningEnabled = false
       openTask={openTask} openDomain={goDomain} members={() => {openTab('members'); setMemberSection('followups');}} />}
 
     {tab === 'members' && !subview && <ManagerMemberHome key={staffId + '/' + storeId} storeId={storeId} section={memberSection} change={setMemberSection}
-      commitments={agenda.snapshot?.followups} day={agenda.snapshot?.business_date}
+      commitments={agenda.snapshot?.followups} asOf={agenda.snapshot?.as_of}
       permitted={workbenchAccess?.value?.followups === false ? false : agenda.snapshot?.followups_available}
       error={!!workbenchAccess?.error || agenda.errors.includes('回访与巡检')} retry={() => { void agenda.refresh(); if (workbenchAccess?.error) workbenchAccess.reload(); }}
       openTask={id => openExternal('/store/followups?task=' + encodeURIComponent(id))} followups={openFollowups}

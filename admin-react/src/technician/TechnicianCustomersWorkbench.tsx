@@ -75,6 +75,7 @@ export default function TechnicianCustomersWorkbench({ followupsEnabled = false 
   const [params, setParams] = useSearchParams();
   const compose = params.get('compose') === '1';
   const [home, setHome] = useState<Home | null>(null);
+  const [sharedFailed, setSharedFailed] = useState(false);
   const [excerpts, setExcerpts] = useState<Excerpt[]>([]);
   const [selected, setSelected] = useState<Grant | null>(null);
   const [savedGrantId, setSavedGrantId] = useState<number>();
@@ -96,9 +97,16 @@ export default function TechnicianCustomersWorkbench({ followupsEnabled = false 
       const data = await feedbackApi.home();
       if (!active.current || seq !== request.current) return;
       setHome(data); setError('');
+    } catch (e) {
+      if (active.current && seq === request.current) { setHome(null); setExcerpts([]); setError(errorText(e)); }
+      return;
+    }
+    try {
       const shared = await feedbackApi.excerpts();
-      if (active.current && seq === request.current) setExcerpts(shared);
-    } catch (e) { if (active.current && seq === request.current) { setHome(null); setExcerpts([]); setError(errorText(e)); } }
+      if (active.current && seq === request.current) { setExcerpts(shared); setSharedFailed(false); }
+    } catch {
+      if (active.current && seq === request.current) { setExcerpts([]); setSharedFailed(true); }
+    }
   }, []);
   useEffect(() => {
     active.current = true; void refresh();
@@ -164,7 +172,7 @@ export default function TechnicianCustomersWorkbench({ followupsEnabled = false 
   const qr = selected?.token && !detail?.confirmed && (state === 'pending' || state === 'authorized')
     ? new URL('/?view=service-confirm#' + selected.token, window.location.origin).href : null;
   return <section className="tech-feedback" aria-label="顾客与服务反馈"><header><h1>{compose ? '记服务反馈' : '顾客要点'}</h1>
-    <Button onClick={() => { reset(!compose); setNotice(''); }}>{compose ? '返回本人记录' : '记服务反馈'}</Button></header>
+    <Button type={compose ? 'text' : 'primary'} onClick={() => { reset(!compose); setNotice(''); }}>{compose ? '返回本人记录' : '记服务反馈'}</Button></header>
     {notice && <Alert type="success" message={notice} />}
     {followupsEnabled && detail?.id === id && canArrangeFollowup(detail) &&
       <Button loading={checkingFollowup} onClick={() => void arrangeFollowup()}>约定回访</Button>}
@@ -172,10 +180,11 @@ export default function TechnicianCustomersWorkbench({ followupsEnabled = false 
     {!home && !error && <p role="status">正在读取本人服务…</p>}
     {home && compose && !selected && !privateMode && <>
       {Boolean(serviceList?.length) && <section className="tech-feedback-card"><h2>本人已核验的服务</h2>{serviceList}</section>}
-      <section className="tech-feedback-card"><h2>本次线下服务</h2><p>请愿意留记录的会员用自己手机确认。</p>
-        <Button disabled={busy} onClick={() => void open('before')}>服务前出示确认码</Button>
-        <Button disabled={busy} onClick={() => void open('after')}>服务后补记本次反馈</Button></section>
-      <Button onClick={() => setPrivateMode(true)}>顾客未授权，记本人私有随记</Button></>}
+      <section className="tech-feedback-card feedback-in-person"><h2>本次线下服务</h2>
+        <p>选好时机，给顾客本人扫码确认。顾客可以谢绝。</p>
+        <Button disabled={busy} onClick={() => void open('before')}><strong>服务前</strong>出示确认码</Button>
+        <Button disabled={busy} onClick={() => void open('after')}><strong>服务后</strong>扫码补记反馈</Button></section>
+      <Button type="text" disabled={busy} onClick={() => setPrivateMode(true)}>未获授权，只记个人随记</Button></>}
     {home && privateMode && <NoteForm grant={null} reviewId={improvement} options={{}} onSaved={saved} />}
     {home && selected && <><section className="tech-feedback-card"><h2>{selected.source === 'formal' ? '本人正式服务' : '本次线下服务'}</h2>
       {qr && <><QRCode value={qr} size={176} /><p>给顾客本人扫码，确认码有效至 {localTime(selected.token_expires_at)}。</p></>}
@@ -190,7 +199,8 @@ export default function TechnicianCustomersWorkbench({ followupsEnabled = false 
         : <NoteForm key={selected.id} grant={selected} options={home.options} onSaved={saved} />)}
       <Button onClick={() => { setSelected(null); setDetail(null); }}>选择其他记录方式</Button></>}
     {home && !compose && <><Link to="/history">查看本人正式服务历史</Link>{Boolean(home.grants.some(g => g.status === 'authorized')) && <section className="tech-feedback-card"><h2>本人近期顾客</h2>
-      {home.grants.filter(g => g.status === 'authorized').map(g => <Button key={g.id} onClick={() => { setSavedGrantId(undefined); setSelected(g); setParams({ compose: '1' }); }}>{g.nickname || '本次顾客'} · {g.source === 'formal' ? '正式服务' : '线下确认'} · 第 {g.id} 次记录</Button>)}</section>}
+      {home.grants.filter(g => g.status === 'authorized').map(g => <Button key={g.id} onClick={() => { setSavedGrantId(undefined); setSelected(g); setParams({ compose: '1' }); }}>{g.nickname || '本次顾客'} · {g.source === 'formal' ? '正式服务' : '线下确认'} · {g.phase === 'before' ? '服务前' : '服务后'}</Button>)}</section>}
+      {sharedFailed && <p role="status">店长分享的反馈暂未读取。<Button type="link" onClick={() => void refresh()}>重试</Button></p>}
       {!!excerpts.length && <section className="tech-feedback-card"><h2>店长确认分享的反馈</h2>{excerpts.map((entry, i) => <p key={i}>{entry.project} · {entry.action} <Button onClick={() => { reset(true); setImprovement(entry.review_id); setPrivateMode(true); }}>记下次准备怎么改</Button></p>)}</section>}
       <section className="tech-feedback-card"><h2>本人近期记录</h2>{home.notes.length ? home.notes.map(n => <article key={n.id}><strong>{n.grant_id ? '本次服务反馈' : '本人私有随记'}</strong><small>{localTime(n.created_at)}</small>
         <p>{[n.customer_request, n.action, n.response, n.private_note].filter(Boolean).join(' · ')}</p>{!!n.proposed.length && <small>{n.reviewed ? '顾客已核对交接项' : '待顾客确认交接项'}</small>}</article>) : <p>暂无本人反馈记录。</p>}</section></>}

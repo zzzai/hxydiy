@@ -5,7 +5,7 @@ import { client } from '../../api';
 import { requestErrorMessage } from '../../requestError';
 import type { LearningActor, LearningAssignment, LearningCommand, LearningCourse, LearningGateway } from './learningModel';
 import { learningIdentity } from './learningModel';
-import { completedPlan, isComplete, latestAttempt, orderedLessons, progressLabel, needsCoaching, selectDailyTasks, learningStats, shanghaiDay, type DailyFilter } from './dailyLearningModel';
+import { learningQueue, completedPlan, isComplete, latestAttempt, orderedLessons, progressLabel, needsCoaching, selectDailyTasks, learningStats, shanghaiDay, type DailyFilter } from './dailyLearningModel';
 
 import LearningFigure, { CorrectFigureAnswers } from './LearningFigure';
 import './dailyLearning.css';
@@ -42,7 +42,7 @@ export default function DailyLearning({actor,courses,gateway,arrange,scheduleCon
  const [reviewOpen, setReviewOpen] = useState(false);
  const [activityFailed, setActivityFailed] = useState(false);
  const [closedPlan, setClosedPlan] = useState<string | null>(null);
- const board = useLearningBoard(actor, gateway, !selected && !loading);
+ const board = useLearningBoard(actor, gateway, !selected && !loading, !!selected);
  const stages = new Map(board.rows.map(row => [row.plan_id, row.stage]));
  const skillPlan = !!(item?.dailyPlanId && item.practiceVersion);
  const readOnly = !!(item?.readOnly || item?.dailyPlanId && (closedPlan===item.dailyPlanId || board.rows.find(row=>row.plan_id===item.dailyPlanId)?.read_only));
@@ -71,7 +71,9 @@ export default function DailyLearning({actor,courses,gateway,arrange,scheduleCon
  const monitored = new Set(followUpPlans(board.rows,today).map(row=>row.plan_id));
  const done=(value:LearningAssignment)=>completedPlan(value,stages);
  const label=(value:LearningAssignment)=>{if(value.readOnly)return '查看原有记录';const stage=value.dailyPlanId&&stages.get(value.dailyPlanId);return value.practiceVersion&&stage&&stage!=='first'&&stage!=='tracked_only'?cycleLabels[stage]:value.practiceVersion&&value.attempts.length?'首次练习已提交':progressLabel(value);};
- const next=activeTasks.find(value=>!value.readOnly&&!done(value)&&!monitored.has(value.dailyPlanId!));
+ const queue=learningQueue(actor,items,courses,today,stages);
+ const next=queue.next;
+ const uncertain = error || board.loading || board.error || queue.unresolved;
  const managerTasks=selectDailyTasks(sorted,learningDate,managerFilter,stages);
  const stats=learningStats(items,learningDate,roster.map(person=>person.id),stages);
  const older=sorted.filter(value=>!value.dailyPlanId||(!activeTasks.includes(value)&&value.dailyStatus!=='scheduled'&&!monitored.has(value.dailyPlanId)));
@@ -157,10 +159,11 @@ export default function DailyLearning({actor,courses,gateway,arrange,scheduleCon
  {items.some(i=>!i.dailyPlanId)&&<details className="dl-history"><summary>历史学习（未按日期安排）</summary>{sorted.filter(i=>!i.dailyPlanId).map(row)}</details>}
  <details className="dl-history dl-manager-guide"><summary>店长辅导参考 · 6 个情境</summary><p className="dl-muted">用于自学和带教讨论，不计考试成绩。</p>{managerGuide.map(unit=><section key={unit.title}><h2>{unit.title}</h2><p>{unit.intro}</p>{unit.questions.map(q=><article className="dl-mistake" key={q.id}><h3>{q.prompt}</h3><ol type="A">{q.choices.map(c=><li key={c}>{c}</li>)}</ol><details><summary>展开参考做法</summary><p>{q.choices[q.answer]}</p><p>{q.explanation}</p></details></article>)}</section>)}</details><p className="dl-footnote">辅导要看实际服务中的改变，答题不能代替现场观察。</p>
  </>:<>
- <div className="dl-lead"><h2>每天学一点，服务更到位</h2><p>{today} · 趁空闲学一课，有顾客来可随时返回工作台。</p></div>
+ <div className="dl-day-summary"><time>{today}</time>{!uncertain && queue.assigned > 0 && <span>今日完成 {queue.completed} / {queue.assigned}</span>}</div>
+ {queue.unresolved && !board.loading && !board.error && <p role="status" className="dl-error">部分课程或复测进度尚未读到。<button onClick={()=>void load()}>重新读取</button></p>}
  {progressBoard}
- {next&&nextCourse?<article className="dl-feature"><div className="dl-eyebrow">{needsCoaching(next)?'先复习这课':next.sectionsRead.length?'接着上次学':'建议先学'}<span>{nextCourse.minutes}</span></div><h2>{nextCourse.title}</h2><p>{nextCourse.intro}</p><div className="dl-meta">{next.learningDate} · {label(next)}<br/>{nextCourse.sections.length} 个要点 · {nextCourse.questions.length} 道情境题</div><button className="dl-primary" onClick={()=>open(next)}>{needsCoaching(next)?'查看错题':next.sectionsRead.length?'继续学习':'开始学习'}<ArrowRightOutlined aria-hidden/></button></article>:!monitored.size&&<article className="dl-feature"><h2>{activeTasks.length?'今天的学习已完成':'今天暂未安排课程'}</h2><p>{activeTasks.length?'把学到的用在下一次服务中。已学内容可以随时回来复习。':'店长安排后会在这里显示。'}</p></article>}
- {activeTasks.filter(i=>i.id!==next?.id&&!done(i)&&!monitored.has(i.dailyPlanId!)).length>0&&<section className="dl-list"><h2>接下来学</h2>{activeTasks.filter(i=>i.id!==next?.id&&!done(i)&&!monitored.has(i.dailyPlanId!)).map(row)}</section>}
+ {next&&nextCourse?<article className="dl-feature"><div className="dl-eyebrow">{needsCoaching(next)?'先复习这课':next.dailyStatus==='needs_retry'?'待复练':next.sectionsRead.length?'接着上次学':'建议先学'}<span>{nextCourse.minutes}</span></div><h2>{nextCourse.title}</h2><p>{nextCourse.intro}</p><div className="dl-meta">{next.learningDate} · {label(next)}<br/>{nextCourse.sections.length} 个要点 · {nextCourse.questions.length} 道情境题</div><button className="dl-primary" onClick={()=>open(next)}>{needsCoaching(next)?'查看错题':next.dailyStatus==='needs_retry'?'去复练':next.dailyStatus==='ready'?'去答题':next.sectionsRead.length?'继续学习':'开始学习'}<ArrowRightOutlined aria-hidden/></button></article>:!monitored.size&&!uncertain&&<article className="dl-feature"><h2>{queue.assigned?'今天的学习已完成':'今天暂未安排课程'}</h2><p>{queue.assigned?'可以在已学课程里回顾要点。':'店长安排后会在这里显示。'}</p></article>}
+ {activeTasks.filter(i=>i.id!==next?.id&&!done(i)&&!(i.practiceVersion && i.attempts.length)&&!monitored.has(i.dailyPlanId!)).length>0&&<section className="dl-list"><h2>接下来学</h2>{activeTasks.filter(i=>i.id!==next?.id&&!done(i)&&!(i.practiceVersion && i.attempts.length)&&!monitored.has(i.dailyPlanId!)).map(row)}</section>}
  {activeTasks.some(done)&&<details className="dl-history"><summary>已学课程 · {activeTasks.filter(done).length}</summary>{activeTasks.filter(done).map(row)}</details>}
  {older.length>0&&<details className="dl-history"><summary>历史学习 · {older.length} 项</summary>{older.map(row)}</details>}
  {future.length>0&&<details className="dl-history"><summary>接下来的安排 · {future.length} 项</summary>{future.map(row)}</details>}
