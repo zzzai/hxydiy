@@ -59,7 +59,7 @@ def owners(packet, store_id, bills):
     return result
 
 
-def summarize(store_id, ledger, payments, collection, packet, origin):
+def summarize(store_id, ledger, payments, collection, packet, origin, *, project=None):
     shop_id, code, name = STORES[store_id]
     scope = collection["scope"]
     start, end = map(datetime.fromisoformat, ledger["query_dates"])
@@ -108,13 +108,14 @@ def summarize(store_id, ledger, payments, collection, packet, origin):
     observed = datetime.fromisoformat(ledger["observed_at"])
     require(observed.tzinfo is not None and observed.astimezone(TZ).date() > through, "day_not_closed")
     kinds = ("closed_rows", "excluded", "paired", "no_quantity", "package", "unpaired")
-    return dict(version=1, store_id=store_id, store_code=code, origin=origin, observed=observed.isoformat(),
+    review = dict(version=1, store_id=store_id, store_code=code, origin=origin, observed=observed.isoformat(),
                 full=period(items, start.date(), through), recent=week(0), previous=week(7),
                 quality={k: counts[k] for k in kinds}, payments=payments_review(payments, methods, through),
                 channels=channels)
+    return review if project is None else (review, project(items))
 
 
-def assemble(folder):
+def assemble(folder, *, project=None):
     packet, summary, get = receipt(folder)
     info = summary.get("store")
     if info is None:
@@ -128,7 +129,7 @@ def assemble(folder):
             and info["window"] == ledger["query_dates"]
             and packet["batch_key"] == "scheduled-finance-" + folder.name.removeprefix("scheduled-"),
             "source_summary_mismatch")
-    return summarize(info["store_id"], ledger, payments, get("source/collection-pass2.json"), packet, "scheduled")
+    return summarize(info["store_id"], ledger, payments, get("source/collection-pass2.json"), packet, "scheduled", project=project)
 
 
 def publish(directory, value, now):
