@@ -1,6 +1,6 @@
 # hxy-diy 共享记忆
 
-## 三端工作台候选（2026-12-14）
+## 三端工作台已发布（2026-12-14）
 
 技师今天和课程列表共用[日课完成判断](contracts/technician-workbench.md)。店长保留四个主入口，今日按能否立即执行分开显示，点数量可按人货场筛选。会员先看[本人到期约定](contracts/technician-member-followups.md)。会议纪要留在今日。总部品牌总览分别处理[经营核对、异常、订单与评价、人力](contracts/admin-analytics.md)。异常汇总覆盖分页外记录。权限、派单、短信、私有诊断归属与数据库结构不变。受控发布状态以 CURRENT-STATE 和安装回执为准。
 

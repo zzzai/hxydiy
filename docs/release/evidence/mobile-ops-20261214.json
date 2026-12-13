@@ -1,0 +1,149 @@
+{
+  "release_id": "server-09b8413029e5-1797183162",
+  "source_sha": "09b8413029e5464b23f873a2287b5751dee0b6b1",
+  "previous_release": "server-c3e88ed1b693-1797174072",
+  "finished_at": "2026-12-13T17:43:29Z",
+  "checks": [
+    "release-contracts",
+    "two-store-sync",
+    "finance-pg",
+    "full-backend",
+    "source-review",
+    "restored-two-stores",
+    "manager-mobile",
+    "technician-hq",
+    "source-reconciliation",
+    "frontend-build",
+    "protected-baseline"
+  ],
+  "backend_suites": {
+    "release-contracts": {
+      "passed": 42,
+      "skipped": 0
+    },
+    "two-store-sync": {
+      "passed": 173,
+      "skipped": 3
+    },
+    "finance-pg": {
+      "passed": 24,
+      "skipped": 0
+    },
+    "full-backend": {
+      "passed": 1729,
+      "skipped": 62
+    }
+  },
+  "frontend": {
+    "passed": 344,
+    "skipped": 0
+  },
+  "manager_chromium": {
+    "cases": 22,
+    "passed": true,
+    "production_writes": 0
+  },
+  "technician_hq_chromium": [
+    {
+      "name": "tech",
+      "width": 390,
+      "shop": 1,
+      "ok": true,
+      "calls": 22,
+      "unexpected": []
+    },
+    {
+      "name": "hq",
+      "width": 1280,
+      "shop": 1,
+      "ok": true,
+      "calls": 6,
+      "unexpected": []
+    },
+    {
+      "name": "huafu",
+      "width": 320,
+      "shop": 2,
+      "ok": true,
+      "calls": 22,
+      "unexpected": []
+    },
+    {
+      "name": "hq-small",
+      "width": 375,
+      "shop": 2,
+      "ok": true,
+      "calls": 6,
+      "unexpected": []
+    }
+  ],
+  "sources": "Isolated client scenarios and two reviewed store aggregates. No live staff session.",
+  "read_only_restored_roles": {
+    "None": {
+      "exceptions?status=open&limit=20": 200,
+      "overview": 200,
+      "workforce": 200
+    },
+    "1": {
+      "exceptions?status=open&limit=20": 403,
+      "overview": 403,
+      "workforce": 403,
+      "manager_today": 200
+    },
+    "2": {
+      "exceptions?status=open&limit=20": 403,
+      "overview": 403,
+      "workforce": 403,
+      "manager_today": 200
+    }
+  },
+  "verified_post_release": {
+    "at": "2026-12-14T01:43:36.928179+08:00",
+    "anonymous_endpoints": 7,
+    "public_routes": [
+      "/",
+      "/admin/",
+      "/technician/",
+      "/technician/store",
+      "/technician/store/wecom"
+    ],
+    "verified_lazy_asset_count": 5,
+    "read_only_pos_mount": true,
+    "aligned_history_through": [
+      "2026-12-12",
+      "2026-12-12"
+    ]
+  },
+  "protected_rows": {
+    "table_count": 96,
+    "old_rows": 14071,
+    "missing_or_changed_rows": 0,
+    "added_rows": 0
+  },
+  "operational_baseline": {
+    "from": "2026-12-07",
+    "through": "2026-12-13",
+    "source": "verified isolated pre-release restore",
+    "stores": 2,
+    "replayed_twice": true,
+    "independent_counts_match": true
+  },
+  "real_device_acceptance": false,
+  "store_adoption_proven": false,
+  "commercial_effect_proven": false,
+  "sha256": {
+    "acceptance.json": "2dd8cb724ed891875c21d795119abf79afed98ac1399c9df39a0ab7f8fe54d4c",
+    "production-readonly.json": "2ce65411d242a5711f89d094e3e85f23eddac1d6c60aadb4a21272437fd34d8f",
+    "protected-before.json": "030d34bcb0bb62f0319ef4b13f5bac3d67e280944c0a9285bdc486b441d4d79c",
+    "protected-after.json": "92a26f33defe18fecb7aa82ebbd9a0cd693012c20f020590ec829d0dc16eba12",
+    "clone.json": "847e140897b012e801c349f7792d60aab66d22876b4226d5b36c95101ac6dc7b",
+    "week-baseline.json": "4b8f52d1dd3498e80471bdee3517e7005ac4955b071a4a8fa2590ffdbb2d3d7a",
+    "activity-check.json": "3ec2d2cd3b6fe2435ab8a14607ec7705a3a69322378fbcaa7a8c5d85362bb820",
+    "week-baseline.py": "30b75e89d85343768f9a3d039a0e612c5216211fcfbcdc7246901b02f5841935",
+    "activity-check.py": "67bf02d0c796c3f572d92d502d7c90ca89f449aab559d097be26501ad8fd0155",
+    "post.py": "c1755b347f0d5c8f52bda3ea85e8d60f8d3a5b2af488db76b7105631870139de",
+    "smoke.json": "69c87600a1851aefb39d2f5d425b3cda6b585b54540ce0956aafb6ffb9e6b8af",
+    "units.log": "8162ac6e1dc4455a567270d02779323c0f90ed77e598f5f7e8f84014f2acbd49",
+    "manager.log": "3dfdbc1bea6132c7ab09d27900931d6a75b9d48a8ada5e0dc09223ffa55fd8e2"
+  }
+}
