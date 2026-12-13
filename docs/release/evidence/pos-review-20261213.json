@@ -1,0 +1,68 @@
+{
+  "revision": "c3e88ed1b69379d8e0f97d9fdfb788eba96dae8c",
+  "previous": "server-2465cdec835c-1797150014",
+  "release": "server-c3e88ed1b693-1797174072",
+  "time": "2026-12-13T23:12:07.352227+08:00",
+  "checks": [
+    "release-contracts",
+    "two-store-sync",
+    "finance-pg",
+    "full-backend",
+    "source-review",
+    "restored-two-stores",
+    "mobile-replay",
+    "source-reconciliation",
+    "frontend-build",
+    "protected-baseline"
+  ],
+  "stores": [
+    {
+      "store_id": 1,
+      "start": "2026-09-19",
+      "through": "2026-12-12",
+      "source": "verified_replay",
+      "closed_rows": 1446,
+      "accepted_bills": 1386,
+      "payments_matched": 174,
+      "channel_marked_bills": 704
+    },
+    {
+      "store_id": 2,
+      "start": "2026-11-20",
+      "through": "2026-12-12",
+      "source": "verified_replay",
+      "closed_rows": 387,
+      "accepted_bills": 363,
+      "payments_matched": 30,
+      "channel_marked_bills": 258
+    }
+  ],
+  "old_data": {
+    "table_count": 96,
+    "old_rows": 14071,
+    "missing_or_changed_rows": 0,
+    "added_rows": 0
+  },
+  "manual_chain": true,
+  "scheduled_first_observed": false,
+  "next": "Mon 2026-12-14 10:00:00 CST",
+  "db_changes": false,
+  "signed_in_field_test": false,
+  "customer_messages": 0,
+  "production_api_source_and_public_scripts_verified": true,
+  "restore_role_test": {
+    "headquarters": 200,
+    "store_1": 403,
+    "store_2": 403
+  },
+  "sha256": {
+    "acceptance.json": "8377296f9a0cbe53a6f0d464000653824ae41ec4d784c1a9402a102d9a25f9ee",
+    "publish.json": "0b28ee1922e160382cd9f8bfd03281e2b956d66271baa210d60dfe47cb016f53",
+    "protected-after.json": "8f2a184e3f1e81890df064540b89d86357dfeb562a18c7e29925990eaeefd38a",
+    "clone.json": "4e570337bb49ffc5ff99ab974615d3eebe0b5b0a0477232ea70b7a62281b2691",
+    "mobile.log": "6aed2194d31c4b21edaac687bec35df82a3fcd9834c60929f289c641af659746",
+    "host-install.json": "7df2dd85082671ac7e4267f7de4c87be52cf20a5594f47844e4543dd8e67d0b5",
+    "parent.json": "7acc554c1ab4c82ac051d8a9dc46fc9015d622bc07599386acbea9557badcda3",
+    "production-readonly.json": "74e33a46df33343fc13d8add74650b79708c00243cc9e4c6873456ffbc349449"
+  }
+}
