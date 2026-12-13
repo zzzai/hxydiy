@@ -1,0 +1,101 @@
+{
+  "host_source": "9d4e85e0a08a9a00fdabc8114831995f8dc8440e",
+  "unchanged_application": "server-c3e88ed1b693-1797174072",
+  "installed_utc": "2026-12-13T15:46:08.526087+00:00",
+  "host_files": {
+    "operating_diagnosis.py": "2a524967fed454985d9d45f53fad602c7ae8401321a038b1d6051b698a8a220a",
+    "diagnosis_shadow.py": "d67d482ecc06594426d0d5a294795757fd4668f023ca743eb80014d1e5eb751a",
+    "diagnosis_owner.py": "1e17f0eeffb49f684b1e851a258e2c3db8631b926f983b9d5020b86d3b5fc794",
+    "pos_review_snapshot.py": "a60ed9219952fabf794b0ae5118d781e7301c55c71086886b56f4cd0d8501004",
+    "hxy-operating-diagnosis.service": "b61ffbc259f5e0555bbad4eacebd9a137e5efec7c220f492fb935a7bcaaa567c",
+    "contracts.py": "7a79d4ad4368f9d396872eadb348b863a9f72e9c9c026c00bed419977e70c205",
+    "store_ledger.py": "599b3bdc8397b7fd4477715142bd090e60eaf175e663ae9c6a0f3211366d56db",
+    "app/domain/pos_review.py": "47486e5e6c39af4c33316eda699a40020d3a00a4ffa622ae76b3ddf8b9c9e3b7"
+  },
+  "checks": {
+    "real_member_receipts": 2,
+    "network_denied": true,
+    "read_only": true,
+    "closed_cases": 2,
+    "stale_held": 2,
+    "outside_trial_writes": 0
+  },
+  "tests": "38 passed, 5 subtests passed in 0.51s",
+  "deployment": {
+    "after_existing_review": true,
+    "network_disabled": true,
+    "original_schedule": "Mon 2026-12-14 10:00:00 CST",
+    "prior_inputs_and_programs_unchanged": true
+  },
+  "original_records": {
+    "table_count": 96,
+    "old_rows": 14071,
+    "missing_or_changed_rows": 0,
+    "added_rows": 0
+  },
+  "two_matching_source_replays": true,
+  "aggregate_replay": {
+    "1": {
+      "sha256": "e9865453d5ef808ca4860f1179a7b4f5f87be939a35824dc7470a983ce5c5855",
+      "counts": {
+        "windows": 72,
+        "observe": 26,
+        "noncard": 11,
+        "flags": 46,
+        "mature_flags": 41,
+        "still_below": 39,
+        "group_mix": 27,
+        "card_mix": 7,
+        "projects": 1
+      },
+      "source_windows": 79,
+      "first": "2026-10-02",
+      "last": "2026-12-12",
+      "days": 85
+    },
+    "2": {
+      "sha256": "ea5ef1e87434edca74429c711af74d318a927959e153cf601e42be83b66512ba",
+      "counts": {
+        "windows": 10,
+        "group_mix": 7,
+        "flags": 10,
+        "mature_flags": 3,
+        "still_below": 3,
+        "noncard": 2,
+        "card_mix": 1
+      },
+      "source_windows": 17,
+      "first": "2026-12-03",
+      "last": "2026-12-12",
+      "days": 23
+    }
+  },
+  "reconciliation": {
+    "ziwei": {
+      "cases": 72,
+      "matched": 2860
+    },
+    "huafu": {
+      "cases": 10,
+      "matched": 400
+    }
+  },
+  "owner_review": "Current conversation replay, separate bounded opinions, no independent blind labels",
+  "host_window_beijing": [
+    "2026-12-14",
+    "2026-12-27"
+  ],
+  "owner_heartbeat_beijing": "10:10 local device, active at setup",
+  "observed_scheduled_days_at_install": 0,
+  "external_dispatch": false,
+  "verified_hashes": {
+    "ref.json": "27ee4ebba2880f6007df4ac6a45fc9abb39f4628bfbd2aff741350becb463114",
+    "stage.json": "94077ed1040d3f28fd40072368590fb69c8b097565ed062a0fde3e7749b53778",
+    "install.json": "8b19e467ad81000cf6f5624decace3125ebca29d4292c5fcf415ad06be79c9ee",
+    "protected-after.json": "60cf41566ce02dc84eb92429eaf9d0ba9340fa63c1c70e454cfbac161bb1efa5",
+    "walk.json": "6f0d1d08268e26e3f3b15e9471712c5675dd84a0b25b1d48d5af76c9b9a3cbde",
+    "ai-review.json": "3fd45dec916b7d0e928008b7c4038a301da0691a6b53b6fc9a82ca0c2d21a0ad",
+    "independent.json": "cae5ecee154ebe68fcbdd32f6b62e16e76a673116b6eaac1bf3d62087d19021f",
+    "tests.log": "1d836293f28449a54780b5400eb4fa900c27598a614a10fee02e4324057379f9"
+  }
+}
