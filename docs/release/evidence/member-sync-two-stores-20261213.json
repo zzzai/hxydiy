@@ -1,0 +1,262 @@
+{
+  "release_id": "server-5970f07428de-1797143678",
+  "source_sha": "5970f07428de093d7005c9e2c2af63bdbc87c9f2",
+  "previous_release": "server-c03383bcff58-1797087828",
+  "verified_at": "2026-12-13T14:55:54+08:00",
+  "binding": "One registered Windows collector, two store-specific packages, one serialized additive importer. No additional server collector.",
+  "deployment": {
+    "backup_verified": true,
+    "schema_change": false,
+    "isolated_restore": true,
+    "checks_sha256": {
+      "alternating-stores": "e8492dd37c730c1c1d43aa27719d9ce5e94d3099f64c641a35f30b4e3b9aa253",
+      "finance-pg": "d88a53d7423e01fbe65b0c2ee2c4c0dfdb18ad01acf5720e59e3b5b925c1a0e7",
+      "frontend-build": "55898c25fb446d39c424064a7ec026c2f764831dd57f4e572709f877eb6a1c0c",
+      "full-backend": "f11ca35e339df9b401c8d600f30dfd38ac946b296070d43d07cccb6f4a16f4b7",
+      "protected-baseline": "92fd35e1482afcce617ba1a25ae24ea3504d71a0de7ee09ddd47d101db0fd9fb",
+      "release-contracts": "ae3ed5bcd41f1f8488f722f6e91cb08d7641ed5effffb30a3f0a06d74423ef65",
+      "restored-two-stores": "746362cc0c97cbe13efea43afb160be857ee1afea0fbeeca2d20c00cd11bef3b",
+      "source-review": "5b272b20f938bbf28748283544cd5a9e6378c3406b6fc802da90c3f6a346b57b",
+      "two-store-sync": "fc5bbda9a8e5e2dc59d2705b0ad0637a2686742c6fdbbf8073754081739c87bf",
+      "windows-runtime": "973ea986ce4d80f511922c2668ff7fa93c019f018d1ccea3a5c604e751d3ea01"
+    },
+    "results": {
+      "backend": {
+        "passed": 1721,
+        "skipped": 62
+      },
+      "release_contracts": 42,
+      "member_sync": {
+        "passed": 159,
+        "skipped": 3
+      },
+      "windows_runtime": "passed",
+      "finance_postgres": 24
+    }
+  },
+  "day": "2026-12-13",
+  "timezone": "Asia/Shanghai",
+  "initial_run": {
+    "covered_stores": [
+      1
+    ],
+    "logon_retry_time": "03:34",
+    "logon_retry": "scheduled_browser_start_failed",
+    "logon_retry_writes": 0
+  },
+  "operating_review": {
+    "start": "10:00:01",
+    "finish": "10:00:02",
+    "exit": 0,
+    "original_preserved": true,
+    "sha256": "6bcc5e13334987b1a18e69067db50e4ad7d3c3d629cb16f69cc835ba198a0e4f",
+    "next": "2026-12-14T10:00:00+08:00"
+  },
+  "post_release": {
+    "workstation": {
+      "overnight": {
+        "source_cards": 153,
+        "held": 0,
+        "not_listed_preserved": 1,
+        "new_cards": 0,
+        "new_users": 0,
+        "report_sha256": "056dcd461498c5b2c78cc45d2e3d904f08bda78b71ee5de4bb333ac4f9199dcc"
+      },
+      "ziwei_delta": {
+        "source_cards": 154,
+        "held": 0,
+        "not_listed_preserved": 1,
+        "new_cards": 1,
+        "new_users": 1,
+        "report_sha256": "7115bc2ccda72e2c29ab8dcef05eff5739e8199b626b97dfdebd386230ff6770"
+      },
+      "huafu_cards": {
+        "source_cards": 33,
+        "held": 1,
+        "not_listed_preserved": 0,
+        "new_cards": 32,
+        "new_users": 29,
+        "report_sha256": "f83c434a2660cb39eb86802bf28d9a8ba51b6ad362ded4b343e1fd0bed1b535d"
+      },
+      "ziwei_finance": {
+        "start_utc": "2026-12-12T18:00:04.049621+00:00",
+        "finish_utc": "2026-12-12T18:22:55.858616+00:00",
+        "report_sha256": "2cbc9fe369aa734de91afe37d81d940182b467e9e6928b52072e07c649715be9",
+        "result": {
+          "insert_balances": 63,
+          "insert_bills": 1,
+          "insert_lines": 1,
+          "old_data_unchanged": true,
+          "replay_business_writes": 0
+        },
+        "source": {
+          "balance_snapshots": 63,
+          "business_writes": 0,
+          "excluded_other_store_rows": 7,
+          "non_service_bills": 0,
+          "revision_conflicts": 3,
+          "shared_or_unresolved_bills": 352,
+          "source_bills": 507,
+          "source_cards": 153,
+          "source_customers": 150,
+          "verified_savings_bills": 0,
+          "visible_bills": 152
+        },
+        "verified_files": 36
+      },
+      "ziwei_dedup": {
+        "outcome": "already_verified",
+        "history_sha256": "35ee12292c4f02990a5f99fc90489a629e67e1aba83341278d5d6213d676227a"
+      },
+      "huafu_finance": {
+        "start_utc": "2026-12-13T06:46:23.190841+00:00",
+        "finish_utc": "2026-12-13T06:53:52.733703+00:00",
+        "report_sha256": "c7bc8db41b466d2d1c7bc26ef42282eb771c14e5bcfeda579d28aa48d78a2141",
+        "result": {
+          "insert_balances": 18,
+          "insert_bills": 19,
+          "insert_lines": 22,
+          "old_data_unchanged": true,
+          "replay_business_writes": 0
+        },
+        "source": {
+          "balance_snapshots": 18,
+          "business_writes": 0,
+          "excluded_other_store_rows": 0,
+          "held_bills": 4,
+          "non_service_bills": 0,
+          "revision_conflicts": 1,
+          "shared_or_unresolved_bills": 50,
+          "source_bills": 74,
+          "source_cards": 33,
+          "source_customers": 31,
+          "verified_savings_bills": 0,
+          "visible_bills": 19
+        },
+        "verified_files": 36
+      },
+      "huafu_dedup": {
+        "outcome": "already_verified",
+        "history_sha256": "abbb2ef3dde4487d158cafd8ae91be180ec28a35b95981d2e775b04515111b36"
+      },
+      "task_before_sha256": "a6afa71422d89a44928d29bcc64561073fdb69431d6d12e47d4fed47a41c2d76",
+      "task_after_sha256": "4481ee9f95c5e48b0e3410eda2cd661ed05b0bb6df36ff4a34a257f4ec2c93ad"
+    },
+    "entitlements": {
+      "matched_type": 32,
+      "matched_opening": 32,
+      "matched_expiry": 32,
+      "matched_initial_balance": 32,
+      "annual": 14,
+      "stored": 18,
+      "cash_to_annual": 3,
+      "matched_keys": 32,
+      "excluded": 1
+    },
+    "store_projections": [
+      {
+        "store_id": 1,
+        "cards": 155,
+        "owners": 152,
+        "types": {
+          "stored": 65,
+          "annual": 90
+        },
+        "eligible_members": 152,
+        "statuses": {
+          "active": 155
+        },
+        "batches": 8,
+        "bills": 152,
+        "customers_with_bills": 85,
+        "balances": 438,
+        "latest_balances": 63,
+        "nonzero_bonus": 0,
+        "manager_coverage": {
+          "start": "2026-09-19",
+          "through": "2026-12-12",
+          "complete": false
+        },
+        "hq_current": {
+          "date": "2026-12-13",
+          "through": "2026-12-12",
+          "state": "on_time",
+          "days_behind": 0
+        },
+        "hq_10": {
+          "date": "2026-12-13",
+          "through": "2026-12-12",
+          "state": "on_time",
+          "days_behind": 0
+        },
+        "partial": true
+      },
+      {
+        "store_id": 2,
+        "cards": 32,
+        "owners": 30,
+        "types": {
+          "annual": 14,
+          "stored": 18
+        },
+        "eligible_members": 30,
+        "statuses": {
+          "active": 32
+        },
+        "batches": 1,
+        "bills": 19,
+        "customers_with_bills": 13,
+        "balances": 18,
+        "latest_balances": 18,
+        "nonzero_bonus": 5,
+        "manager_coverage": {
+          "start": "2026-11-20",
+          "through": "2026-12-12",
+          "complete": false
+        },
+        "hq_current": {
+          "date": "2026-12-13",
+          "through": "2026-12-12",
+          "state": "on_time",
+          "days_behind": 0
+        },
+        "hq_10": {
+          "date": "2026-12-13",
+          "through": null,
+          "state": "unknown",
+          "days_behind": null
+        },
+        "partial": true,
+        "visible_cards": 32,
+        "visible_bills": 19
+      }
+    ],
+    "protected": {
+      "phase": "final",
+      "release": "server-5970f07428de-1797143678",
+      "at": "2026-12-13T06:54:30.729143+00:00",
+      "table_count": 96,
+      "old_rows": 13944,
+      "missing_or_changed_rows": 0,
+      "added_rows": 127,
+      "tables_with_mismatches": [],
+      "baseline_sha256": "9ac92c8c4b6f8b6f92593edc344dd29b439424b6c818b1d7f2ffab51b2362e13"
+    },
+    "store_specific_annual_entitlements_and_expiry_checked": 14,
+    "dual_task_exit": 0,
+    "repeat_exit": 0,
+    "repeat_logins": 0,
+    "model_calls": 0,
+    "standalone_server_timer": false,
+    "next_scheduled": "2026-12-14T02:00:00+08:00",
+    "execution": "Windows Task Scheduler, interactive signed-in session, awake and online, missed or logon catch-up",
+    "automatic_retry_minutes": 15,
+    "automatic_retry_limit": 2
+  },
+  "limits": [
+    "Only uniquely attributable verified personal bills are displayed.",
+    "One Huafu card and its associated bills remain deferred.",
+    "The original morning check is immutable.",
+    "No physical WeCom client test or observation of the next automatic trigger."
+  ]
+}
