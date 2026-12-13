@@ -1,0 +1,235 @@
+{
+  "source_sha": "2465cdec835c54653f42c094fc2699473de4dd39",
+  "release_id": "server-2465cdec835c-1797150014",
+  "previous_release": "server-5970f07428de-1797143678",
+  "checked_utc": "2026-12-13T08:31:12.379049+00:00",
+  "checks": [
+    "release-contracts",
+    "two-store-sync",
+    "finance-pg",
+    "full-backend",
+    "windows-runtime",
+    "source-review",
+    "restored-two-stores",
+    "mobile-replay",
+    "source-reconciliation",
+    "frontend-build",
+    "protected-baseline"
+  ],
+  "database": {
+    "before": 14071,
+    "tables": 96,
+    "missing_or_changed": 0,
+    "added": 0
+  },
+  "manager": [
+    {
+      "store": 1,
+      "cards": 155,
+      "accounts": 152,
+      "stored": 65,
+      "statuses": {
+        "observed": 63,
+        "source_snapshot": 2
+      },
+      "changed_display": 40,
+      "zero": 2,
+      "bills": 152,
+      "through": "2026-12-12",
+      "outcomes": {
+        "project_evaluation": {
+          "test_start": "2026-11-29",
+          "through": "2026-12-12",
+          "returners": 10,
+          "scored": 6,
+          "model_hits": 4,
+          "last_project_hits": 4,
+          "abstained": 4
+        },
+        "identified": 85,
+        "repeat_visitors": 26,
+        "return_7": {
+          "eligible": 82,
+          "returned": 9
+        },
+        "return_30": {
+          "eligible": 60,
+          "returned": 20
+        },
+        "repeat_30": {
+          "eligible": 58,
+          "returned": 20
+        },
+        "retained_31_60": {
+          "eligible": 22,
+          "returned": 5
+        },
+        "partial": true
+      }
+    },
+    {
+      "store": 2,
+      "cards": 32,
+      "accounts": 30,
+      "stored": 18,
+      "statuses": {
+        "observed": 18
+      },
+      "changed_display": 0,
+      "zero": 1,
+      "bills": 19,
+      "through": "2026-12-12",
+      "outcomes": {
+        "project_evaluation": {
+          "test_start": "2026-11-29",
+          "through": "2026-12-12",
+          "returners": 1,
+          "scored": 0,
+          "model_hits": 0,
+          "last_project_hits": 0,
+          "abstained": 1
+        },
+        "identified": 13,
+        "repeat_visitors": 2,
+        "return_7": {
+          "eligible": 9,
+          "returned": 0
+        },
+        "return_30": {
+          "eligible": 0,
+          "returned": 0
+        },
+        "repeat_30": {
+          "eligible": 0,
+          "returned": 0
+        },
+        "retained_31_60": {
+          "eligible": 0,
+          "returned": 0
+        },
+        "partial": true
+      }
+    }
+  ],
+  "production_http": {
+    "technician/store": 200,
+    "same_asset": true,
+    "api/v1/admin/v2/manager/member-profile/0": 401,
+    "api/v1/technician/occupancies/0/customer-reports": 401,
+    "api/v1/me/tcm-reports": 401
+  },
+  "schedule": {
+    "source_sha": "2465cdec835c54653f42c094fc2699473de4dd39",
+    "ready": true,
+    "next_cst": "2026-12-14T02:00:00",
+    "both_pinned": true,
+    "single_action": true,
+    "concurrency": "IgnoreNew",
+    "scheduled_execution_observed": false,
+    "trigger_count": 2
+  },
+  "field_test": false,
+  "messages_sent": 0,
+  "full_store": [
+    {
+      "schema": "store-reconciliation@1",
+      "store_id": 1,
+      "cohort_through": "2026-12-12",
+      "ledger_rows": 1446,
+      "single_normal_bills": 1386,
+      "version_conflicts": 23,
+      "with_contents": 1386,
+      "paired_contents": {
+        "bills": 1208,
+        "lines": 1867,
+        "unpaired_bills": 178
+      },
+      "payment_rows": 378,
+      "unique_successful_payments": 376,
+      "linked_payments": 177,
+      "refund_rows": 1,
+      "channels": {
+        "meituan": {
+          "marked_bills": 200,
+          "bills_with_unique_code": 180,
+          "unique_codes": 251,
+          "repeated_codes": 0,
+          "missing_codes": 20,
+          "identified": 1,
+          "eligible_30": 1,
+          "returned_30": 0
+        },
+        "douyin": {
+          "marked_bills": 533,
+          "bills_with_unique_code": 505,
+          "unique_codes": 694,
+          "repeated_codes": 24,
+          "missing_codes": 13,
+          "identified": 5,
+          "eligible_30": 4,
+          "returned_30": 0
+        }
+      },
+      "known_bills": 152,
+      "same_membership_packet": true,
+      "matching_full_reads": 2,
+      "held_bills": 0
+    },
+    {
+      "schema": "store-reconciliation@1",
+      "store_id": 2,
+      "cohort_through": "2026-12-12",
+      "ledger_rows": 387,
+      "single_normal_bills": 363,
+      "version_conflicts": 4,
+      "with_contents": 363,
+      "paired_contents": {
+        "bills": 330,
+        "lines": 456,
+        "unpaired_bills": 33
+      },
+      "payment_rows": 60,
+      "unique_successful_payments": 60,
+      "linked_payments": 31,
+      "refund_rows": 0,
+      "channels": {
+        "meituan": {
+          "marked_bills": 47,
+          "bills_with_unique_code": 46,
+          "unique_codes": 58,
+          "repeated_codes": 0,
+          "missing_codes": 3,
+          "identified": 0,
+          "eligible_30": 0,
+          "returned_30": 0
+        },
+        "douyin": {
+          "marked_bills": 214,
+          "bills_with_unique_code": 201,
+          "unique_codes": 266,
+          "repeated_codes": 9,
+          "missing_codes": 3,
+          "identified": 0,
+          "eligible_30": 0,
+          "returned_30": 0
+        }
+      },
+      "known_bills": 19,
+      "same_membership_packet": true,
+      "matching_full_reads": 2,
+      "held_bills": 4
+    }
+  ],
+  "evidence_sha256": {
+    "acceptance.json": "32dcb08acd7c05d71769940489e9dbcd9ec3dbc1d01855db6914deb0923529d7",
+    "task-verified.json": "2988d821aa49abebd098a8e2a4434e510b527ccf1c4af7457b0ef7e08e43b498",
+    "protected-after.json": "fe645a782cd85ea24fbbb6e3820a6cbc08d64cef5993b824efe3e210dc32d89a",
+    "live.json": "8627340cc51ddf19db8633570c77c9e69c155df882650ae647b6fcfbaa73c1c3",
+    "publish.json": "fb905e5280e6d2350dcaf2cf5e32be8c00630169b163bb710465a6a571180386",
+    "replay-ziwei.json": "1e43b1eac8085a2aef47698ce400fffc6a9fc15c0ba31c29c33d85b73eadffa1",
+    "replay-huafu.json": "743a97b9a21a878e0a55a822a70b60a0d48c955b66ae5c7ad4ab4070675d143c",
+    "mobile.log": "2745a0f040a3fdafb6698255a38f4588b5eaa1fa04f9b580f0e337357d4f0d2c",
+    "npm.log": "60d06396ce8d3cd204e6487a30b3ee169e2919a9d33f4f14ea48196a2e070054"
+  },
+  "scope": "Closed-day source observations are not payment settlement proof. Ordered member projection verified against both prior approved packets. No database schema change, no identity backfill, no campaign and no live-device claim."
+}
