@@ -40,7 +40,7 @@ def run(width, scenario):
                 seed_legacy_sale(db, key, cashier_id, dict(card="000010002", before=60000,
                                  key="29f860cd-6568-454a-b3a0-e65d83c18033", items=[dict(sku="feet", qty=1, extra=0)],
                                  evidence_type="named_card", evidence_ref="Synthetic historical slip"))
-        if scenario == "recovery_flow":
+        if scenario in ("recovery_flow","settlement_flow"):
             cashier.add_staff(state, "relief", "synthetic-credential", "cashier")
         messages = []
         server = make_server("127.0.0.1", 0, None, threaded=True, request_handler=Quiet)
@@ -58,10 +58,10 @@ def run(width, scenario):
                     command.append(scenario)
                 subprocess.run(command, env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
-                expected = {"operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (2, 45960),
+                expected = {"settlement_flow": (2,65000), "operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (2, 45960),
                             "claim_phone_flow": (1, 7990), "recovery_flow": (1, 7990), "custom_price_flow": (1, 11774), "gift_flow": (2, 30000)}[scenario]
                 assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
-                phones = {"operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],
+                phones = {"settlement_flow": [], "operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],
                           "manual_flow": [], "claim_phone_flow": ["13955556666"] * 2, "recovery_flow": ["13900001234"],
                           "custom_price_flow": ["13900001234"] * 3, "gift_flow": ["13900001001"] * 3}[scenario]
                 assert messages == [(phone, "654321") for phone in phones]
@@ -74,7 +74,7 @@ def run(width, scenario):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    scenarios = ("member_flow", "operations_flow", "manual_flow", "claim_phone_flow", "recovery_flow", "custom_price_flow", "gift_flow")
+    scenarios = ("settlement_flow", "member_flow", "operations_flow", "manual_flow", "claim_phone_flow", "recovery_flow", "custom_price_flow", "gift_flow")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--width", type=int, choices=(1280, 390, 320))
     args = parser.parse_args()

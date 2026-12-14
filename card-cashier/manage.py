@@ -165,6 +165,9 @@ def main():
             if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise RuntimeError("Backup verification failed")
         shutil.copy2(state / "lookup.key", dest / "lookup.key")
+        supplement = state / "receipt-reviews.json"
+        if supplement.is_file():
+            shutil.copy2(supplement, dest / supplement.name)
         print(dest.name)
 
 

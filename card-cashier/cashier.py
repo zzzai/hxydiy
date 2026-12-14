@@ -17,6 +17,7 @@ from werkzeug.security import generate_password_hash
 import gifts
 import phonebook
 import sms
+import settlements
 from catalog import RuleError, calculate, line_key
 
 LOCAL = timezone(timedelta(hours=8))
@@ -184,11 +185,17 @@ def refund(db, actor, request, amount):
     funding = "gift" if tender else "principal"
     if amount <= 0:
         raise RuleError("退款金额无效")
-    if tender and amount > db.execute("SELECT amount FROM debits WHERE id=?", (request["debit_id"],)).fetchone()[0]:
+    if amount > db.execute(
+        "SELECT SUM(d.amount-p.returned) FROM debits d JOIN posted_amounts p ON p.id=d.id WHERE d.id=? OR d.root_id=?",
+        (request["debit_id"], request["debit_id"])).fetchone()[0]:
         raise RuleError("本单含赠送金以外的实付，差额退款需线下办理，不能在线冲正", 409)
     row = db.execute("INSERT INTO credits(card_id,debit_id,request_id,staff_id,amount,funding,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
                      (original["card_id"], request["debit_id"], request["id"], actor, amount, funding, now())).fetchone()
+    available = balance(db, original["card_id"])
+    if tender:
+        available = gifts.source(db, {"id": original["card_id"]})["available"]
+    db.execute("INSERT INTO refund_balances VALUES(?,?)", (row["id"], available))
     audit(db, actor, "change_refunded", json.dumps([request["id"], amount, funding], ensure_ascii=False))
     return row["id"], funding
 
@@ -220,12 +227,17 @@ def receipt(db, debit_id):
         "SELECT id,status FROM requests WHERE debit_id=? ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
     funding = gifts.tender(db, r["request_key"])
     image = db.execute("SELECT 1 FROM receipt_scans WHERE order_key=?", (r["request_key"],)).fetchone()
-    return {"gift": dict(funding) if funding else None, "id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
+    context = settlements.context(db, r)
+    totals = settlements.amounts(db, r)
+    return {**totals, "ticket": context, "net": r["amount"] if r["root_id"] else
+            r["amount"] + totals["supplements"] - r["refund_amount"],
+            "external_paid": 0 if r["root_id"] else context.get("outside", funding["external_paid"] if funding else 0),
+            "gift": dict(funding) if funding else None, "id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
             "request_key": r["request_key"], "has_receipt_image": bool(image),
             "receipt_image_url": ("/card/api/receipts/" + r["request_key"] + "/image") if image else None,
             "original_staff": r["original_staff"], "change_requester": r["change_requester"],
             "at": r["created"], "amount": r["amount"], "refund_amount": r["refund_amount"],
-            "refund_funding": r["refund_funding"], "effective_amount": r["amount"] - r["refund_amount"],
+            "refund_funding": r["refund_funding"],
             "before": r["before_amount"], "after": r["after_amount"], "items": items,
             "manual_id": r["manual_id"], "approver": r["approver"],
             "verification": (("管理员核验" if r["manual_role"] == "admin" else "收银员凭证核销")
@@ -281,9 +293,23 @@ def sale_details(db, key_bytes, actor, body, *, previous_lines=()):
     if type(body.get("before")) is not int:
         raise RuleError("请先核对本人主卡和扣款预览")
     key = order_key(body)
+    if db.execute("SELECT 1 FROM receipt_owners WHERE order_key=? AND staff_id<>?", (key, actor)).fetchone():
+        raise RuleError("小票与本次收银员不匹配，请重新开单", 409)
     lines, total = calculate(body.get("items"), previous_lines=previous_lines)
+    if total <= 0:
+        raise RuleError("零元产品需随消费单登记")
     signed = [lookup, actor, body["before"], sorted(lines, key=line_key)]
-    if "funding" in body:
+    if "ticket" in body:
+        info = settlements.ticket(body, now()[:10], total)
+        signed.append(info)
+    if body.get("funding") == "principal":
+        if "manager_informed" in body or body["before"] <= 0 or total <= body["before"]:
+            raise RuleError("请核对本次本金和补差金额")
+        total, other = gifts.allocation(total, body["before"])
+        if type(body.get("external_paid")) is not int or body["external_paid"] != other:
+            raise RuleError("请核实并收齐本单差额")
+        signed.append(["principal", other])
+    elif "funding" in body:
         if body["funding"] != "gift" or body["before"] <= 0:
             raise RuleError("请核对本卡赠送金及可用余额")
         if body.get("manager_informed") is not True:
@@ -321,11 +347,14 @@ def check_dispute(db, card):
 
 
 def sale_code(db, key_bytes, actor, body):
-    card, key, fp, total, _ = sale_details(db, key_bytes, actor, body)
+    card, key, fp, total, lines = sale_details(db, key_bytes, actor, body)
     if db.execute("SELECT 1 FROM debits WHERE request_key=?", (key,)).fetchone():
         raise RuleError("此单已扣款，请查看扣款记录", 409)
-    gift = gifts.source(db, card) if "funding" in body else None
+    gift = gifts.source(db, card) if body.get("funding") == "gift" else None
     check_sale(db, card, body["before"], total, gift)
+    full = sum(line["subtotal"] for line in lines)
+    info = settlements.ticket(body, now()[:10], full)
+    settlements.check(db, info, full)
     return (*sms.reserve(db, key_bytes, actor, card, key, fp, total), body["before"])
 
 
@@ -340,10 +369,16 @@ def debit(db, key_bytes, actor, body):
         if not hmac.compare_digest(existing["fingerprint"], fp):
             raise RuleError("此收银单已用于其他扣款", 409)
         return receipt(db, existing["id"])
-    gift = gifts.source(db, card) if "funding" in body else None
+    gift = gifts.source(db, card) if body.get("funding") == "gift" else None
     check_sale(db, card, body["before"], total, gift)
+    full = sum(line["subtotal"] for line in lines)
+    info = settlements.ticket(body, now()[:10], full)
+    settlements.check(db, info, full)
     authorize_payment(db, key_bytes, actor, card, key, fp, total, body)
-    return receipt(db, record(db, card, actor, key, fp, total, lines, gift=gift, external_paid=body.get("external_paid", 0)))
+    outside = body.get("external_paid", 0)
+    did = record(db, card, actor, key, fp, total, lines, gift=gift, external_paid=outside)
+    settlements.save(db, did, info, outside)
+    return receipt(db, did)
 
 
 def reason_text(value):
@@ -414,8 +449,7 @@ def request_change(db, actor, body):
     ).fetchone()[0] - db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM credits WHERE debit_id=?", (original["id"],)
     ).fetchone()[0]
-    if current["gift"]:
-        previous += current["gift"]["external_paid"]
+    previous += current["external_paid"]
     if current["pending_request_id"]:
         raise RuleError("此单已有待处理申请", 409)
     if current["revision"] != revision:
@@ -473,6 +507,7 @@ def supplement_details(db, change, body):
     check_dispute(db, card)
     if not 0 < delta <= before:
         raise RuleError("本次无需补扣或可扣余额不足", 409)
+    settlements.check_supplement(db, change["debit_id"], delta)
     order = f'review-{change["id"]}'
     details = [order, card["id"], before, delta, change["proposed"]]
     if gift:

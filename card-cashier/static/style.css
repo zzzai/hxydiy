@@ -1088,3 +1088,25 @@ details {
 @media (max-width: 760px) { .history-overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 #admin-scan-status.mismatch { color: #9a2d1f; font-weight: 700; }
+
+.ticket-panel { margin: 12px 0; color: #145341; }
+.ticket-panel summary { cursor: pointer; padding: 8px 0; }
+#ticket-fields { display: grid; gap: 8px; margin: 8px 0; min-width: 0; }
+#ticket-fields label { min-width: 0; font-size: 14px; }
+#ticket-fields input { display: block; width: 100%; min-width: 0; }
+#scan-difference input { width: auto; min-height: 0; }
+#admin-manual .manual-section { min-width: 0; }
+.clock-counts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.clock-counts small { grid-column: 1/-1; text-align: right; }
+.booking-options { grid-template-columns: repeat(4,auto); }
+.booking-options button { padding-inline: 8px; }
+@media(max-width:420px) {
+  .cart-control.booking { flex-wrap: wrap; gap: 6px; }
+  .booking-options button { min-height: 38px; }
+}
+
+.handover { margin: 20px 0; border-block: 1px solid #d7e4dd; padding: 16px 0; }
+.handover .overview-actions { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+#shift-date { max-width: 172px; }
+.handover-line { padding: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.handover-line:first-child { background: #e8f4ee; border-radius: 10px; }

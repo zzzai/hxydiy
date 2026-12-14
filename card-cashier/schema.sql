@@ -323,4 +323,33 @@ CREATE TRIGGER IF NOT EXISTS card_no_update BEFORE UPDATE ON cards BEGIN SELECT 
 CREATE TRIGGER IF NOT EXISTS card_no_delete BEFORE DELETE ON cards BEGIN SELECT RAISE(ABORT,'immutable opening'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'immutable audit'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'immutable audit'); END;
+
+-- Checkout metadata never changes the imported balance or the amount posted to a card.
+CREATE TABLE IF NOT EXISTS sale_context (
+    debit_id INTEGER PRIMARY KEY REFERENCES debits(id),
+    store TEXT NOT NULL, business_day TEXT NOT NULL, bill TEXT NOT NULL,
+    payment_store TEXT NOT NULL, ticket_total INTEGER NOT NULL CHECK(ticket_total>0),
+    outside INTEGER NOT NULL CHECK(outside>=0)
+);
+CREATE INDEX IF NOT EXISTS ticket_lookup ON sale_context(store,business_day,bill);
+CREATE TABLE IF NOT EXISTS receipt_checks (
+    debit_id INTEGER PRIMARY KEY REFERENCES debits(id), signature TEXT NOT NULL,
+    checked_by INTEGER NOT NULL REFERENCES staff(id), checked_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS receipt_owners (
+    order_key TEXT PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id)
+);
+CREATE TABLE IF NOT EXISTS refund_balances (
+    credit_id INTEGER PRIMARY KEY REFERENCES credits(id),
+    available INTEGER NOT NULL CHECK(available>=0)
+);
+CREATE INDEX IF NOT EXISTS credit_order ON credits(debit_id);
+CREATE INDEX IF NOT EXISTS supplement_order ON debits(root_id);
+-- Attribute returns to the most recent supplement first. Each posting stays nonnegative.
+CREATE VIEW IF NOT EXISTS posted_amounts AS
+    SELECT d.id, min(d.amount,max(0,
+      COALESCE((SELECT sum(c.amount) FROM credits c WHERE c.debit_id=coalesce(d.root_id,d.id)),0)
+      -COALESCE((SELECT sum(x.amount) FROM debits x WHERE x.root_id=coalesce(d.root_id,d.id) AND x.id>d.id),0)
+    )) AS returned
+    FROM debits d;
 COMMIT;

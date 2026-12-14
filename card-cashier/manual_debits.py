@@ -58,7 +58,7 @@ def meta_values(meta):
 
 
 def post(db, admin, card, order_key, fingerprint, amount, lines,
-         evidence_type, evidence_ref, reason, funding=None, meta=None):
+         evidence_type, evidence_ref, reason, funding=None, meta=None, external_paid=0):
     """Post one receipt-backed debit inside the caller's transaction.
 
     ``funding`` is auto-selected when omitted: principal first, gift only when
@@ -99,7 +99,7 @@ def post(db, admin, card, order_key, fingerprint, amount, lines,
         db.execute("INSERT INTO manual_debit_meta(order_key,bill_no,hand_tag,room,technician,payment_label,note) "
                    "VALUES(?,?,?,?,?,?,?)", (order_key, *metadata))
     debit_id = cashier.record(db, card, admin["id"], order_key, fingerprint, amount, lines,
-                              gift=gift, external_paid=0)
+                              gift=gift, external_paid=external_paid)
     cashier.audit(db, admin["id"], "manual_gift_debit", json.dumps(
         {"order_key": order_key, "card_id": card["id"], "amount": amount,
          "funding": funding, "evidence_type": evidence_type, "evidence_ref": evidence_ref,

@@ -68,6 +68,19 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(self.messages[-1][0], self.phone)
         return {**body, "challenge": response.json["challenge"], "code": self.messages[-1][1]}
 
+    def test_sms_partial_principal_keeps_full_price_and_other_payment(self):
+        body = dict(self.charge_body(), items=[dict(sku="crew", qty=1, extra=0)], funding="principal",
+                    external_paid=19990, ticket=dict(store="Store A", payment_store="Store B", number="Test-001"))
+        del body["verified"]
+        challenge = self.post(self.client, "debit-code", body, self.ct)
+        self.assertEqual(challenge.status_code, 200, challenge.json)
+        proof = dict(body, verified=True, code=self.messages[-1][1], challenge=challenge.json["challenge"])
+        paid = self.post(self.client, "debits", proof, self.ct)
+        self.assertEqual(paid.status_code, 200, paid.json)
+        self.assertEqual((paid.json["amount"], paid.json["external_paid"], paid.json["after"]), (60000, 19990, 0))
+        found = self.client.get("/card/api/history?q=test-001", base_url="https://store.test").json
+        self.assertEqual([r["id"] for r in found["items"]], [paid.json["id"]])
+
     def test_report_only_ticket_keeps_original_payment_and_invalidates_on_revision(self):
         paid = self.post(self.client, "debits", self.authorized(), self.ct).json
         ids = [paid["id"]]
@@ -450,10 +463,24 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(refunded.status_code, 200, refunded.json)
         self.assertEqual(refunded.json, {"status": "approved", "delta": -7990})
         self.assertEqual((totals()["services"], totals()["amount"]), (2, 37970))
+        summary = self.manager.get("/card/api/history", base_url="https://store.test").json["summary"]
+        self.assertEqual((summary["principal_debit"],summary["refunds"],summary["amount"]),(37970,7990,37970))
         with cashier.read(self.state) as db:
             self.assertEqual(db.execute("SELECT sum(amount) FROM debits").fetchone()[0], 45960)
             self.assertEqual(db.execute("SELECT sum(amount) FROM credits").fetchone()[0], 7990)
             self.assertEqual(db.execute("SELECT available FROM principal_balances WHERE id=1").fetchone()[0], 22030)
+        cancel = self.post(self.client,"requests",dict(payload,items=[],base_revision=lower["id"]),self.ct)
+        self.assertEqual(cancel.status_code,200,cancel.json)
+        approved = self.post(self.manager,"review",dict(decision,id=cancel.json["id"]),self.mt)
+        self.assertEqual(approved.json["delta"],-37970)
+        history = self.manager.get("/card/api/history",base_url="https://store.test").json
+        self.assertEqual(history["summary"]["amount"],0)
+        self.assertEqual(history["summary"]["principal_debit"],0)
+        self.assertEqual([r["effective_amount"] for r in history["items"]],[0,0])
+        printed = self.manager.get("/card/api/receipts/1/print",base_url="https://store.test").get_data(as_text=True)
+        self.assertIn("¥0.00",printed)
+        self.assertIn("更正后余额</dt><dd>¥600.00",printed)
+        self.assertNotIn("¥-79.90",printed)
 
     def test_access_unknown_cards_and_unconfirmed_source(self):
         payload = self.charge_body()

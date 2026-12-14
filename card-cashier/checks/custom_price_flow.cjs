@@ -95,9 +95,11 @@ async function run(origin, width) {
     await button(row("basket", "肩颈护理 ¥25.51"), "移除项目").click();
     assert.equal(await row("basket", "肩颈护理 ¥25.50").count(), 1);
     await button(id("basket"), "增加修脚30分钟份数").click();
-    const mix = id("basket").getByLabel("修脚30分钟 排钟和点钟份数");
+    const mix = id("basket").getByLabel("修脚30分钟点钟份数");
     await mix.selectOption("1");
     assert.equal(await mix.inputValue(), "1");
+    await id("basket").getByLabel("修脚30分钟选钟份数").selectOption("1");
+    assert((await id("basket").innerText()).includes("点钟 1 份，选钟 1 份"));
     await button(id("basket"), "减少修脚30分钟份数").click();
     assert.equal(await button(id("basket"), "修脚30分钟 未记录").getAttribute("aria-pressed"), "true");
     await button(id("basket"), "修脚30分钟 点钟").click();

@@ -67,7 +67,19 @@ def validate(ticket, originals_by_id):
     return True
 
 
-def load(db, state, where, args):
+def check_token(db, debit_id):
+    record = originals(db, [debit_id]).get(debit_id)
+    if not record or not record["sha256"]:
+        return None
+    return signature(record)
+
+
+def checked(db, debit_id, token):
+    return bool(token and db.execute(
+        "SELECT 1 FROM receipt_checks WHERE debit_id=? AND signature=?", (debit_id, token)).fetchone())
+
+
+def load(db, state, where, args, warnings=None):
     try:
         tickets = json.loads((state / FILENAME).read_text(encoding="utf-8"))
         ids = [i for ticket in tickets for i in ticket["ids"]]
@@ -81,7 +93,11 @@ def load(db, state, where, args):
                 reviews.update((i, public) for i in ticket["ids"])
         return reviews
     except FileNotFoundError:
+        if warnings is not None:
+            warnings.append("未加载历史票面补录，仅按原单统计。")
         return {}
     except (OSError, TypeError, ValueError, KeyError):
+        if warnings is not None:
+            warnings.append("历史票面补录读取异常，当前按原单统计，请核对备份。")
         logging.getLogger(__name__).error("Invalid receipt supplement. Using original sales.")
         return {}

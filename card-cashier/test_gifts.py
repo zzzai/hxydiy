@@ -173,8 +173,10 @@ class GiftTests(unittest.TestCase):
         self.assertEqual(summary["members"], 1)
         self.assertEqual(summary["principal_debit"], 0)
         self.assertEqual(summary["gift_debit"], receipt["amount"])
-        self.assertEqual(summary["remaining_principal"], total_principal)
-        self.assertEqual(summary["remaining_gift"], total_gift)
+        self.assertNotIn("remaining_principal", summary)
+        self.assertNotIn("remaining_gift", summary)
+        admin = self.clients["boss"][0].get("/card/api/history", base_url="https://store.test").json["summary"]
+        self.assertEqual((admin["remaining_principal"], admin["remaining_gift"]), (total_principal, total_gift))
 
     def test_customer_proof_cannot_move_to_another_member_and_concurrent_retries_debit_once(self):
         import concurrent.futures

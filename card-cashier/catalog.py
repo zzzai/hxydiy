@@ -56,9 +56,11 @@ def calculate(items, *, previous_lines=()):
         fields = {"sku", "qty", "extra"}
         if isinstance(item, dict) and item.get("sku") == CUSTOM_SKU:
             fields.add("amount_fen")
-            fields.update(item.keys() & {"description", "line_id", "kind", "units"})
+            fields.update(item.keys() & {"description", "line_id", "kind", "units", "waived_fen"})
         if isinstance(item, dict) and "named_qty" in item:
             fields.add("named_qty")
+            if "selected_qty" in item:
+                fields.add("selected_qty")
         if not isinstance(item, dict) or set(item) != fields:
             raise RuleError("项目格式有误，请重新选择")
         sku, qty, extra = item["sku"], item["qty"], item["extra"]
@@ -76,7 +78,7 @@ def calculate(items, *, previous_lines=()):
         service = CATALOG[sku]
         if sku == CUSTOM_SKU:
             amount = item["amount_fen"]
-            if qty != 1 or extra != 0 or type(amount) is not int or not 1 <= amount <= MAX_AMOUNT_FEN:
+            if qty != 1 or extra != 0 or type(amount) is not int or not (0 if item.get("kind") == "product" else 1) <= amount <= MAX_AMOUNT_FEN:
                 raise RuleError("请为自定义项目输入大于零、精确到分的金额")
             service = {**service, "price": amount}
             if "kind" in item:
@@ -88,7 +90,12 @@ def calculate(items, *, previous_lines=()):
                 if type(units) is not int or not 1 <= units <= 999:
                     raise RuleError("请填写产品件数，范围为 1 到 999")
                 service["units"] = units
-            elif "units" in item:
+                if "waived_fen" in item:
+                    waived = item["waived_fen"]
+                    if type(waived) is not int or not 0 < waived <= MAX_AMOUNT_FEN:
+                        raise RuleError("请核对餐券折免金额")
+                    service["waived_fen"] = waived
+            elif "units" in item or "waived_fen" in item:
                 raise RuleError("只有产品可以填写件数")
             if "line_id" in item:
                 service["line_id"] = item["line_id"]
@@ -107,7 +114,12 @@ def calculate(items, *, previous_lines=()):
                 raise RuleError("只有服务项目可以记录排钟和点钟")
             if type(named) is not int or not 0 <= named <= qty:
                 raise RuleError("点钟份数不能超过本项服务份数")
+            selected = item.get("selected_qty", 0)
+            if type(selected) is not int or not 0 <= selected <= qty - named:
+                raise RuleError("点钟和选钟合计不能超过服务份数")
             service = {**service, "named_qty": named}
+            if selected:
+                service["selected_qty"] = selected
         if extra and not service["extra_price"]:
             raise RuleError("该项目没有加钟价格")
         seen.add(key)

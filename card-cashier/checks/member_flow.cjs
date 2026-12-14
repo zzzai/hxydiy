@@ -142,7 +142,7 @@ async function run(origin, width) {
     assert.equal(await id("profile-fields").textContent(), "");
     await exactCard();
     assert((await id("member").innerText()).includes("原卡号 000010001"));
-    assert.equal(await pair("登记手机号").innerText(), "13900001234");
+    assert.equal(await pair("登记手机号").innerText(), "139****1234");
     assert.equal(await pair("性别").innerText(), "原表未填");
     assert.equal(await pair("卡号").innerText(), "000010001");
     assert.equal(await pair("赠送金余额").innerText(), "70.00");
