@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import cashier
 import catalog
+import receipt_scan
 import receipt_match as match
 from test_manual_sales import CashierHttpCase
 
@@ -14,13 +15,41 @@ def line(name, mode, value=0, minutes=None, qty=1, tech="101", discount=0):
     return dict(name=name, mode=mode, minutes=minutes, due=value+discount, paid=value, qty=qty, tech=tech)
 
 
-def photo(lines, **fields):
+def photo(lines, /, **fields):
     return match.extract(dict(dict(document="store", bill_no="000123", room="R1", payment_label="付款店",
                                    hand_tag="A1", confidence="high", warnings=[], lines=lines,
                                    due_cents=sum(x["due"] for x in lines), total_cents=sum(x["paid"] for x in lines)), **fields))
 
 
 class PhotoTests(unittest.TestCase):
+    def test_retake_only_for_unusable_photos(self):
+        items = [line("修脚", "点", 7990, 30)]
+        for fields, word in [
+                (dict(photo_issue="blur"), "模糊"), (dict(photo_issue="glare"), "反光"),
+                (dict(photo_issue="multiple"), "多张"), (dict(photo_issue="cropped"), "拍全"),
+                (dict(document="card"), "消费小票"), (dict(bill_no=""), "票头"),
+                (dict(lines=[]), "明细"), (dict(total_cents=None), "合计"),
+                (dict(lines=[dict(items[0], qty=None)]), "数量"),
+                (dict(warnings=["商品名"]), "商品名称"), (dict(warnings=["技师"]), "对焦")]:
+            with self.subTest(fields=fields):
+                self.assertIn(word, match.retake_reason(photo(items, **fields)))
+        self.assertFalse(match.retake_reason(photo(items, photo_issue="clear", total_cents=1)))
+        self.assertFalse(match.retake_reason(photo(items)))
+        with self.assertRaisesRegex(match.Difference, "模糊"):
+            match.evaluate({}, photo(items, photo_issue="blur", warnings=["商品名"]))
+
+    def test_provider_failure_is_not_a_bad_photo(self):
+        with patch("receipt_scan.urllib.request.urlopen") as request:
+            response = request.return_value.__enter__.return_value
+            response.read.return_value = b"invalid json"
+            with self.assertRaises(catalog.RuleError) as error:
+                receipt_scan.scan(bytes.fromhex("ffd8ff00"), "synthetic-key")
+            self.assertEqual(error.exception.status, 503)
+            response.read.return_value = json.dumps({"choices":[{"message":{"content":json.dumps(
+                dict(document="unclear", photo_issue="glare", lines=[], confidence="low"))}}]}).encode()
+            result = receipt_scan.scan(bytes.fromhex("ffd8ff00"), "synthetic-key")
+            self.assertIn("反光", match.retake_reason(result["detail"]))
+
     def test_clocks_products_and_charges_must_agree(self):
         basket, _ = catalog.calculate([dict(sku="advanced70",qty=2,extra=1)])
         items = [line("高级国医","排",25990,70),line("高级国医","选",25990,70,tech="102"),
@@ -63,13 +92,33 @@ class PhotoTests(unittest.TestCase):
 class UploadTests(CashierHttpCase):
     def upload(self, user, order, detail, image=b"\x89PNG\r\n\x1a\ntest"):
         client, csrf = self.users[user]
-        with patch("receipt_storage.upload") as storage, patch("receipt_scan.scan", return_value={"detail":detail}):
+        with patch("receipt_storage.upload") as storage, patch("receipt_scan.scan") as scan:
+            if isinstance(detail, Exception):
+                scan.side_effect = detail
+            else:
+                scan.return_value = {"detail":detail, "bill_no":"000123", "total_cents":7990}
             res = client.post("/card/api/receipts/scan",base_url=self.origin,
                               data=dict(key=order,receipt=(io.BytesIO(image),"ticket.png")),
                               headers={"Origin":self.origin,"X-Card-CSRF":csrf})
-            if res.status_code!=200:
+            if res.status_code!=200 or res.json.get("retained"):
                 storage.assert_not_called()
             return res
+
+    def test_first_blurred_photo_and_unavailable_service(self):
+        key = str(uuid.uuid4())
+        res = self.upload("till", key, photo([], photo_issue="blur"))
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("模糊", res.json["retake_reason"])
+        self.assertNotIn("total_cents", res.json)
+        self.assertNotIn("bill_no", res.json)
+        self.assertIn("image_url", res.json)
+        unavailable = catalog.RuleError("Unavailable", 503)
+        for target in (key, str(uuid.uuid4())):
+            res = self.upload("till", target, unavailable)
+            self.assertTrue(res.json["unavailable"])
+            self.assertNotIn("retake_reason", res.json)
+            self.assertEqual(res.json.get("retained", False), target == key)
+        self.assertEqual(self.get("boss","history").json["items"], [])
 
     def test_upload_before_post_and_after_post_uses_one_safe_projection(self):
         key=str(uuid.uuid4())
@@ -87,6 +136,11 @@ class UploadTests(CashierHttpCase):
         report=self.get("boss","history").json
         item=report["items"][0]
         self.assertTrue(item["reviewed"])
+        blurred = photo(lines, photo_issue="cropped")
+        res = self.upload("till",key,blurred,bytes.fromhex("ffd8ff01"))
+        self.assertTrue(res.json["retained"])
+        self.assertIn("拍全", res.json["retake_reason"])
+        self.assertEqual(self.get("boss","history").json["items"][0]["receipt_review"],item["receipt_review"])
         self.assertEqual(item["receipt_review"]["room"],"R1")
         printed=self.get("till","receipts/1/print").get_data(as_text=True)
         self.assertIn("点钟 1 份",printed)
@@ -105,6 +159,7 @@ class UploadTests(CashierHttpCase):
         self.assertEqual(self.upload("other",key,detail).status_code,404)
         response=self.upload("till",key,photo([line("洗脸","点",7990,30)]),b"\x89PNG\r\n\x1a\nnew")
         self.assertFalse(response.json["matched"])
+        self.assertNotIn("retake_reason",response.json)
         record=self.get("boss","history?receipt=unreviewed").json["items"][0]
         self.assertIn("项目",record["receipt_issue"])
         self.assertNotIn("receipt_review",record)

@@ -67,7 +67,22 @@ async function run(origin, width) {
     await id("gift-informed").check();
     await id("admin-manual-open").click();
     await evidence(one,"B-22");
-    await id("admin-receipt-file").setInputFiles({name:"slip.png",mimeType:"image/png",buffer:Buffer.from([137,80,78,71,13,10,26,10,12])});
+    const slip = n => ({name:"slip.png",mimeType:"image/png",buffer:Buffer.from([137,80,78,71,13,10,26,10,n])});
+    async function upload(station, button, n) {
+      const picker=station.page.waitForEvent("filechooser");
+      await button.click();
+      await (await picker).setFiles(slip(n));
+    }
+    await id("admin-receipt-file").setInputFiles(slip(11));
+    await id("retake-dialog").getByText(/票面文字模糊/).waitFor();
+    assert.equal(await id("admin-room").inputValue(),"");
+    assert.equal(await id("admin-evidence-ref").inputValue(),"B-22");
+    assert(await id("scan-difference").isHidden());
+    assert(await id("retake-dialog").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await id("retake-now").innerText(),"重新上传小票");
+    await upload(one,id("retake-now"),12);
+    await id("retake-dialog").waitFor({state:"hidden"});
+    assert.equal(await id("admin-reason").inputValue(),"合成订单已核对");
     await id("admin-scan-status").getByText(/照片已上传/).waitFor();
     let posts=0;
     await page.route("**/api/manual-debits",async route=>{
@@ -91,8 +106,38 @@ async function run(origin, width) {
     await admin.page.reload();
     await admin.id("tab-history").click();
     await record.getByText("AI 已核对",{exact:true}).waitFor();
+    const earlier=admin.page.locator('[data-receipt-id="1"]');
+    await upload(admin,earlier.getByText("补传小票"),11);
+    await admin.id("retake-dialog").getByText(/不会重复扣款/).waitFor();
+    await admin.id("retake-later").click();
+    await earlier.getByText(/票面文字模糊/).waitFor();
+    await upload(admin,earlier.getByText("重新上传小票"),11);
+    await admin.id("retake-dialog").getByText(/已保留原图/).waitFor();
+    await admin.page.keyboard.press("Escape");
+    await admin.id("retake-dialog").waitFor({state:"hidden"});
     await admin.id("history-unreviewed").click();
     await record.waitFor({state:"detached"});
+    // Hold the scan response until the sale has finished.
+    await sale(two,"000010002","70");
+    let release, scanned;
+    const delayed = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { scanned = resolve; });
+    await two.page.route("**/api/receipts/scan", async route => {
+      const response = await route.fetch();
+      scanned();
+      await delayed;
+      await route.fulfill({response});
+    }, {times:1});
+    await upload(two,two.id("checkout-upload-receipt"),13);
+    await started;
+    await two.id("admin-manual-open").click();
+    await evidence(two,"A-11");
+    await submit(two);
+    await two.id("receipt").getByText("已扣款 ¥70.00").waitFor();
+    release();
+    await two.id("retake-dialog").getByText(/不会重复扣款/).waitFor();
+    await two.id("retake-later").click();
+    await two.page.locator('article[data-receipt-id="3"]').getByText(/票面文字模糊/).waitFor();
     assert.deepEqual(errors,[]);
     console.log(width+" PASS: split source race, staff handoff, lost response and daily close.");
   } finally { await browser.close(); }

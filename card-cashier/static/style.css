@@ -441,20 +441,20 @@ summary {
 #custom-project {
   margin-top: 12px;
 }
-#custom-dialog {
+#custom-dialog, #retake-dialog {
   width: min(360px, calc(100% - 24px));
   padding: 22px;
   border: 1px solid var(--line);
   border-radius: 12px;
   color: inherit;
 }
-#custom-dialog::backdrop {
+#custom-dialog::backdrop, #retake-dialog::backdrop {
   background: rgba(16, 33, 27, 0.45);
 }
 #custom-dialog input + label {
   margin-top: 12px;
 }
-#custom-dialog h2 {
+#custom-dialog h2, #retake-dialog h2 {
   margin-top: 0;
 }
 #custom-added {

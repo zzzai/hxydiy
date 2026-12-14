@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261214-ai1" />
-    <script src="/card/assets/app.js?v=20261214-ai1" defer></script>
-    <script src="/card/assets/manual.js?v=20261214-ai1" defer></script>
-    <script src="/card/assets/claims.js?v=20261214-ai1" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261214-retake1" />
+    <script src="/card/assets/app.js?v=20261214-retake1" defer></script>
+    <script src="/card/assets/manual.js?v=20261214-retake1" defer></script>
+    <script src="/card/assets/claims.js?v=20261214-retake1" defer></script>
   </head>
   <body>
     <header>
@@ -337,8 +337,8 @@
                   <div class="manual-grid">
                     <section class="manual-section">
                       <h3>1. 上传小票</h3>
-                      <label>选择门店结账单，拍照后自动识别
-                        <input id="admin-receipt-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" />
+                      <label>选择门店结账单照片，上传后自动识别
+                        <input id="admin-receipt-file" type="file" accept="image/jpeg,image/png,image/webp" />
                       </label>
                       <button type="button" class="soft wide" id="admin-receipt-scan">重新识别</button>
                       <p id="admin-scan-status" role="status" hidden></p>
@@ -540,6 +540,16 @@
         </section>
       </section>
     </main>
+    <dialog id="retake-dialog" aria-labelledby="retake-title" aria-describedby="retake-reason retake-hint retake-state">
+      <h2 id="retake-title">请重拍门店结账单</h2>
+      <p id="retake-reason" class="attention"></p>
+      <p id="retake-hint">请铺平小票，避开反光，拍全四角、单号、项目和合计，再上传新照片。</p>
+      <p id="retake-state" class="muted"></p>
+      <div class="actions">
+        <button type="button" class="primary" id="retake-now" autofocus>重新上传小票</button>
+        <button type="button" class="quiet" id="retake-later">稍后补拍</button>
+      </div>
+    </dialog>
     <dialog id="custom-dialog" aria-labelledby="custom-title">
       <form id="custom-form" novalidate>
         <h2 id="custom-title">自定义项目 / 产品</h2>

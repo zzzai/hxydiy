@@ -388,11 +388,19 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         except RuleError as exc:
             if exc.status not in (503, 422):
                 raise
-            result = {"warnings": ["照片已保存，暂未识别到清晰明细，请核对原图。"], "confidence": "low"}
+            result = {"warnings": ["识别服务暂不可用，请稍后重试或手工核对。"], "confidence": "low"}
+            if exc.status == 422:
+                result["detail"] = receipt_match.extract({})
         detail = result.pop("detail", None)
+        reason = receipt_match.retake_reason(detail) if detail else ""
+        if reason:
+            result = {"retake_reason": reason, "warnings": [reason], "confidence": "low"}
+        if not detail:
+            result["unavailable"] = True
+        retain = bool(previous[0] and (reason or not detail))
         ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[kind]
         object_key = "card-receipts/" + time.strftime("%Y%m%d") + "/" + key + "-" + sha + ext
-        if previous[0] != sha:
+        if not retain and previous[0] != sha:
             receipt_storage.upload(object_key, data, receipt_scan.MIME[kind])
         with cashier.write(state) as tx:
             if not tx.execute("SELECT 1 FROM sessions t JOIN staff s ON s.id=t.staff_id WHERE t.token=? "
@@ -402,6 +410,9 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             receipt_access(tx, staff, key)
             if tuple(receipt_version(tx, key)) != previous:
                 raise RuleError("已有新图片或更正，请刷新后再核对", 409)
+            if retain:
+                # Recheck access and scan version even for a rejected replacement.
+                return {**result, "retained": True, "key": key}
             if previous[0] != sha:
                 tx.execute("INSERT INTO receipt_scans(order_key,sha256,mime,created) VALUES(?,?,?,?) "
                            "ON CONFLICT(order_key) DO UPDATE SET sha256=excluded.sha256,mime=excluded.mime,created=excluded.created",

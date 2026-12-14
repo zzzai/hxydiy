@@ -27,6 +27,9 @@ def synthetic_photo(image):
         confidence="high", warnings=[], due_cents=5000, total_cents=5000,
         lines=[dict(name="测试消费",mode="选",tech="100",minutes=None,qty=1,paid=5000,due=5000),
                dict(name="测试茶水",mode="商品",qty=2,paid=0,due=0)]))
+    if image[-1] in (11, 13):
+        detail["photo_issue"] = "blur"
+        return dict(bill_no="BLURRED", total_cents=1, room="Unknown", detail=detail)
     return dict(bill_no="B-22", total_cents=5000, detail=detail)
 
 
@@ -70,7 +73,7 @@ def run(width, scenario):
                     command.append(scenario)
                 subprocess.run(command, env=os.environ, check=True, timeout=150)
             with cashier.read(state) as db:
-                expected = {"settlement_flow": (2,65000), "operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (2, 45960),
+                expected = {"settlement_flow": (3,72000), "operations_flow": (2, 33980), "member_flow": (2, 57960), "manual_flow": (2, 45960),
                             "claim_phone_flow": (1, 7990), "recovery_flow": (1, 7990), "custom_price_flow": (1, 11774), "gift_flow": (2, 30000)}[scenario]
                 assert tuple(db.execute("SELECT COUNT(*), SUM(amount) FROM debits").fetchone()) == expected
                 phones = {"settlement_flow": [], "operations_flow": ["13900001234"] * 3, "member_flow": ["13911111234", "13900001234"],

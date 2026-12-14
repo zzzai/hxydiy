@@ -38,9 +38,11 @@ def extract(raw):
     document = text(raw.get("document"))
     local_id = raw.get("local_id")
     detail = dict(document=document if document in ("card", "store") else "unclear",
+                  photo_issue=text(raw.get("photo_issue"), 12),
                   local_id=text(str(local_id or ""), 20), day=text(raw.get("day"), 10),
                   bill=text(raw.get("bill_no"), 80), room=text(raw.get("room"), 40),
                   hand_tag=text(raw.get("hand_tag"), 40), payment=text(raw.get("payment_label"), 40),
+                  obscured=bool(raw.get("warnings")),
                   high=raw.get("confidence") == "high" and not raw.get("warnings"),
                   products_only=raw.get("confidence") in ("high","medium") and raw.get("warnings") == ["商品名"],
                   due=integer(raw.get("due_cents")), paid=integer(raw.get("total_cents")), lines=[])
@@ -56,6 +58,34 @@ def extract(raw):
             minutes=integer(row.get("minutes"), 999), tech=tech if re.fullmatch(r"[A-Za-z0-9-]{1,10}", tech) else "",
             due=integer(row.get("due")), paid=integer(row.get("paid"))))
     return detail
+
+
+def retake_reason(data):
+    """Only photo quality and missing receipt evidence can prompt a retake."""
+    if data["document"] == "card":
+        return "只拍到了消费小票，请补拍印有技师、钟类和实收的门店结账单。"
+    reason = {
+        "blur": "票面文字模糊，请等相机对焦后再拍。",
+        "cropped": "票面没有拍全，请露出单号、所有项目和底部合计。",
+        "glare": "票面有反光，请避开灯光直射，拍清被遮住的文字。",
+        "multiple": "照片里有多张结账单，请单独拍摄本单。",
+    }.get(data.get("photo_issue"))
+    if reason:
+        return reason
+    if data["document"] != "store" or not data["lines"]:
+        return "没有看清门店结账单的项目明细，请把整张票拍清楚。"
+    if not data["bill"]:
+        return "票头的结账单号看不清，请拍全票头。"
+    if data["paid"] is None or data["due"] is None:
+        return "票底合计看不清，请拍清应收和实收金额。"
+    if any(not x["qty"] or x["paid"] is None or x["due"] is None or
+           (not x["name"] and x["mode"] != "商品") for x in data["lines"]):
+        return "有项目、数量或金额看不清，请拍清每一行明细。"
+    if data.get("products_only") or any(not x["name"] for x in data["lines"]):
+        return "部分商品名称看不清，请拍清商品明细。"
+    if not data["high"] and (data.get("photo_issue") != "clear" or data.get("obscured")):
+        return "票面有看不清的内容，请对焦后重新拍摄。"
+    return ""
 
 
 def path(state, key, digest):
@@ -159,6 +189,10 @@ def project(basket, data):
 
 
 def evaluate(row, data):
+    # Historical scans predate the photo-quality signal.
+    reason = retake_reason(data) if "photo_issue" in data else ""
+    if reason and not (data.get("products_only") and data.get("photo_issue") in ("", "clear")):
+        raise Difference("请重拍门店结账单。" + reason)
     if data["document"] == "store":
         bill = settlements.number(data["bill"])
         if not settlements.valid_bill(bill) or (row["bill"] and bill != settlements.number(row["bill"])):

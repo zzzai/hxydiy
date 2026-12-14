@@ -767,6 +767,7 @@ function moveTicket(manual) {
   $(manual ? "ticket-manual" : "ticket-panel").append($("ticket-fields"));
 }
 function clearEvidence() {
+  dismissRetake();
   moveTicket(false);
   for (const id of ["admin-evidence-ref", "admin-hand-tag", "admin-room", "admin-technician",
                     "admin-payment-label", "admin-note", "admin-reason", "admin-receipt-file", "ticket-total"])
@@ -1044,6 +1045,8 @@ async function showSelectedMember(selection, c) {
 function receiptView(r) {
   resetSale(true);
   const box = el("div", undefined, "receipt-banner");
+  box.dataset.orderKey = r.request_key;
+  box.dataset.postedId = r.id;
   box.append(
     el("strong", "已扣款 " + money(r.amount)),
     el("span", (fundingText(r) || r.funding_source || "扣款") + "　·　扣后余额 " + money(r.after)),
@@ -1219,6 +1222,28 @@ async function sendSaleCode() {
     }
   }
 }
+function dismissRetake() {
+  const dialog = $("retake-dialog");
+  dialog.oncancel = $("retake-now").onclick = $("retake-later").onclick = null;
+  if (dialog.open) dialog.close();
+}
+function promptRetake(data, choose, done) {
+  const dialog = $("retake-dialog");
+  $("retake-reason").textContent = data.retake_reason;
+  $("retake-state").textContent = (data.retained ? "已保留原图。" : "这张照片已保存，待核对。") +
+    (done ? "本单已入账，补传不会重复扣款。" : "本单项目和金额保持不变。");
+  $("retake-later").textContent = data.retained ? "保留原图" : "稍后补拍";
+  dialog.oncancel = $("retake-later").onclick = () => {
+    dismissRetake();
+    if (done) done(data);
+  };
+  // Keep the prompt open if the user cancels the browser file picker.
+  $("retake-now").onclick = choose;
+  if (!dialog.open) dialog.showModal();
+}
+function scanUnavailable(data) {
+  return (data.retained ? "已保留原图。" : "照片已上传。") + data.warnings[0];
+}
 async function scanReceipt() {
   if (!["admin", "cashier"].includes(ui.user?.role) || !ui.member || !ui.cart.size || ui.busy) return;
   const file = $("admin-receipt-file").files?.[0];
@@ -1248,6 +1273,13 @@ async function scanReceipt() {
     if (!response.ok || data.error) throw new Error(data.error || "识别失败");
     if (!sameUpload()) return;
     ui.scanned = scanKey;
+    if (data.retake_reason || data.unavailable) {
+      $("admin-scan-status").classList.add("mismatch");
+      if (data.unavailable) return status(scanUnavailable(data));
+      status((data.retained ? "已保留原图。" : "") + "请重拍门店结账单。" + data.retake_reason);
+      if ($("admin-manual").open) promptRetake(data, () => $("admin-receipt-file").click());
+      return;
+    }
     ui.scanTotal = data.total_cents || 0;
     ui.paid = 0;
     $("difference-confirm").checked = false;
@@ -1274,13 +1306,20 @@ async function scanReceipt() {
   }
 }
 function pickReceipt(orderKey, done) {
+  const { user, tab, revision, historySeq } = ui;
+  const current = () => user === ui.user && tab === ui.tab && revision === ui.revision &&
+    (done ? historySeq === ui.historySeq : orderKey === ui.order);
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/jpeg,image/png,image/webp";
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
-    if (!file) return;
-    if (file.size > 8 * 1024 * 1024) return notify("小票照片不能超过 8 MB");
+    if (!file || !current()) return;
+    if (file.size > 8 * 1024 * 1024) {
+      if ($("retake-dialog").open) $("retake-reason").textContent = "照片超过 8 MB，请选择更小的图片。";
+      return notify("小票照片不能超过 8 MB");
+    }
+    dismissRetake();
     const form = new FormData();
     form.append("receipt", file);
     form.append("key", orderKey);
@@ -1291,12 +1330,23 @@ function pickReceipt(orderKey, done) {
         headers: { "X-Card-CSRF": ui.csrf }, body: form,
       });
       const data = await response.json().catch(() => ({ error: "上传失败" }));
+      if (!current()) {
+        // A slow scan can finish after the same order has been posted.
+        const banner = $("receipt").firstElementChild;
+        if (done || user !== ui.user || ui.tab !== "sale" || banner?.dataset.orderKey !== orderKey) return;
+        done = () => openTab("history", Number(banner.dataset.postedId));
+      }
       if (!response.ok || data.error) throw new Error(data.error || "上传失败");
-      notify(data.matched ? "已自动核对，票面明细已记入统计。" :
+      if (data.retake_reason) {
+        notify("请重拍门店结账单。" + data.retake_reason);
+        promptRetake(data, () => pickReceipt(orderKey, done), done);
+        return;
+      }
+      notify(data.unavailable ? scanUnavailable(data) : data.matched ? "已自动核对，票面明细已记入统计。" :
         data.issue || data.warnings?.[0] || "小票已上传，结账后自动核对。");
       if (done) done(data);
     } catch (err) {
-      notify(err.message || "小票上传失败");
+      if (current()) notify(err.message || "小票上传失败");
     }
   });
   input.click();
@@ -1924,7 +1974,7 @@ async function historyPage(append) {
         ticket?.partial ? "部分已匹配" : "待核对";
       actions.append(link, el("span", label, checked ? "record-verified" : "record-pending"));
       if (!checked && !x.parent)
-        actions.append(button("重拍结账单", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
+        actions.append(button("重新上传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
       if (x.check_token && !checked)
         actions.append(button("核对完成", async () => {
           if (!window.confirm("已核对原票、卡尾号、金额和项目？此操作仅标记复核状态。")) return;
@@ -2600,8 +2650,8 @@ on("admin-manual-open", "click", () => {
 });
 $("admin-manual").addEventListener("close", () => moveTicket(false));
 $("admin-receipt-file").addEventListener("change", () => {
+  dismissRetake();
   ui.scanned = null;
-  ui.scanTotal = 0;
   $("admin-receipt-scan").disabled = false;
   inlineStatus("admin-scan-status");
   if ($("admin-receipt-file").files.length) scanReceipt();
