@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261209b" />
-    <script src="/card/assets/app.js?v=20261209b" defer></script>
-    <script src="/card/assets/manual.js?v=20261209b" defer></script>
-    <script src="/card/assets/claims.js?v=20261209b" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261214-retake1" />
+    <script src="/card/assets/app.js?v=20261214-retake1" defer></script>
+    <script src="/card/assets/manual.js?v=20261214-retake1" defer></script>
+    <script src="/card/assets/claims.js?v=20261214-retake1" defer></script>
   </head>
   <body>
     <header>
@@ -19,7 +19,7 @@
         </div>
         <div id="account" hidden>
           <span id="account-name"></span> <button class="quiet" id="show-password">改密</button
-          ><button class="quiet" id="logout">退出</button>
+          ><button class="quiet" id="logout">交班退出</button>
         </div>
       </div>
     </header>
@@ -129,6 +129,17 @@
             <button type="button" class="soft" id="overview-claims">会员认领</button>
             <button type="button" class="soft" id="overview-requests">更正申请</button>
           </div>
+          <section class="handover">
+            <h2>交班对账</h2>
+            <div class="overview-actions">
+              <input type="date" id="shift-date" aria-label="交班日期">
+              <a id="shift-export" class="report-link" download>导出交班表</a>
+              <a class="report-link" href="/card/api/admin/closing" download>导出余额与待办</a>
+              <a id="shift-print" class="report-link" target="_blank" rel="noopener">打印交班表</a>
+            </div>
+            <p class="muted">按北京时间当天入账与退款，净扣已减去退回金额。另收与折免单列。</p>
+            <div id="shift-report" aria-live="polite"></div>
+          </section>
           <h2>最近扣款</h2>
           <div id="overview-recent"></div>
         </section>
@@ -248,7 +259,7 @@
                   <button type="button" data-group="small" aria-pressed="false">小项</button>
                 </div>
               </div>
-              <button type="button" id="custom-project" class="soft" hidden>＋ 添加自定义金额项目</button>
+              <button type="button" id="custom-project" class="soft" hidden>＋ 自定义项目 / 产品</button>
               <div id="sale-menu"></div>
             </section>
             <aside class="panel" id="checkout">
@@ -260,7 +271,7 @@
               <div id="totals" hidden>
                 <div class="total"><span>项目合计</span><strong id="sum"></strong></div>
                 <fieldset id="gift-checkout" hidden>
-                  <legend>使用本卡赠送金</legend>
+                  <legend id="funding-legend">使用本卡赠送金</legend>
                   <p id="gift-split" class="muted" aria-live="polite"></p>
                   <label class="checkline"><input type="checkbox" id="gift-informed" />店长知悉</label>
                   <label class="checkline" id="gift-other-row" hidden><input type="checkbox" id="gift-other" /><span id="gift-other-label"></span></label>
@@ -273,6 +284,22 @@
                   </p>
                   <button type="button" class="primary wide" id="checkout-claim">办理会员认领</button>
                   <button type="button" class="quiet wide" id="recheck-phone">刷新本卡核验状态</button>
+                </div>
+                <div id="ticket-home">
+                  <details id="ticket-panel" class="ticket-panel">
+                    <summary>门店与结账单号 · 同票分扣</summary>
+                    <div id="ticket-fields">
+                      <div class="manual-pair">
+                        <label>服务门店<input id="ticket-store" maxlength="40" placeholder="本次消费门店" /></label>
+                        <label>营业日<input id="ticket-day" type="date" /></label>
+                      </div>
+                      <label>结账单号<input id="admin-evidence-ref" maxlength="80" placeholder="门店原票单号" /></label>
+                      <label>付款门店<input id="admin-payment-label" maxlength="40" placeholder="票面代扣门店" /></label>
+                      <label>整票实收（元）<input id="ticket-total" inputmode="decimal" placeholder="整票一次结清可留空" /></label>
+                      <button id="ticket-check" class="soft" type="button">查已结金额 / 继续分扣</button>
+                      <p class="muted" id="ticket-status" role="status" hidden></p>
+                    </div>
+                  </details>
                 </div>
                 <div id="payment">
                   <p id="sms-instruction"></p>
@@ -310,24 +337,22 @@
                   <div class="manual-grid">
                     <section class="manual-section">
                       <h3>1. 上传小票</h3>
-                      <label>选择结账小票
-                        <input id="admin-receipt-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" />
+                      <label>选择门店结账单照片，上传后自动识别
+                        <input id="admin-receipt-file" type="file" accept="image/jpeg,image/png,image/webp" />
                       </label>
-                      <button type="button" class="soft wide" id="admin-receipt-scan">识别小票并填入</button>
+                      <button type="button" class="soft wide" id="admin-receipt-scan">重新识别</button>
                       <p id="admin-scan-status" role="status" hidden></p>
                     </section>
                     <section class="manual-section">
                       <h3>2. 票面信息</h3>
-                      <label>结账单号或凭证
-                        <input id="admin-evidence-ref" maxlength="160" placeholder="例如：905824" />
-                      </label>
+                      <div id="ticket-manual"></div>
                       <label>手牌号<input id="admin-hand-tag" maxlength="40" placeholder="例如：8079" /></label>
                       <div class="manual-pair">
                         <label>房间号<input id="admin-room" maxlength="40" placeholder="例如：810" /></label>
                         <label>技师<input id="admin-technician" maxlength="40" placeholder="例如：888/803" /></label>
                       </div>
                       <div class="manual-pair">
-                        <label>付款门店<input id="admin-payment-label" maxlength="40" placeholder="例如：郑州2店" /></label>
+
                         <label>备注<input id="admin-note" maxlength="80" placeholder="例如：二店直接结" /></label>
                       </div>
                     </section>
@@ -336,6 +361,7 @@
                       <label>说明
                         <textarea id="admin-reason" maxlength="240" placeholder="说明顾客已确认、店长小票已核验"></textarea>
                       </label>
+                      <label id="scan-difference" hidden><input type="checkbox" id="difference-confirm"/> 已按原票核实差额，原因已写入说明</label>
                       <button type="button" class="primary wide" id="admin-manual-submit">确认无验证码结算</button>
                       <p id="admin-manual-status" role="status" hidden></p>
                     </section>
@@ -369,17 +395,20 @@
               rel="noopener"
               >打印记录</a
             >
+            <button type="button" class="quiet" id="history-claims" hidden>我的认领</button>
+            <button type="button" class="quiet" id="history-requests" hidden>我的更正</button>
           </div>
           <form class="list-search" id="history-search">
             <input
               id="history-query"
               aria-label="查收银单号、结账单号、卡尾号或手机尾号"
-              inputmode="numeric"
-              maxlength="18"
+              inputmode="text"
+              maxlength="80"
               placeholder="收银单号、结账单号、卡尾号或手机尾号"
             />
             <button class="soft">查询记录</button
             ><button type="button" class="soft" id="history-pending-receipt" aria-pressed="false">小票待补</button
+            ><button type="button" class="soft" id="history-unreviewed" aria-pressed="false">待核对</button
             ><button type="button" class="quiet" id="history-reset" hidden>清除</button>
           </form>
           <div class="history-filter-row" aria-label="记录筛选">
@@ -394,13 +423,14 @@
               <option value="principal">主卡本金</option>
               <option value="gift">本卡赠送金</option>
             </select>
+            <select id="history-store" aria-label="付款门店"><option value="">全部付款门店</option></select>
             <input id="history-staff" maxlength="32" placeholder="经手人（可选）" aria-label="经手人" />
           </div>
           <p id="history-summary" class="history-summary" hidden></p>
           <section id="history-overview" class="history-overview" aria-labelledby="history-overview-title" hidden>
             <div class="history-overview-head">
               <h2 id="history-overview-title">扣款数据总览</h2>
-              <p>扣款按当前筛选统计，剩余为全店当前账本</p>
+              <p>按当前筛选统计，已减去退回金额</p>
             </div>
             <div class="overview-stats history-overview-stats">
               <div class="overview-card">
@@ -409,12 +439,12 @@
                 <small>去重主卡</small>
               </div>
               <div class="overview-card">
-                <span>扣款主卡金</span>
+                <span>主卡净扣</span>
                 <strong id="history-principal-debit">—</strong>
                 <small>本卡本金</small>
               </div>
               <div class="overview-card">
-                <span>扣款赠卡金</span>
+                <span>赠送金净扣</span>
                 <strong id="history-gift-debit">—</strong>
                 <small>本卡赠送金</small>
               </div>
@@ -429,6 +459,19 @@
                 <small>全店当前</small>
               </div>
             </div>
+          </section>
+          <section id="consumption" class="history-overview" aria-labelledby="consumption-title" hidden>
+            <div class="history-overview-head">
+              <h2 id="consumption-title">跨店消费统计</h2>
+              <a class="report-link" id="item-export" download>导出逐单明细</a>
+            </div>
+            <p id="consumption-scope"></p>
+            <div id="consumption-totals"></div>
+            <details id="item-breakdown">
+              <summary>项目和产品明细</summary>
+              <div id="consumption-rows"></div>
+            </details>
+            <p class="muted">按原单时间统计。核对过的小票按票面项目计数，同票分扣只算一次。产品含零元赠品和餐券折免品。</p>
           </section>
           <p id="history-status" role="status" hidden></p>
           <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
@@ -497,15 +540,37 @@
         </section>
       </section>
     </main>
+    <dialog id="retake-dialog" aria-labelledby="retake-title" aria-describedby="retake-reason retake-hint retake-state">
+      <h2 id="retake-title">请重拍门店结账单</h2>
+      <p id="retake-reason" class="attention"></p>
+      <p id="retake-hint">请铺平小票，避开反光，拍全四角、单号、项目和合计，再上传新照片。</p>
+      <p id="retake-state" class="muted"></p>
+      <div class="actions">
+        <button type="button" class="primary" id="retake-now" autofocus>重新上传小票</button>
+        <button type="button" class="quiet" id="retake-later">稍后补拍</button>
+      </div>
+    </dialog>
     <dialog id="custom-dialog" aria-labelledby="custom-title">
       <form id="custom-form" novalidate>
-        <h2 id="custom-title">自定义金额项目</h2>
+        <h2 id="custom-title">自定义项目 / 产品</h2>
+        <label for="custom-kind">消费类别</label>
+        <select id="custom-kind">
+          <option value="service">服务项目</option>
+          <option value="product">产品</option>
+          <option value="">未分类</option>
+        </select>
         <label for="custom-description">项目或产品说明（必填）</label>
         <input id="custom-description" type="text" required maxlength="120" enterkeyhint="next"
                placeholder="例如：艾草足浴包 1 盒" autocomplete="off" aria-describedby="custom-error" />
-        <label for="custom-amount">本次项目金额（元）</label>
+        <label id="custom-units-row" hidden>产品件数
+          <input id="custom-units" type="number" min="1" max="999" step="1" inputmode="numeric" value="1" />
+        </label>
+        <label id="custom-amount-label" for="custom-amount">本次项目金额（元）</label>
         <input id="custom-amount" type="text" required inputmode="decimal" enterkeyhint="done" maxlength="14"
                placeholder="0.00" autocomplete="off" aria-describedby="custom-error" />
+        <label id="custom-waiver-row" hidden>餐券折免（元，选填）
+          <input id="custom-waiver" type="text" inputmode="decimal" maxlength="14" placeholder="赠品请填实收 0，折免留空" />
+        </label>
         <p id="custom-added" class="muted" role="status" hidden></p>
         <p id="custom-error" class="attention" role="alert" hidden></p>
         <div class="actions">

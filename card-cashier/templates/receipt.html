@@ -24,7 +24,23 @@
   <dt>核销说明</dt><dd>{{ r.manual.reason }}</dd><dt>经办人</dt><dd>{{ r.manual.operator }}</dd>
   {% elif r.manual_id %}<dt>批准人</dt><dd>{{ r.approver }} · 申请 {{ r.manual_id }}</dd>{% endif %}
 </dl>
-<h2>{{ "更正后的完整项目" if r.parent else "本单原始项目" }}</h2>
-{% for line in r["items"] %}<div class="item"><span>{{ line_label(line) }}</span><b>¥{{ yuan(line.subtotal) }}</b></div>{% endfor %}
-<dl class="totals">{% if r.gift and not r.parent %}<dt>项目合计</dt><dd>¥{{ yuan(r.amount+r.gift.external_paid) }}</dd><dt>其他实付</dt><dd>¥{{ yuan(r.gift.external_paid) }}</dd>{% endif %}<dt>{{ "赠送金扣前余额" if r.gift else "扣前余额" }}</dt><dd>¥{{ yuan(r.before) }}</dd><dt><strong>{{ "实际补扣" if r.parent else "实际扣款" }}</strong></dt><dd><strong>¥{{ yuan(r.amount) }}</strong></dd><dt>{{ "赠送金扣后余额" if r.gift else "扣后余额" }}</dt><dd>¥{{ yuan(r.after) }}</dd></dl>
+<h2>{{ "更正后的完整项目" if r.parent else "本单项目" }}</h2>
+{% if review %}
+{% for line in review.lines %}<div class="item"><span>{{ ticket_line(line) }}</span><b>¥{{ yuan(line.amount) }}</b></div>{% endfor %}
+{% if review.partial %}<p>部分商品名称待核对</p>{% endif %}
+{% else %}
+{% for line in (r["items"] if r.parent else r.effective_items) %}<div class="item"><span>{{ line_label(line) }}</span><b>¥{{ yuan(line.subtotal) }}</b></div>{% else %}<p>已全额退回</p>{% endfor %}
+{% endif %}
+<dl class="totals">
+{% if r.ticket.store %}<dt>服务门店</dt><dd>{{ r.ticket.store }}</dd>{% endif %}
+{% if r.ticket.business_day %}<dt>营业日</dt><dd>{{ r.ticket.business_day }}</dd>{% endif %}
+{% if not r.manual and r.ticket.payment_store %}<dt>付款门店</dt><dd>{{ r.ticket.payment_store }}</dd>{% endif %}
+{% if not r.manual and r.ticket.bill %}<dt>结账单号</dt><dd>{{ r.ticket.bill }}</dd>{% endif %}
+{% if r.external_paid %}<dt>项目合计</dt><dd>¥{{ yuan(r.net+r.external_paid) }}</dd><dt>其他实付</dt><dd>¥{{ yuan(r.external_paid) }}</dd>{% endif %}
+<dt>{{ "赠送金扣前余额" if r.gift else "扣前余额" }}</dt><dd>¥{{ yuan(r.before) }}</dd>
+{% if not r.parent and (r.supplements or r.refund_amount) %}<dt>原扣款</dt><dd>¥{{ yuan(r.amount) }}</dd><dt>累计补扣</dt><dd>¥{{ yuan(r.supplements) }}</dd><dt>退款/冲正</dt><dd>-¥{{ yuan(r.refund_amount) }}</dd>{% endif %}
+{% for change in r.changes %}<dt>{{ change.at[5:16]|replace("T"," ") }} {{ "补扣" if change.supplement else "退回" }}</dt><dd>¥{{ yuan(change.delta|abs) }}</dd>{% endfor %}
+{% if r.parent and r.returned %}<dt>其中已退回</dt><dd>¥{{ yuan(r.returned) }}</dd><dt>补扣净额</dt><dd>¥{{ yuan(r.effective_amount) }}</dd>{% endif %}
+<dt><strong>{{ "当时补扣" if r.parent and r.returned else ("实际补扣" if r.parent else "实际扣款") }}</strong></dt><dd><strong>¥{{ yuan(r.net) }}</strong></dd>
+<dt>{{ "更正后余额" if not r.parent and (r.refund_amount or r.supplements) else ("赠送金扣后余额" if r.gift else "扣后余额") }}</dt><dd>¥{{ yuan(r.after if r.parent else r.settled_after) }}</dd></dl>
 {% endblock %}

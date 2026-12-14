@@ -22,9 +22,12 @@ import manual_sales
 import member_claims
 import member_profile
 import phonebook
+import receipt_reviews
+import receipt_match
 import receipt_scan
 import receipt_storage
 import sms
+import settlements
 from catalog import RuleError, calculate, menu_items
 
 COOKIE = "__Secure-hetang-card"
@@ -256,7 +259,9 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             return dict(items=rows, total=total, before=gift["available"], after=gift["available"]-charge,
                         sufficient=True, funding="gift", charge=charge, external_paid=other)
         before = cashier.balance(db, card["id"])
-        return dict(items=rows, total=total, before=before, after=before-total, sufficient=before >= total)
+        charge, other = gifts.allocation(total, before)
+        return dict(items=rows, total=total, before=before, after=before-charge, charge=charge,
+                    external_paid=other, sufficient=before >= total)
 
     def send_challenge(staff, reserve, body):
         with cashier.write(state) as tx:
@@ -286,7 +291,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
 
     @api("debit-code", post=True, roles=("cashier",))
     def debit_code(db, staff):
-        return send_challenge(staff, cashier.sale_code, payload("card", "items", "before", "key", optional=("funding","manager_informed","external_paid")))
+        return send_challenge(staff, cashier.sale_code, payload("card", "items", "before", "key", optional=("funding","manager_informed","external_paid","ticket")))
 
     @api("review-code", post=True, roles=("admin",))
     def review_code(db, staff):
@@ -294,7 +299,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
 
     @api("debits", post=True, roles=("cashier",), mutation=True)
     def debit(db, staff):
-        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code","pin","funding","manager_informed","external_paid")))
+        return cashier.debit(db, key, staff["id"], payload("card", "items", "before", "key", "verified", optional=("challenge","code","pin","funding","manager_informed","external_paid","ticket")))
 
     def claim_data(*extra):
         return payload("card", "key", "basis", "evidence", "present", "method",
@@ -328,33 +333,107 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         return manual_sales.submit(db, key, staff, payload("card", "items", "before", "expected_total", "key",
                                                            "no_phone", "evidence_type", "evidence_ref"))
 
-    @api("receipts/scan", post=True, roles=("cashier", "admin"), mutation=True)
+    def receipt_access(db, staff, order, upload=False):
+        posted = db.execute("SELECT id FROM debits WHERE request_key=?", (order,)).fetchone()
+        if posted:
+            where, args = ledger_reports.scope(staff, ["d.id=?"], [posted[0]], exact=True)
+            if db.execute("SELECT 1 FROM debits d WHERE " + where,args).fetchone():
+                return
+        else:
+            if upload:
+                db.execute("INSERT OR IGNORE INTO receipt_owners VALUES(?,?)",(order,staff["id"]))
+            if db.execute("SELECT 1 FROM receipt_owners WHERE order_key=? AND staff_id=?",(order,staff["id"])).fetchone():
+                return
+        raise RuleError("该小票不在可查看范围内", 404)
+
+    @api("receipts/check", post=True, roles=("admin",), mutation=True)
+    def check_receipt(db, staff):
+        data = payload("debit_id", "signature")
+        did = data["debit_id"]
+        token = receipt_reviews.check_token(db, did)
+        if not token or token != data["signature"]:
+            raise RuleError("小票或项目已变化，请刷新后重新核对", 409)
+        db.execute("INSERT INTO receipt_checks VALUES(?,?,?,?) ON CONFLICT(debit_id) DO UPDATE SET "
+                   "signature=excluded.signature,checked_by=excluded.checked_by,checked_at=excluded.checked_at",
+                   (did, token, staff["id"], cashier.now()))
+        cashier.audit(db, staff["id"], "receipt_checked", str(did) + ":" + token)
+        return {"checked": True}
+
+    def receipt_version(db, order):
+        return db.execute("""SELECT s.sha256,coalesce(max(r.id),0) FROM (SELECT ? AS key) as source
+            LEFT JOIN receipt_scans s ON s.order_key=source.key
+            LEFT JOIN debits d ON d.request_key=source.key
+            LEFT JOIN requests r ON r.debit_id=d.id AND r.status='approved'""", (order,)).fetchone()
+
+    @api("receipts/scan", post=True, roles=("cashier", "admin"))
     def scan_receipt(db, staff):
-        key = (request.form.get("key") or "").strip()
         try:
-            key = str(uuid.UUID(key))
+            key = str(uuid.UUID((request.form.get("key") or "").strip()))
         except (ValueError, TypeError, AttributeError):
             raise RuleError("小票扫描标识无效，请刷新页面") from None
         upload = request.files.get("receipt")
         if upload is None:
             raise RuleError("请选择小票照片")
         data = upload.read(receipt_scan.MAX_BYTES + 1)
-        result = receipt_scan.scan(data)
         kind = receipt_scan.sniff(data)
+        if not kind or len(data) > receipt_scan.MAX_BYTES:
+            raise RuleError("请上传不超过 8 MB 的 JPG、PNG 或 WebP 小票照片")
+        with cashier.write(state) as tx:
+            receipt_access(tx, staff, key, True)
+            previous = tuple(receipt_version(tx, key))
+        # Never block checkouts while waiting for the vision service and private storage.
+        sha = hashlib.sha256(data).hexdigest()
+        try:
+            result = receipt_scan.scan(data)
+        except RuleError as exc:
+            if exc.status not in (503, 422):
+                raise
+            result = {"warnings": ["识别服务暂不可用，请稍后重试或手工核对。"], "confidence": "low"}
+            if exc.status == 422:
+                result["detail"] = receipt_match.extract({})
+        detail = result.pop("detail", None)
+        reason = receipt_match.retake_reason(detail) if detail else ""
+        if reason:
+            result = {"retake_reason": reason, "warnings": [reason], "confidence": "low"}
+        if not detail:
+            result["unavailable"] = True
+        retain = bool(previous[0] and (reason or not detail))
         ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}[kind]
-        object_key = "card-receipts/" + time.strftime("%Y%m%d") + "/" + key + ext
-        receipt_storage.upload(object_key, data, receipt_scan.MIME[kind])
-        db.execute("INSERT INTO receipt_scans(order_key,sha256,mime,created) VALUES(?,?,?,?) "
-                   "ON CONFLICT(order_key) DO UPDATE SET sha256=excluded.sha256,mime=excluded.mime,created=excluded.created",
-                   (key, hashlib.sha256(data).hexdigest(), receipt_scan.MIME[kind], cashier.now()))
-        db.execute("INSERT INTO receipt_objects(order_key,object_key,created) VALUES(?,?,?) "
-                   "ON CONFLICT(order_key) DO UPDATE SET object_key=excluded.object_key,created=excluded.created",
-                   (key, object_key, cashier.now()))
-        cashier.audit(db, staff["id"], "receipt_scanned", key)
+        object_key = "card-receipts/" + time.strftime("%Y%m%d") + "/" + key + "-" + sha + ext
+        if not retain and previous[0] != sha:
+            receipt_storage.upload(object_key, data, receipt_scan.MIME[kind])
+        with cashier.write(state) as tx:
+            if not tx.execute("SELECT 1 FROM sessions t JOIN staff s ON s.id=t.staff_id WHERE t.token=? "
+                              "AND s.id=? AND s.active=1 AND t.csrf=? AND t.expires>?",
+                              (digest(request.cookies.get(COOKIE, "")), staff["id"], staff["csrf"], int(time.time()))).fetchone():
+                raise RuleError("登录状态已变化，请重新登录", 401)
+            receipt_access(tx, staff, key)
+            if tuple(receipt_version(tx, key)) != previous:
+                raise RuleError("已有新图片或更正，请刷新后再核对", 409)
+            if retain:
+                # Recheck access and scan version even for a rejected replacement.
+                return {**result, "retained": True, "key": key}
+            if previous[0] != sha:
+                tx.execute("INSERT INTO receipt_scans(order_key,sha256,mime,created) VALUES(?,?,?,?) "
+                           "ON CONFLICT(order_key) DO UPDATE SET sha256=excluded.sha256,mime=excluded.mime,created=excluded.created",
+                           (key, sha, receipt_scan.MIME[kind], cashier.now()))
+                tx.execute("INSERT INTO receipt_objects(order_key,object_key,created) VALUES(?,?,?) "
+                           "ON CONFLICT(order_key) DO UPDATE SET object_key=excluded.object_key,created=excluded.created",
+                           (key, object_key, cashier.now()))
+            if detail:
+                receipt_match.save(state, key, sha, previous[1], detail)
+            cashier.audit(tx, staff["id"], "receipt_scanned", key)
+        posted = db.execute("SELECT id FROM debits WHERE request_key=?", (key,)).fetchone()
+        if posted:
+            issues = {}
+            reviews = receipt_reviews.load(db, state, "d.id=?", [posted[0]], issues=issues)
+            result["matched"] = receipt_reviews.complete(reviews.get(posted[0]))
+            result["issue"] = issues.get(posted[0], "")
         return {**result, "key": key, "image_url": "/card/api/receipts/" + key + "/image"}
 
     @api("receipts/<uuid:order_key>/image")
     def receipt_image(db, staff, order_key):
+        receipt_access(db, staff, str(order_key))
         row = db.execute("SELECT s.mime,o.object_key FROM receipt_scans s "
                          "LEFT JOIN receipt_objects o ON o.order_key=s.order_key WHERE s.order_key=?",
                          (str(order_key),)).fetchone()
@@ -368,40 +447,60 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             raise RuleError("小票文件不存在", 404)
         return send_file(found, mimetype=row["mime"], conditional=False, etag=False, max_age=0)
 
+    @api("ticket-status", post=True, roles=("cashier", "admin"))
+    def ticket_status(db, staff):
+        info = settlements.ticket(payload("ticket"), cashier.now()[:10], 1)
+        db.execute("BEGIN")
+        limit, paid = settlements.ticket_status(db, info)
+        result = {"total": limit, "paid": paid}
+        if limit is not None:
+            rows = db.execute("""SELECT d.id,d.staff_id,sc.outside FROM sale_context sc
+                JOIN debits d ON d.id=sc.debit_id WHERE sc.store=? AND sc.business_day=? AND sc.bill=?
+                ORDER BY d.id""", (info["store"],info["day"],info["number"])).fetchall()
+            result["outside"] = sum(r["outside"] for r in rows)
+            result["receipts"] = [r["id"] for r in rows if staff["role"] == "admin" or r["staff_id"] == staff["id"]]
+        return result
+
     @api("manual-debits", post=True, roles=("cashier", "admin"), mutation=True)
     def manual_debit(db, staff):
         body = payload("card", "items", "before", "expected_total", "key", "evidence_type",
-                       "evidence_ref", "reason", "verified",
-                       optional=("funding", "manager_informed", "external_paid", "meta"))
+                       "evidence_ref", "reason", "verified", "funding", "ticket",
+                       optional=("manager_informed", "external_paid", "meta"))
         if body["verified"] is not True:
             raise RuleError("请先核对本单、凭证和扣减金额")
-        posted = manual_debits.existing(db, body["key"], staff["id"])
-        if posted:
-            return cashier.receipt(db, posted)
-        key_bytes = (state / "lookup.key").read_bytes()
-        card = cashier.find_card(db, phonebook.selector(key_bytes, body["card"], cashier.card_hash))
-        principal = cashier.balance(db, card["id"])
-        funding = "principal" if principal > 0 else "gift"
-        if funding == "principal":
-            body.pop("funding", None)
-            body.pop("manager_informed", None)
-            body.pop("external_paid", None)
-            body["before"] = principal
-        else:
-            body["funding"] = "gift"
-            body["manager_informed"] = True
-            body["external_paid"] = 0
-            body["before"] = gifts.source(db, card)["available"]
-        card, key, fingerprint, total, lines = cashier.sale_details(
-            db, key_bytes, staff["id"], body)
+        funding = body["funding"]
+        if funding not in ("principal", "gift"):
+            raise RuleError("请选择扣款来源")
+        if funding == "principal" and "external_paid" not in body:
+            del body["funding"]
+        card, order, fp, total, lines = cashier.sale_details(db, key, staff["id"], body)
         if type(body["expected_total"]) is not int or body["expected_total"] != total:
             raise RuleError("扣减金额与本单项目不一致，请刷新后重新核对", 409)
-        gift = None if funding == "principal" else gifts.source(db, card)
+        info = settlements.ticket(body, cashier.now()[:10], sum(line["subtotal"] for line in lines))
+        proof = manual_debits.evidence(body["evidence_type"], body["evidence_ref"], body["reason"])
+        if not info["number"] or info["number"] != settlements.number(proof[1]):
+            raise RuleError("请填写与凭证一致的结账单号")
+        meta = body.get("meta") or {}
+        manual_debits.meta_values(meta)
+        meta = dict(meta, bill_no=info["number"], payment_label=info["payment_store"])
+        fp = digest(json.dumps([fp, proof, meta], sort_keys=True))
+        posted = manual_debits.existing(db, order, staff["id"])
+        if posted:
+            if db.execute("SELECT fingerprint FROM debits WHERE id=?", (posted,)).fetchone()[0] != fp:
+                raise RuleError("该笔已结算，内容已变更，请查看原单", 409)
+            return cashier.receipt(db, posted)
+        if db.execute("SELECT 1 FROM debits WHERE request_key=?", (order,)).fetchone():
+            raise RuleError("原单已结算，请先查扣款记录", 409)
+        gift = gifts.source(db, card) if funding == "gift" else None
         cashier.check_sale(db, card, body["before"], total, gift)
-        debit_id = manual_debits.post(db, staff, card, key, fingerprint, total, lines,
-                                      body["evidence_type"], body["evidence_ref"], body["reason"],
-                                      funding=funding, meta=body.get("meta"))
-        return cashier.receipt(db, debit_id)
+        if not gift and not body["before"]:
+            raise RuleError("本金余额已变化，请重新查卡", 409)
+        outside = body.get("external_paid", 0)
+        settlements.check(db, info, total + outside)
+        did = manual_debits.post(db, staff, card, order, fp, total, lines, *proof,
+                                 funding=funding, meta=meta, external_paid=outside)
+        settlements.save(db, did, info, outside)
+        return cashier.receipt(db, did)
 
     @api("manual-sales")
     def manual_list(db, staff):
@@ -447,60 +546,121 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             items.append(item)
         return {"items": items, "more": len(entries) > limit}
 
+    @api("admin/handover", roles=("admin",))
+    def handover(db, staff):
+        day = request.args.get("day", cashier.now()[:10])
+        settlements.ticket({"ticket": {"day": day}}, cashier.now()[:10], 1)
+        db.execute("BEGIN")
+        warnings = []
+        data = ledger_reports.handover(db, day, reviewed_items(db, staff, warnings))
+        data["warnings"] = warnings
+        fmt = request.args.get("format")
+        return ledger_reports.handover_file(data, fmt) if fmt in ("print", "csv") else data
+
+    @api("admin/closing", roles=("admin",))
+    def closing(db, staff):
+        db.execute("BEGIN")
+        return ledger_reports.closing_file(db)
+
     @api("admin/overview", roles=("admin",))
     def admin_overview(db, staff):
-        today = db.execute("SELECT date('now','localtime')").fetchone()[0]
-        count, amount = db.execute(
-            "SELECT COUNT(*),COALESCE(SUM(amount),0) FROM debits WHERE substr(created,1,10)=?",
-            (today,)).fetchone()
+        db.execute("BEGIN")
+        today = cashier.now()[:10]
         pending_receipts = db.execute(
-            "SELECT COUNT(*) FROM debits d WHERE NOT EXISTS "
+            "SELECT COUNT(*) FROM debits d WHERE d.root_id IS NULL AND NOT EXISTS "
             "(SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)").fetchone()[0]
         overdue_receipts = db.execute(
-            "SELECT COUNT(*) FROM debits d WHERE NOT EXISTS "
+            "SELECT COUNT(*) FROM debits d WHERE d.root_id IS NULL AND NOT EXISTS "
             "(SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key) "
-            "AND d.created < strftime('%Y-%m-%dT%H:%M:%S', datetime('now','localtime','-1 day'))").fetchone()[0]
+            "AND d.created < strftime('%Y-%m-%dT%H:%M:%S', datetime('now','+8 hours','-1 day'))").fetchone()[0]
         pending_claims = db.execute(
             "SELECT COUNT(*) FROM member_claims WHERE status='pending'").fetchone()[0]
         pending_requests = db.execute(
             "SELECT COUNT(*) FROM requests WHERE status='pending'").fetchone()[0]
         recent = [cashier.receipt(db, row[0]) for row in db.execute(
             "SELECT id FROM debits ORDER BY id DESC LIMIT 5").fetchall()]
-        return {"date": today, "today_count": count, "today_amount": amount,
+        warnings = []
+        reviews = reviewed_items(db, staff, warnings)
+        for item in recent:
+            item["automatic"] = receipt_reviews.complete(reviews.get(item["id"])) and reviews[item["id"]].get("automatic", False)
+            item["reviewed"] = receipt_reviews.complete(reviews.get(item["id"])) or receipt_reviews.checked(
+                db, item["id"], receipt_reviews.check_token(db, item["id"]))
+        daily = ledger_reports.handover(db, today, reviews)
+        daily["warnings"] = warnings
+        return {"date": today, "today_count": daily["total"]["count"], "today_amount": daily["total"]["net"], "daily": daily,
                 "pending_receipts": pending_receipts, "overdue_receipts": overdue_receipts,
                 "pending_claims": pending_claims, "pending_requests": pending_requests, "recent": recent}
+
+    def reviewed_items(db, staff, warnings=None, issues=None):
+        return receipt_reviews.load(db, state, *ledger_reports.scope(staff, [], []), warnings=warnings, issues=issues)
 
     @api("history")
     def history(db, staff):
         before = request.args.get("before", 2**63 - 1, type=int)
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
-        conditions, args = ledger_reports.search_filter(*record_filter())
-        extra, extra_args = history_filters()
+        db.execute("BEGIN")
+        warnings, issues = [], {}
+        reviews = reviewed_items(db, staff, warnings, issues)
+        conditions, args = ledger_reports.search_filter(*record_filter(), reviews=reviews)
+        extra, extra_args = history_filters(db, staff, reviews)
         base_conditions, base_args = [*conditions, *extra], [*args, *extra_args]
         limit = 5 if request.args.get("recent") == "1" else 30
         result = receipt_page(db, staff, [*base_conditions, "d.id<?"], [*base_args, before],
                               limit, exact="id" in request.args)
         if request.args.get("recent") != "1":
-            result["summary"] = ledger_reports.summarize(db, staff, base_conditions, base_args)
+            if staff["role"] == "admin":
+                result["warnings"] = warnings
+            for item in result["items"]:
+                token = receipt_reviews.check_token(db, item["id"]) if item["has_receipt_image"] else None
+                item["reviewed"] = receipt_reviews.complete(reviews.get(item["id"])) or receipt_reviews.checked(db, item["id"], token)
+                if item["id"] in issues and not item["reviewed"]:
+                    item["receipt_issue"] = issues[item["id"]]
+                if token and staff["role"] == "admin":
+                    item["check_token"] = token
+                if item["id"] in reviews:
+                    item["receipt_review"] = reviews[item["id"]]
+            result["summary"] = ledger_reports.summarize(db, staff, base_conditions, base_args, exact="id" in request.args)
+            if "before" not in request.args:
+                result["consumption"] = ledger_reports.consumption_summary(
+                    db, staff, base_conditions, base_args, exact="id" in request.args, reviews=reviews)
+                result["payment_stores"] = sorted(set(ledger_reports.payment_stores(db, staff)) |
+                                                  {r["payment"] for r in reviews.values() if r.get("payment")})
         return result
 
-    def history_filters():
+    def history_filters(db, staff, reviews):
         conditions, args = [], []
         if request.args.get("receipt") == "pending":
-            conditions.append("NOT EXISTS (SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)")
+            conditions.append("d.root_id IS NULL AND NOT EXISTS (SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)")
+        elif request.args.get("receipt") == "unreviewed":
+            where, values = ledger_reports.scope(staff, ["d.root_id IS NULL"], [])
+            rows = db.execute("SELECT d.id FROM debits d JOIN receipt_scans rs ON rs.order_key=d.request_key WHERE " + where, values)
+            ids = [row[0] for row in rows if not receipt_reviews.complete(reviews.get(row[0])) and not receipt_reviews.checked(
+                db, row[0], receipt_reviews.check_token(db, row[0]))]
+            conditions.append("d.id IN (" + ",".join("?" for _ in ids) + ")" if ids else "0")
+            args.extend(ids)
         period = request.args.get("range", "")
         if period == "today":
-            conditions.append("substr(d.created,1,10)=date('now','localtime')")
+            conditions.append("substr(d.created,1,10)=date('now','+8 hours')")
         elif period == "7d":
-            conditions.append("substr(d.created,1,10)>=date('now','localtime','-6 days')")
+            conditions.append("substr(d.created,1,10)>=date('now','+8 hours','-6 days')")
         elif period == "30d":
-            conditions.append("substr(d.created,1,10)>=date('now','localtime','-29 days')")
+            conditions.append("substr(d.created,1,10)>=date('now','+8 hours','-29 days')")
         source = request.args.get("source", "")
         if source == "gift":
             conditions.append("EXISTS (SELECT 1 FROM gift_tenders gt WHERE gt.order_key=d.request_key)")
         elif source == "principal":
             conditions.append("NOT EXISTS (SELECT 1 FROM gift_tenders gt WHERE gt.order_key=d.request_key)")
+        store = request.args.get("store", "").strip()
+        if store:
+            db.create_function("receipt_payment", 1, lambda key: reviews.get(key, {}).get("payment") or "")
+            conditions.append("COALESCE(NULLIF((SELECT payment_store FROM sale_context WHERE debit_id=coalesce(d.root_id,d.id)),''),"
+                              "NULLIF((SELECT trim(sm.payment_label) FROM manual_debit_meta sm "
+                              "WHERE sm.order_key=COALESCE((SELECT request_key FROM debits WHERE id=d.root_id),d.request_key)),''),"
+                              "receipt_payment(coalesce(d.root_id,d.id)))=?")
+            if store != "missing" and (not store.startswith("name:") or not store[5:]):
+                raise RuleError("请选择有效的付款门店")
+            args.append("" if store == "missing" else store[5:])
         staff_name = request.args.get("staff", "").strip()
         if staff_name:
             conditions.append("EXISTS (SELECT 1 FROM staff hs WHERE hs.id=d.staff_id AND hs.username=?)")
@@ -512,27 +672,42 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             return str(selected_request()), True
         return request.args.get("q", "").strip(), False
 
+    @api("history/items/export")
+    def export_items(db, staff):
+        db.execute("BEGIN")
+        warnings, issues = [], {}
+        reviews = reviewed_items(db, staff, warnings, issues)
+        conditions, args = ledger_reports.search_filter(*record_filter(), reviews=reviews)
+        extra, extra_args = history_filters(db, staff, reviews)
+        return ledger_reports.export_consumption(db, staff, [*conditions, *extra], [*args, *extra_args],
+                                                 exact="id" in request.args, reviews=reviews)
+
     @api("history/export")
     def export_history(db, staff):
-        conditions, args = history_filters()
-        return ledger_reports.export_csv(db, staff, *record_filter(),
+        db.execute("BEGIN")
+        reviews = reviewed_items(db, staff)
+        conditions, args = history_filters(db, staff, reviews)
+        return ledger_reports.export_csv(db, staff, *record_filter(), reviews=reviews,
                                          conditions=conditions, extra_args=args)
 
     @api("history/print")
     def print_history(db, staff):
-        conditions, args = history_filters()
-        return ledger_reports.print_ledger(db, staff, *record_filter(),
+        db.execute("BEGIN")
+        reviews = reviewed_items(db, staff)
+        conditions, args = history_filters(db, staff, reviews)
+        return ledger_reports.print_ledger(db, staff, *record_filter(), reviews=reviews,
                                            conditions=conditions, extra_args=args)
 
     @api("receipts/<int:receipt_id>/print")
     def print_receipt(db, staff, receipt_id):
-        return ledger_reports.print_receipt(db, staff, receipt_id)
+        db.execute("BEGIN")
+        return ledger_reports.print_receipt(db, staff, receipt_id, reviewed_items(db, staff))
 
     @api("my-receipt/<uuid:order_key>")
     def my_receipt(db, staff, order_key):
         return cashier.order_result(db, staff["id"], str(order_key))
 
-    @api("my-receipt/<uuid:order_key>/close", post=True, roles=("cashier",), mutation=True)
+    @api("my-receipt/<uuid:order_key>/close", post=True, roles=("cashier","admin"), mutation=True)
     def close_unposted(db, staff, order_key):
         payload()
         return cashier.close_order(db, staff["id"], str(order_key))
