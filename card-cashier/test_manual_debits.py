@@ -93,7 +93,8 @@ class ManualGiftDebitTests(CashierHttpCase):
         self.assertEqual(self.get("other","receipts/1/print").status_code,404)
         self.assertEqual(self.get("other","admin/handover").status_code,403)
         status = self.post("other","ticket-status",dict(ticket=one["ticket"])).json
-        self.assertEqual(status,dict(paid=6998,total=13996))
+        self.assertEqual(status,dict(paid=6998,total=13996,outside=0,receipts=[]))
+        self.assertEqual(self.post("till","ticket-status",dict(ticket=one["ticket"])).json["receipts"],[result.json["id"]])
         two = dict(one, key=str(uuid.uuid4()),before=53002)
         self.assertEqual(post("other",two).status_code,409)
         two["ticket"] = dict(one["ticket"],paid=6998)

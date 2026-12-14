@@ -481,6 +481,9 @@ class CashierTests(unittest.TestCase):
         self.assertIn("¥0.00",printed)
         self.assertIn("更正后余额</dt><dd>¥600.00",printed)
         self.assertNotIn("¥-79.90",printed)
+        self.assertEqual([r["delta"] for r in history["items"][-1]["changes"]],[7990,-7990,-37970])
+        second = self.manager.get("/card/api/receipts/2/print",base_url="https://store.test").get_data(as_text=True)
+        self.assertIn("补扣净额</dt><dd>¥0.00",second)
 
     def test_access_unknown_cards_and_unconfirmed_source(self):
         payload = self.charge_body()

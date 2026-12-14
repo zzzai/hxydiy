@@ -1947,6 +1947,17 @@ async function historyPage(append) {
       (x.ticket.bill ? " · 结账单 " + x.ticket.bill : "") + (x.ticket.payment_store ? " · 付款门店 " + x.ticket.payment_store : "")));
     if (!x.parent && (x.refund_amount || x.supplements))
       row.append(el("strong", "原扣 " + money(x.amount) + " · 补扣 " + money(x.supplements) + " · 原单净扣 " + money(x.net)));
+    if (x.changes?.length) {
+      const movements = el("details");
+      movements.append(el("summary", "本单补扣与退回 · " + x.changes.length + " 笔"));
+      for (const change of x.changes) {
+        const verb = change.supplement ? " 补扣单 " + change.supplement + " · 补扣 " : " 退回 ";
+        movements.append(el("p", change.at.slice(0, 19).replace("T", " ") + verb + money(Math.abs(change.delta))));
+      }
+      row.append(movements);
+    }
+    if (x.parent && x.returned)
+      row.append(el("small", "原补扣 " + money(x.amount) + " · 其中已退回 " + money(x.returned)));
     if (x.receipt_review) row.append(receiptDetails(x.receipt_review));
     if (x.has_receipt_image) row.append(receiptFigure(x.receipt_image_url));
     if (x.gift || x.external_paid) row.append(el("p", fundingText(x)));
@@ -2612,6 +2623,14 @@ on("ticket-check", "click", async () => {
     if (ui.quote) { expireProof("分扣信息已更新，请重新确认。"); ui.quote = null; updatePayment(); }
     inlineStatus("ticket-status", data.total ? "已结 " + money(data.paid) + " · 待结 " + money(data.total - data.paid) :
       "尚未登记。首次分扣请填写整票实收，本单只选本次结算的项目。");
+    const status = $("ticket-status");
+    if (data.outside) status.append("（含另收 " + money(data.outside) + "）");
+    if (data.total && data.paid === data.total) status.append(" · 整票已结清，请勿重复收银。");
+    for (const id of data.receipts || []) {
+      const link = receiptPrintLink(id);
+      link.textContent = "查看原回执 " + id;
+      status.append(" ", link);
+    }
   } catch (err) { if (rev === ui.revision) inlineStatus("ticket-status", err.message); }
 });
 on("admin-manual-close", "click", () => $("admin-manual").close());

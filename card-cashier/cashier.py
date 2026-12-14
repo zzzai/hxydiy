@@ -188,7 +188,7 @@ def refund(db, actor, request, amount):
     if amount > db.execute(
         "SELECT SUM(d.amount-p.returned) FROM debits d JOIN posted_amounts p ON p.id=d.id WHERE d.id=? OR d.root_id=?",
         (request["debit_id"], request["debit_id"])).fetchone()[0]:
-        raise RuleError("本单含赠送金以外的实付，差额退款需线下办理，不能在线冲正", 409)
+        raise RuleError("退回金额超过本单卡内净扣，请单独核对现场另收款，不能退入卡内", 409)
     row = db.execute("INSERT INTO credits(card_id,debit_id,request_id,staff_id,amount,funding,created) "
                      "VALUES(?,?,?,?,?,?,?) RETURNING id",
                      (original["card_id"], request["debit_id"], request["id"], actor, amount, funding, now())).fetchone()
@@ -229,7 +229,14 @@ def receipt(db, debit_id):
     image = db.execute("SELECT 1 FROM receipt_scans WHERE order_key=?", (r["request_key"],)).fetchone()
     context = settlements.context(db, r)
     totals = settlements.amounts(db, r)
-    return {**totals, "ticket": context, "net": r["amount"] if r["root_id"] else
+    changes = []
+    if not r["root_id"] and (totals["supplements"] or r["refund_amount"]):
+        changes = [dict(change) for change in db.execute("""
+            SELECT coalesce(x.created,c.created) AS at,x.id AS supplement,coalesce(x.amount,-c.amount) AS delta
+            FROM requests q LEFT JOIN debits x ON x.id=q.extra_debit LEFT JOIN credits c ON c.request_id=q.id
+            WHERE q.debit_id=? AND q.status='approved' AND (x.id IS NOT NULL OR c.id IS NOT NULL)
+            ORDER BY q.id""", (r["id"],))]
+    return {**totals, "changes": changes, "ticket": context, "net": r["amount"] if r["root_id"] else
             r["amount"] + totals["supplements"] - r["refund_amount"],
             "external_paid": 0 if r["root_id"] else context.get("outside", funding["external_paid"] if funding else 0),
             "gift": dict(funding) if funding else None, "id": r["id"], "parent": r["root_id"], "staff": r["username"], "tail": r["tail"],
@@ -334,7 +341,7 @@ def check_sale(db, card, before, total, gift=None):
         gifts.check(db, card, gift)
     available = gift["available"] if gift else balance(db, card["id"])
     if available != before:
-        raise RuleError("余额已变动，请重新预览", 409)
+        raise RuleError(f"余额已变动，当前{'赠送金' if gift else '主卡本金'} {available/100:.2f} 元，请刷新资料后重新确认", 409)
     if total > before:
         raise RuleError("可用余额不足，整单未扣款", 409)
 

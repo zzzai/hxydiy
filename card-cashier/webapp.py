@@ -403,8 +403,16 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     @api("ticket-status", post=True, roles=("cashier", "admin"))
     def ticket_status(db, staff):
         info = settlements.ticket(payload("ticket"), cashier.now()[:10], 1)
+        db.execute("BEGIN")
         limit, paid = settlements.ticket_status(db, info)
-        return {"total": limit, "paid": paid}
+        result = {"total": limit, "paid": paid}
+        if limit is not None:
+            rows = db.execute("""SELECT d.id,d.staff_id,sc.outside FROM sale_context sc
+                JOIN debits d ON d.id=sc.debit_id WHERE sc.store=? AND sc.business_day=? AND sc.bill=?
+                ORDER BY d.id""", (info["store"],info["day"],info["number"])).fetchall()
+            result["outside"] = sum(r["outside"] for r in rows)
+            result["receipts"] = [r["id"] for r in rows if staff["role"] == "admin" or r["staff_id"] == staff["id"]]
+        return result
 
     @api("manual-debits", post=True, roles=("cashier", "admin"), mutation=True)
     def manual_debit(db, staff):
