@@ -1236,7 +1236,7 @@ async function scanReceipt() {
   const scanKey = ui.order;
   const sameUpload = () => ui.order === scanKey && $("admin-receipt-file").files[0] === file;
   $("admin-receipt-scan").disabled = true;
-  status("正在识别小票，请稍候…");
+  status("正在上传并识别门店项目、钟类和产品…");
   try {
     const response = await fetch("/card/api/receipts/scan", {
       method: "POST",
@@ -1251,7 +1251,7 @@ async function scanReceipt() {
     ui.scanTotal = data.total_cents || 0;
     ui.paid = 0;
     $("difference-confirm").checked = false;
-    const set = (id, value) => { $(id).value = value || ""; };
+    const set = (id, value) => { if (value && !$(id).value.trim()) $(id).value = value; };
     set("admin-evidence-ref", data.bill_no);
     set("admin-hand-tag", data.hand_tag);
     set("admin-room", data.room);
@@ -1262,7 +1262,7 @@ async function scanReceipt() {
     ui.scanMismatch = Boolean(data.total_cents && data.total_cents !== total);
     $("scan-difference").hidden = !ui.scanMismatch;
     if (data.total_cents > total) $("ticket-total").value = (data.total_cents / 100).toFixed(2);
-    const parts = ["已上传，识别完成，请核对票面字段。"];
+    const parts = ["照片已上传。入账后将自动核对项目和钟类。"];
     if (data.total_cents) parts.push("票面合计 " + money(data.total_cents) + (data.total_cents === total ? "，与本单一致" : "，与本单 " + money(total) + " 不一致"));
     if (data.warnings?.length) parts.push("注意：" + data.warnings.join("；"));
     $("admin-scan-status").classList.toggle("mismatch", ui.scanMismatch);
@@ -1284,7 +1284,7 @@ function pickReceipt(orderKey, done) {
     const form = new FormData();
     form.append("receipt", file);
     form.append("key", orderKey);
-    notify("正在上传小票…");
+    notify("正在上传小票并核对项目、钟类和产品…");
     try {
       const response = await fetch("/card/api/receipts/scan", {
         method: "POST", credentials: "same-origin",
@@ -1292,7 +1292,8 @@ function pickReceipt(orderKey, done) {
       });
       const data = await response.json().catch(() => ({ error: "上传失败" }));
       if (!response.ok || data.error) throw new Error(data.error || "上传失败");
-      notify("小票已上传" + (data.confidence ? "（识别置信度 " + data.confidence + "）" : ""));
+      notify(data.matched ? "已自动核对，票面明细已记入统计。" :
+        data.issue || data.warnings?.[0] || "小票已上传，结账后自动核对。");
       if (done) done(data);
     } catch (err) {
       notify(err.message || "小票上传失败");
@@ -1329,7 +1330,7 @@ async function submitAdminManual() {
   if (reason.length < 2 || reason.length > 240) return status("请填写核销说明。");
   if ($("admin-receipt-scan").disabled) return status("小票上传中，请稍候。");
   if ($("admin-receipt-file").files.length && ui.scanned !== ui.order)
-    return status("照片仅已选择，请先点击「识别小票并填入」完成上传。");
+    return status("照片尚未上传，请点击「重新识别」或重新选择照片。");
   let ticket;
   try { ticket = ticketData(total).ticket; } catch (err) { return status(err.message); }
   if (ui.scanTotal && ticket.total !== ui.scanTotal && !$("difference-confirm").checked) {
@@ -1561,7 +1562,7 @@ async function loadOverview() {
       row.append(
         el("strong", money(r.amount) + " · 卡尾号 " + r.tail),
         el("span", r.at.slice(0, 16).replace("T", " ") + " · " + r.verification),
-        r.parent ? el("span", "随原单") : r.has_receipt_image ? el("span", r.reviewed ? "票面已复核" : "已上传 · 待核对", "record-verified") : el("span", "小票待补", "record-pending"),
+        r.parent ? el("span", "随原单") : r.has_receipt_image ? el("span", r.reviewed ? (r.automatic ? "AI 已核对" : "票面已复核") : "已上传 · 待核对", "record-verified") : el("span", "小票待补", "record-pending"),
         button("查看记录", () => openTab("history", r.id), "quiet"),
       );
       recent.append(row);
@@ -1767,8 +1768,11 @@ async function readList(prefix, path, append, current) {
   }
 }
 function receiptDetails(ticket) {
-  const box = el("details");
+  const box = el("details", undefined, "matched-ticket");
+  box.open = true;
   box.append(el("summary", "小票识别明细 · " + ticket.source + (ticket.bill ? " " + ticket.bill : "")));
+  const info = [ticket.payment, ticket.room && "房间 " + ticket.room, ticket.hand_tag && "手牌 " + ticket.hand_tag].filter(Boolean);
+  if (info.length) box.append(el("small", info.join(" · ")));
   if (ticket.ids.length > 1) box.append(el("p", "关联收银单 " + ticket.ids.join("、")));
   for (const line of ticket.lines) {
     const parts = [line.name + (line.minutes ? " " + line.minutes + " 分钟" : "")];
@@ -1905,7 +1909,7 @@ async function historyPage(append) {
   for (const x of r.items) {
     const row = el("article", undefined, "record");
     row.dataset.receiptId = x.id;
-    const lines = details(x.parent ? "获批的完整项目清单" : "原始项目明细", x.items);
+    const lines = details(x.parent ? "获批的完整项目清单" : x.receipt_review ? "查看收银时原始记录" : "原始项目明细", x.items);
     lines.open = false;
     const actions = el("div", undefined, "record-actions");
     actions.append(receiptPrintLink(x.id));
@@ -1914,8 +1918,13 @@ async function historyPage(append) {
     } else if (x.has_receipt_image) {
       const link = el("a", "查看原图", "report-link");
       link.href = x.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
-      const checked = x.receipt_review || x.reviewed;
-      actions.append(link, el("span", checked ? "票面已复核" : "已上传 · 待核对", "record-verified"));
+      const ticket = x.receipt_review;
+      const checked = x.reviewed || (ticket && !ticket.partial);
+      const label = checked ? (ticket?.automatic && !ticket.partial ? "AI 已核对" : "票面已复核") :
+        ticket?.partial ? "部分已匹配" : "待核对";
+      actions.append(link, el("span", label, checked ? "record-verified" : "record-pending"));
+      if (!checked && !x.parent)
+        actions.append(button("重拍结账单", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
       if (x.check_token && !checked)
         actions.append(button("核对完成", async () => {
           if (!window.confirm("已核对原票、卡尾号、金额和项目？此操作仅标记复核状态。")) return;
@@ -1958,7 +1967,8 @@ async function historyPage(append) {
     }
     if (x.parent && x.returned)
       row.append(el("small", "原补扣 " + money(x.amount) + " · 其中已退回 " + money(x.returned)));
-    if (x.receipt_review) row.append(receiptDetails(x.receipt_review));
+    if (x.receipt_review) row.insertBefore(receiptDetails(x.receipt_review), lines);
+    if (x.receipt_issue) row.insertBefore(el("p", x.receipt_issue, "attention"), actions);
     if (x.has_receipt_image) row.append(receiptFigure(x.receipt_image_url));
     if (x.gift || x.external_paid) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {
@@ -2593,7 +2603,8 @@ $("admin-receipt-file").addEventListener("change", () => {
   ui.scanned = null;
   ui.scanTotal = 0;
   $("admin-receipt-scan").disabled = false;
-  inlineStatus("admin-scan-status", $("admin-receipt-file").files.length ? "已选照片，尚未上传" : "");
+  inlineStatus("admin-scan-status");
+  if ($("admin-receipt-file").files.length) scanReceipt();
 });
 $("ticket-fields").addEventListener("input", (event) => {
   if (event.target.id !== "ticket-total") {

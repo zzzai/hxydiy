@@ -25,7 +25,12 @@
   {% elif r.manual_id %}<dt>批准人</dt><dd>{{ r.approver }} · 申请 {{ r.manual_id }}</dd>{% endif %}
 </dl>
 <h2>{{ "更正后的完整项目" if r.parent else "本单项目" }}</h2>
+{% if review %}
+{% for line in review.lines %}<div class="item"><span>{{ ticket_line(line) }}</span><b>¥{{ yuan(line.amount) }}</b></div>{% endfor %}
+{% if review.partial %}<p>部分商品名称待核对</p>{% endif %}
+{% else %}
 {% for line in (r["items"] if r.parent else r.effective_items) %}<div class="item"><span>{{ line_label(line) }}</span><b>¥{{ yuan(line.subtotal) }}</b></div>{% else %}<p>已全额退回</p>{% endfor %}
+{% endif %}
 <dl class="totals">
 {% if r.ticket.store %}<dt>服务门店</dt><dd>{{ r.ticket.store }}</dd>{% endif %}
 {% if r.ticket.business_day %}<dt>营业日</dt><dd>{{ r.ticket.business_day }}</dd>{% endif %}

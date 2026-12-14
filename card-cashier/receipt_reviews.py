@@ -3,6 +3,8 @@ import hashlib
 import json
 import logging
 
+import receipt_match
+
 
 FILENAME = "receipt-reviews.json"
 
@@ -79,7 +81,17 @@ def checked(db, debit_id, token):
         "SELECT 1 FROM receipt_checks WHERE debit_id=? AND signature=?", (debit_id, token)).fetchone())
 
 
-def load(db, state, where, args, warnings=None):
+def complete(ticket):
+    return bool(ticket and not ticket.get("partial"))
+
+
+def load(db, state, where, args, warnings=None, issues=None):
+    reviews = historical(db, state, where, args, warnings)
+    receipt_match.include(db, state, where, args, reviews, issues)
+    return reviews
+
+
+def historical(db, state, where, args, warnings=None):
     try:
         tickets = json.loads((state / FILENAME).read_text(encoding="utf-8"))
         ids = [i for ticket in tickets for i in ticket["ids"]]

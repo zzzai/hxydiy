@@ -67,6 +67,8 @@ async function run(origin, width) {
     await id("gift-informed").check();
     await id("admin-manual-open").click();
     await evidence(one,"B-22");
+    await id("admin-receipt-file").setInputFiles({name:"slip.png",mimeType:"image/png",buffer:Buffer.from([137,80,78,71,13,10,26,10,12])});
+    await id("admin-scan-status").getByText(/照片已上传/).waitFor();
     let posts=0;
     await page.route("**/api/manual-debits",async route=>{
       posts++;
@@ -80,6 +82,17 @@ async function run(origin, width) {
     const admin=await station("admin");
     await admin.id("shift-report").getByText(/合计.*650.00/).waitFor();
     assert(await admin.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await admin.id("tab-history").click();
+    const record=admin.page.locator('[data-receipt-id="2"]');
+    await record.getByText("AI 已核对",{exact:true}).waitFor();
+    assert.equal(await record.getByText("核对完成",{exact:true}).count(),0);
+    assert((await record.innerText()).includes("选钟 1 份"));
+    assert((await record.innerText()).includes("测试茶水 · 2 件"));
+    await admin.page.reload();
+    await admin.id("tab-history").click();
+    await record.getByText("AI 已核对",{exact:true}).waitFor();
+    await admin.id("history-unreviewed").click();
+    await record.waitFor({state:"detached"});
     assert.deepEqual(errors,[]);
     console.log(width+" PASS: split source race, staff handoff, lost response and daily close.");
   } finally { await browser.close(); }

@@ -160,7 +160,8 @@ async function run(origin, width) {
     await id("consumption").waitFor();
     assert((await id("item-export").getAttribute("href")).includes("store=missing"));
     await id("consumption-totals").getByText("选钟", { exact: true }).waitFor();
-    await id("history-rows").getByText(/小票识别明细/).click();
+    await id("history-rows").getByText(/小票识别明细/).waitFor();
+    assert(await id("history-rows").locator(".matched-ticket").evaluate(node => node.open));
     assert((await id("history-rows").innerText()).includes("选钟 1 份"));
     assert((await id("history-rows").innerText()).includes("餐券折免 ¥5.00"));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

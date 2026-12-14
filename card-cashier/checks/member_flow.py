@@ -14,11 +14,20 @@ import cashier
 import member_profile
 from test_member_profile import open_fixture
 from webapp import create_app
+import receipt_match
 
 
 class Quiet(WSGIRequestHandler):
     def log(self, *args):
         pass
+
+
+def synthetic_photo(image):
+    detail = receipt_match.extract(dict(document="store", bill_no="B-22", room="Test", payment_label="付款店",
+        confidence="high", warnings=[], due_cents=5000, total_cents=5000,
+        lines=[dict(name="测试消费",mode="选",tech="100",minutes=None,qty=1,paid=5000,due=5000),
+               dict(name="测试茶水",mode="商品",qty=2,paid=0,due=0)]))
+    return dict(bill_no="B-22", total_cents=5000, detail=detail)
 
 
 def run(width, scenario):
@@ -49,7 +58,10 @@ def run(width, scenario):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with patch("sms.secrets.randbelow", return_value=654321), patch("sms.RESEND", 0 if scenario in ("operations_flow", "custom_price_flow", "gift_flow") else 60):
+            with (patch("sms.secrets.randbelow", return_value=654321),
+                  patch("receipt_scan.scan",side_effect=synthetic_photo), patch("receipt_storage.upload"),
+                  patch("receipt_storage.signed_url",return_value=origin + "/card/assets/style.css"),
+                  patch("sms.RESEND", 0 if scenario in ("operations_flow", "custom_price_flow", "gift_flow") else 60)):
                 script = Path(__file__).with_name(("manual_flow" if scenario == "claim_phone_flow" else scenario) + ".cjs")
                 command = ["node", str(script), origin, str(width)]
                 if scenario == "member_flow":

@@ -1110,3 +1110,9 @@ details {
 #shift-date { max-width: 172px; }
 .handover-line { padding: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .handover-line:first-child { background: #e8f4ee; border-radius: 10px; }
+
+.matched-ticket { background: #f4faf7; border: 1px solid #d6e8df; border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; }
+.matched-ticket summary { cursor: pointer; color: #165443; font-weight: 600; }
+.matched-ticket > div { padding-block: 6px; border-bottom: 1px solid #dceae3; line-height: 1.5; }
+.matched-ticket > div:last-child { border-bottom: 0; }
+.matched-ticket small { display: block; margin-top: 6px; }
