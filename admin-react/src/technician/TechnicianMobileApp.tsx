@@ -5,6 +5,7 @@ import { Navigate, BrowserRouter, Routes, Route, useLocation, useNavigate } from
 import { getStaff, getToken } from '../api';
 import { clearStaffSession, getSessionEpoch, isWecomEntryPending, clearDepartingWecomSession, wecomSessionPath, subscribeSessionEpoch } from '../wecomSession';
 import ManagerP0Page from './ManagerP0Page';
+import ManagerV9Entry from './ManagerV9Entry';
 import { useWorkbenchAccess } from './workbenchAccess';
 import WorkbenchModule from './WorkbenchModule';
 import ManagerRecordingsPage from './ManagerRecordingsPage';
@@ -76,6 +77,9 @@ function TechnicianSessionRoutes() {
   useEffect(() => { setReverify(false); }, [location.pathname]);
   const home = technicianMobileHome(staff?.role, technicianId);
   const path = location.pathname.replace(/\/$/, '');
+  const managerSearch = new URLSearchParams(location.search);
+  const legacyManagerEntry = managerSearch.get('legacy') === '1'
+    || ['order', 'review', 'inspection', 'notice', 'workbench_notice'].some((key) => managerSearch.has(key));
   if (suspended) return <main className="technician-login-page"><Spin /><p>返回后重新验证身份</p></main>;
   if (path === '/wecom/complete') return <TechnicianWecomGate key="complete" complete />;
   if (path === '/wecom' || path === '/store/wecom' || reverify || isWecomEntryPending()) return <TechnicianWecomGate key="begin" />;
@@ -93,7 +97,9 @@ function TechnicianSessionRoutes() {
     <Route path="/*" element={loggedIn
       ? <TechnicianMobileShell key={epoch} onLogout={logout} onOpenDesktop={openDesktop} learningEnabled={learningEnabled}>
           <Routes>
-            <Route path="store" element={manager ? <ManagerP0Page workbenchAccess={workbenchAccess} learningEnabled={learningEnabled} /> : <Navigate to="/store/login" replace />} />
+            <Route path="store" element={manager ? (legacyManagerEntry
+              ? <ManagerP0Page workbenchAccess={workbenchAccess} learningEnabled={learningEnabled} />
+              : <ManagerV9Entry />) : <Navigate to="/store/login" replace />} />
             <Route path="store/recordings" element={manager ? <ManagerRecordingsPage /> : <Navigate to="/store/login" replace />} />
             {manager && <>
               {learningEnabled && <Route path="store/learning" element={<LearningLive trainingEnabled={workbenchAccess.value?.training} />} />}

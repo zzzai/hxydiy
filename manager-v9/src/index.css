@@ -1,0 +1,180 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --hxy-bg: #f6f8f6;
+  --hxy-surface: #ffffff;
+  --hxy-ink: #202a23;
+  --hxy-muted: #536158;
+  --hxy-line: #dce4dc;
+  --hxy-brand: #197a3b;
+  --hxy-brand-deep: #145545;
+  --hxy-selected: #e3efe7;
+  --hxy-gold: #8a5200;
+  --hxy-gold-bg: #fff8e8;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+html {
+  background: #e7eee9;
+}
+
+body {
+  margin: 0;
+  background: #e7eee9;
+  color: var(--hxy-ink);
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+button,
+a,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Manager mobile viewport: full width on phone, framed on desktop */
+.lab-canvas {
+  min-height: 100dvh;
+  background:
+    radial-gradient(circle at 16% 12%, rgba(25, 122, 59, 0.07), transparent 26rem),
+    radial-gradient(circle at 86% 78%, rgba(138, 82, 0, 0.06), transparent 24rem),
+    #e7eee9;
+}
+
+/* C-end direction: warm cream canvas, emerald hero, soft light */
+.c-canvas {
+  min-height: 100dvh;
+  background:
+    radial-gradient(circle at 12% 8%, rgba(25, 122, 59, 0.09), transparent 28rem),
+    radial-gradient(circle at 88% 82%, rgba(192, 138, 62, 0.12), transparent 26rem),
+    #f1ece2;
+}
+
+.c-app {
+  --c-cream: #faf6ee;
+  --c-ink: #1f2b24;
+  --c-secondary: #64746a;
+  --c-emerald: #0f5132;
+  --c-emerald-2: #197a3b;
+  --c-gold: #b07a2e;
+  --c-gold-soft: #f6e8d2;
+  --c-mint: #e8f3ec;
+  background:
+    radial-gradient(120% 40% at 100% 0%, rgba(25, 122, 59, 0.055), transparent 60%),
+    var(--c-cream);
+  color: var(--c-ink);
+}
+
+/* Full-length capture mode: content flows and the nav sits at the end */
+.c-app-full {
+  height: auto !important;
+  min-height: 820px;
+  overflow: visible !important;
+}
+.c-app-full .c-scroll {
+  flex: none;
+  overflow: visible !important;
+}
+.c-app-full .sticky {
+  position: static !important;
+}
+
+.phone-frame {
+  width: 390px;
+  border-radius: 42px;
+  background: #10231a;
+  padding: 9px;
+  box-shadow:
+    0 36px 80px rgba(12, 36, 26, 0.22),
+    0 2px 0 rgba(255, 255, 255, 0.12) inset;
+}
+
+.phone-screen {
+  width: 372px;
+  min-height: 820px;
+  border-radius: 34px;
+  overflow: hidden;
+  background: var(--hxy-bg);
+  position: relative;
+  isolation: isolate;
+}
+
+@media (max-width: 460px) {
+  .phone-frame {
+    width: 100%;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .phone-screen {
+    width: 100%;
+    min-height: 100dvh;
+    border-radius: 0;
+  }
+}
+
+/* Dialog / sheet */
+[data-state="open"] > .overlay-anim {
+  animation: fade-in 180ms ease-out both;
+}
+[data-state="open"] > .sheet-anim {
+  animation: sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,248 @@
+import { LogOut, ShieldCheck, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+
+import { CNav, type CDetail, type CPage, type MemberSection } from "@/components/manager/c/CShell"
+import {
+  managerApi,
+  isManagerSession,
+  legacyHref,
+  readAdminStaff,
+  redirectToLogin,
+  type ApiDaily,
+  type ApiFeedback,
+  type ApiFollowups,
+  type ApiInsights,
+  type ApiInventory,
+  type ApiPositionMap,
+  type ApiShelf,
+  type ApiSupplyOrder,
+  type ApiTeam,
+  type ApiToday,
+  type ApiWorkbench,
+} from "./api"
+import { LiveBusiness } from "./pages/Business"
+import { LiveDaily } from "./pages/Daily"
+import { LiveInspection } from "./pages/Inspection"
+import { LiveFloor } from "./pages/Live"
+import { LiveMemberDetail } from "./pages/MemberDetail"
+import { LiveMembers } from "./pages/Members"
+import { LiveWorkbench } from "./pages/Workbench"
+import { ErrorState, shortStoreName, Skeleton } from "./ui"
+
+type Boot = {
+  today?: ApiToday
+  workbench?: ApiWorkbench
+  daily?: ApiDaily
+  team?: ApiTeam
+  insights?: ApiInsights
+  followups?: ApiFollowups
+  shelf?: ApiShelf
+  inventory?: ApiInventory
+  orders?: ApiSupplyOrder[]
+  positions?: ApiPositionMap
+  feedback?: ApiFeedback
+}
+
+function loadSettled<T>(result: PromiseSettledResult<T>): T | undefined {
+  return result.status === "fulfilled" ? result.value : undefined
+}
+
+export function LiveApp() {
+  const staff = readAdminStaff()
+  const staffName = staff?.name || "店长"
+  const [page, setPage] = useState<CPage>("workbench")
+  const [detail, setDetail] = useState<CDetail | null>(null)
+  const [boot, setBoot] = useState<Boot>({})
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
+  const [reloadKey, setReloadKey] = useState(0)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!isManagerSession()) {
+      redirectToLogin()
+      setLoading(false)
+      setLoadError("请从企微店长工作台进入")
+      return
+    }
+    let alive = true
+    setLoading(true)
+    setLoadError("")
+    const safe = <T,>(p: Promise<T>) => p.then((value) => value).catch(() => null)
+    Promise.all([
+      safe(managerApi.today()),
+      safe(managerApi.workbench()),
+      safe(managerApi.daily()),
+      safe(managerApi.team()),
+      safe(managerApi.insights()),
+      safe(managerApi.followups()),
+      safe(managerApi.shelf()),
+      safe(managerApi.inventory()),
+      safe(managerApi.orders()),
+      safe(managerApi.positions()),
+      safe(managerApi.feedback()),
+    ]).then(([today, workbench, daily, team, insights, followups, shelf, inventory, orders, positions, feedback]) => {
+      if (!alive) return
+      setBoot({
+        today: today ?? undefined,
+        workbench: workbench ?? undefined,
+        daily: daily ?? undefined,
+        team: team ?? undefined,
+        insights: insights ?? undefined,
+        followups: followups ?? undefined,
+        shelf: shelf ?? undefined,
+        inventory: inventory ?? undefined,
+        orders: orders?.orders,
+        positions: positions ?? undefined,
+        feedback: feedback ?? undefined,
+      })
+      if (!today) setLoadError("今日门店数据没有读到，请检查网络后重试；如登录已过期会回到登录页。")
+      setLoading(false)
+    })
+    return () => {
+      alive = false
+    }
+  }, [reloadKey])
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 })
+  }, [page, detail])
+
+  const navigate = useCallback((key: CPage) => {
+    setDetail(null)
+    setPage(key)
+  }, [])
+
+  const openInspection = useCallback(
+    (area?: string) => {
+      const fallback = boot.daily?.areas.find((item) => !item.done)?.key ?? boot.today?.areas[0]?.key ?? ""
+      setDetail({ type: "inspection", area: area || fallback })
+    },
+    [boot.daily, boot.today]
+  )
+
+  const openMember = useCallback((id: string, section?: MemberSection) => {
+    setDetail({ type: "member", id, section })
+  }, [])
+
+  const onAvatar = useCallback(() => setAccountOpen(true), [])
+
+  const memberId = detail?.type === "member" ? detail.id : null
+  const memberInsight = useMemo(() => boot.insights?.items.find((item) => String(item.id) === String(memberId)), [boot.insights, memberId])
+
+  if (loading) return <Skeleton />
+  if (loadError && !boot.today) {
+    return (
+      <div className="min-h-[100dvh] bg-[#FAF6EE] px-5 py-10">
+        <ErrorState message={loadError} onRetry={() => setReloadKey((key) => key + 1)} />
+        <p className="mt-4 text-center text-[11px] text-[#6B7A70]">登录问题请返回企微工作台重新进入。</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="c-app relative flex h-[100dvh] min-h-0 flex-col overflow-hidden">
+      <div ref={scrollRef} className="c-scroll no-scrollbar flex-1 overflow-y-auto">
+        {detail?.type === "member" ? (
+          <LiveMemberDetail
+            key={`${detail.id}-${detail.section ?? "business"}`}
+            memberId={detail.id}
+            insight={memberInsight}
+            followups={boot.followups}
+            initialSection={detail.section}
+            onBack={() => setDetail(null)}
+          />
+        ) : null}
+        {detail?.type === "inspection" ? (
+          <LiveInspection today={boot.today} daily={boot.daily} areaKey={detail.area ?? ""} onBack={() => setDetail(null)} />
+        ) : null}
+        {detail?.type === "meeting" ? null : null}
+
+        {!detail && page === "workbench" ? (
+          <LiveWorkbench
+            today={boot.today}
+            workbench={boot.workbench}
+            daily={boot.daily}
+            staffName={staffName}
+            onNavigate={navigate}
+            onOpenInspection={openInspection}
+            onOpenMember={(id) => openMember(id, "followup")}
+            onAvatar={onAvatar}
+          />
+        ) : null}
+        {!detail && page === "daily" ? (
+          <LiveDaily today={boot.today} daily={boot.daily} staffName={staffName} onAvatar={onAvatar} onOpenInspection={openInspection} />
+        ) : null}
+        {!detail && page === "live" ? (
+          <LiveFloor today={boot.today} workbench={boot.workbench} positions={boot.positions} feedback={boot.feedback} staffName={staffName} onAvatar={onAvatar} />
+        ) : null}
+        {!detail && page === "members" ? (
+          <LiveMembers insights={boot.insights} staffName={staffName} storeName={boot.today?.store_name} businessDate={boot.today?.business_date} onAvatar={onAvatar} onOpenMember={(id) => openMember(id, "business")} />
+        ) : null}
+        {!detail && page === "business" ? (
+          <LiveBusiness
+            today={boot.today}
+            workbench={boot.workbench}
+            insights={boot.insights}
+            shelf={boot.shelf}
+            inventory={boot.inventory}
+            orders={boot.orders}
+            team={boot.team}
+            daily={boot.daily}
+            staffName={staffName}
+            onAvatar={onAvatar}
+          />
+        ) : null}
+      </div>
+
+      {detail ? null : <CNav active={page} onNavigate={navigate} />}
+
+      {accountOpen ? (
+        <div className="fixed inset-0 z-[150] flex items-end justify-center bg-[#0A1914]/40 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="我的">
+          <button type="button" aria-label="关闭" className="absolute inset-0 cursor-default" onClick={() => setAccountOpen(false)} />
+          <div className="relative w-full max-w-[480px] rounded-t-[26px] bg-[#FAF6EE] px-5 pb-8 pt-4 shadow-[0_-18px_50px_rgba(15,40,28,0.22)]">
+            <div className="flex items-center justify-between">
+              <p className="text-[16px] font-semibold">我的</p>
+              <button type="button" aria-label="关闭" onClick={() => setAccountOpen(false)} className="grid size-9 place-items-center rounded-full bg-white text-[#26352C]">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="mt-4 rounded-[22px] bg-white p-4">
+              <p className="text-[15px] font-semibold">{staffName} · 店长</p>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B7A70]">
+                {shortStoreName(boot.today?.store_name)} · 会员端与顾客报告不作为店长权限复用。
+              </p>
+            </div>
+            <div className="mt-4 space-y-2.5">
+              <a href={legacyHref()} className="flex h-12 items-center justify-between rounded-2xl bg-white px-4 text-[13px] font-medium text-[#1F2B24]">
+                <span>旧版完整功能（券 / 学习 / 巡检拍照 / 采购）</span>
+                <span className="text-[11px] text-[#197A3B]">进入 →</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    window.localStorage.removeItem("hxy_admin_token")
+                    window.localStorage.removeItem("hxy_admin_staff")
+                    window.localStorage.removeItem("hxy_staff_auth_method")
+                  } catch {
+                    // ignore
+                  }
+                  window.location.replace("/technician/store/login")
+                }}
+                className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-white text-[13px] font-medium text-[#A9482F]"
+              >
+                <LogOut className="size-4" /> 退出登录
+              </button>
+            </div>
+            <p className="mt-4 flex items-start gap-1.5 px-1 text-[10.5px] leading-relaxed text-[#6B7A70]">
+              <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+              新版店长端展示本店实时接口；财务、健康报告与 AI 判断在本期未开放的页面不展示演示数据。
+            </p>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
