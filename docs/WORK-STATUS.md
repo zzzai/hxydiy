@@ -1,5 +1,12 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 店长端 v9 实时 UI 上线
+
+- 发布 `server-8d759555c78b-1797445168`，源 `8d759555c78ba0f0a51370f747ff563782a7a068`，基于线上 `09b8413`；前一版 `server-09b8413029e5-1797183162` 与发布前备份保留。生产 health=ok/production。
+- 独立 `manager-v9` 静态应用（v9 冻结 UI + 实时只读数据页）构建到 `admin-react/public/manager-v9/`；既有 `admin-react` 的 `/technician/store` 在登录/企微校验后跳转，`?legacy=1` 与 `order/review/inspection/notice/workbench_notice` 深链保留 `ManagerP0Page`。
+- 已验证五页真数据（`today` 5 项巡检问题/12 区域、现场 13 服务位 + 1 条评价、会员 33 洞察 + 消费记录、货品 48 SKU + 4 采购单 + 48 库存行、员工 2 人）、0 console error、320 无溢出；新 UI 不发业务写请求，只登录 POST。营收财务/体质检测/报告/AI/卡余额未接，页面明确显示未开放，不用演示值填充。
+- 生产验收局限：WeCom 桌面 hxydiy tile 的 Computer Use 授权超时，未做真机点击；同账号生产 URL 登录验收已通过。旧版券/学习/拍照/采购流程仍在。发布证据与回执见 [manager-v9-20261217.json](release/evidence/manager-v9-20261217.json)。
+
 ## 2026-12-14 经营诊断复核口径更新
 
 - 受审主机工具 179e9d2c0b4a96442b32d04e92edf69594e61b6a 只替换私有简报与复核脚本。安装前后 13 个既有文件指纹一致，应用、定时器和业务数据未修改。59 项测试通过，隔离测试无网络，过期两店各拦截一次。安装时尚未到首次 10 点定时。

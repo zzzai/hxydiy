@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 店长端 v9 实时 UI 上线（华富世家店生产验收）
+
+生产版本 `server-8d759555c78b-1797445168`（源 `8d759555c78ba0f0a51370f747ff563782a7a068`，前一版 `server-09b8413029e5-1797183162`）已上线：登录后的企微店长入口 `/technician/store` 进入 `/admin/manager-v9/index.html`，五个一级页（工作台/日常/现场/会员/经营）已经接入本店真实接口（today/workbench/daily/team/member-insights/member-profile/member-followups/supply/live positions/feedback）。旧版 `?legacy=1` 与旧通知深链继续走 `ManagerP0Page`，券/学习/巡检拍照/采购写入等完整流程仍在旧版。没有伪造财务、体质检测、14 项报告/原文或 AI 判断数据；这些位置显示暂未开放/未接入。生产实测登录跳转、真实数据、320 无溢出、旧版回退与旧 review 深链通过；无业务写请求、0 console error。企微桌面 hxydiy tile 的 Computer Use 授权本轮超时，尚未做真机点击；已用同账号生产 URL 验收。[验收回执](release/evidence/manager-v9-20261217.json)。发布前旧版备份与上一 release 保留；如需回退，使用既有发布工具。
+
 ## 2026-12-14 经营诊断复核口径更新
 
 经营负责人私有简报已更新。10 点前待运行，10:10 起才判快照缺测。列出前周含卡金额集中日、不含卡降幅集中日、单量与单均金额变化。连续重点和七天读数按规则、AI 实际选择分别统计。保持原 14 天窗口，无门店推送。安装时实际运行 0 天，首次定时仍待验。见[复核方法](operations/operating-diagnosis.md)和[验收回执](release/evidence/operating-diagnosis-evaluation-20261214.json)。

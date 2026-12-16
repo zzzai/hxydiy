@@ -1,0 +1,58 @@
+{
+  "schema": "manager-v9-release-evidence@1",
+  "date": "2026-12-17",
+  "release_id": "server-8d759555c78b-1797445168",
+  "source_sha": "8d759555c78ba0f0a51370f747ff563782a7a068",
+  "previous_release": "server-09b8413029e5-1797183162",
+  "status": "deployed_and_verified",
+  "deployed_at": "2026-12-16T18:21:38Z",
+  "release_receipt": {
+    "release_id": "server-8d759555c78b-1797445168",
+    "deploy_backup": "/root/hxy-diy-20260811/backups/pre-server-8d759555c78b-1797445168-20261216T182123Z.dump",
+    "backup_sha256": "7f4f35a24c458e16c2c2c04082bf507e8e91f0762c62b6fc0b2dc5cf8f74d6b1",
+    "installed_manifest_sha256": "144cd1936b4853218ace34406045999e2276060aeb52619286589b6e0c08eefa",
+    "workspace_manifest_sha256": "454b1eabd78a1c7dc263a19fe3125f30908a77b3816981ff3eb28e2a5e46db5a",
+    "health": "ok/production"
+  },
+  "public_entries": {
+    "manager_entry": "https://diy.hexiaoyue.com/technician/store",
+    "new_ui": "https://diy.hexiaoyue.com/admin/manager-v9/index.html",
+    "legacy": "https://diy.hexiaoyue.com/technician/store?legacy=1"
+  },
+  "what_changed": [
+    "manager-v9 standalone static app built from the frozen v9 UI baseline and served under /admin/manager-v9/",
+    "logged-in manager entry /technician/store redirects to the v9 app; legacy=1 and legacy review/order/inspection/notice deep links stay on ManagerP0Page",
+    "v9 live pages read production manager APIs: today, workbench, daily, daily/team, member-insights, member-followups, supply/shelf, supply/inventory, supply/purchases/orders, live-service-position-map, feedback, member-profile",
+    "no business write endpoints are called by the new app; write flows stay on the legacy entry",
+    "revenue finance, wellness aggregate, member 14-risk report/original, AI judgments and card balance/benefit fields are not fabricated; pages show explicit unavailable/not-connected states"
+  ],
+  "verification": {
+    "local_builds": "manager-v9 vite build + admin-react tsc/vite build passed",
+    "admin_react_tests": "344 passed / 0 failed",
+    "live_readonly_smoke": "5 top-level tabs, member detail consumption tabs, goods shelf/orders/stock/wellness/staff loaded with production data; 0 console errors; 320 no overflow",
+    "production_acceptance": {
+      "login_url_redirect": "passed",
+      "unauthenticated_redirect_to_login": "passed",
+      "workbench_real_store_staff_issue": "passed",
+      "daily_live_areas_issues": "passed",
+      "live_positions_feedback": "passed",
+      "members_33_insights_and_profile_consumption": "passed",
+      "goods_48_products_4_orders_48_stock_rows": "passed",
+      "legacy_fallback_and_review_deep_link": "passed",
+      "no_business_write_requests": "passed (only POST is /api/v1/admin/login)",
+      "console_errors": 0
+    },
+    "not_verified": [
+      "WeCom desktop tile click inside WXWork: Computer Use app access approval timed out on this run; equivalent production URL login was verified in Chromium",
+      "real phone WebView / camera / recording flows were not exercised in this batch",
+      "health/wellness/report modules are intentionally gated and not implemented in v1"
+    ]
+  },
+  "evidence": {
+    "production_screenshots": "output/manager-v9-production-20261217/ in local workspace",
+    "production_verification": "production-verification.json",
+    "acceptance_record_on_server": "/root/hxy-diy-development/manager-v9-8d75955-acceptance.json",
+    "release_build_report": "/root/hxy-diy-20260811/workspaces/server-8d759555c78b-1797445168/build-report.json"
+  },
+  "rollback": "Previous release server-09b8413029e5-1797183162 remains installed under /root/hxy-diy-20260811/releases/; backup pre-server-8d759555c78b-1797445168-20261216T182123Z.dump retained; server-accepted ref now points at 8d759555c78ba0f0a51370f747ff563782a7a068. Rollback route: switch current symlink back through existing deploy/activate tooling; legacy manager paths remain intact in this release."
+}
