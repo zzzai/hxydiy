@@ -1,5 +1,12 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 店长端 v9 企微自动登录修复
+
+- 发布 `server-1f04efb91e7c-1797474761`（源 `1f04efb91e7c0aeac6b0de24681e914a5806e867`，前一版 `server-8d759555c78b-1797445168`），生产 health=ok/production，备份与 manifest 核验通过。
+- 修复：旧壳 `pagehide` 清理已验证 WeCom 会话，导致 `/technician/store` → 新 UI 后立即回登录。`ManagerV9Entry` 写一次性 `hxy_manager_v9_handoff`，`TechnicianMobileApp` 的 pagehide 守卫跳过这一跳转的清理，`LiveApp` 启动消费标记。旧版离开到管理后台的清理行为仍验证生效。
+- 生产验证（`auth_method=wecom` 会话模拟 pagehide 路径）：交接后 `hxy_admin_token` / `hxy_admin_staff` 保留，进入 `/admin/manager-v9/index.html` 真实工作台（华富世家店），标记已移除；旧版离开管理后台仍清理会话。五页/会员详情/货品/旧版回退在生产新版本重跑通过、0 console error。证据 [manager-v9-20261217-r2.json](release/evidence/manager-v9-20261217-r2.json)。
+- 局限：企微桌面 tile 内真实点击仍受 Computer Use 授权超时限制，需用户在企微点一次确认。GitHub 异步备份仍 pending。
+
 ## 2026-12-17 店长端 v9 实时 UI 上线
 
 - 发布 `server-8d759555c78b-1797445168`，源 `8d759555c78ba0f0a51370f747ff563782a7a068`，基于线上 `09b8413`；前一版 `server-09b8413029e5-1797183162` 与发布前备份保留。生产 health=ok/production。

@@ -1,0 +1,37 @@
+{
+  "schema": "manager-v9-release-evidence@1",
+  "date": "2026-12-17",
+  "release_id": "server-1f04efb91e7c-1797474761",
+  "source_sha": "1f04efb91e7c0aeac6b0de24681e914a5806e867",
+  "previous_release": "server-8d759555c78b-1797445168",
+  "status": "deployed_and_verified",
+  "deployed_at": "2026-12-17T02:34:45Z",
+  "fix": "WeCom auto-login: preserve verified WeCom session on internal handoff from legacy shell to /admin/manager-v9/index.html",
+  "root_cause": "Legacy TechnicianMobileApp pagehide handler clears a verified WeCom session for departure-to-desktop. The internal same-origin redirect to the new manager UI fired that handler, so the new UI saw no admin session and redirected to /technician/store/login. Production logs: wecom exchange 200 -> manager-v9 index 200 -> immediate GET /technician/store/login.",
+  "change": [
+    "ManagerV9Entry sets one-shot sessionStorage hxy_manager_v9_handoff before location.replace",
+    "TechnicianMobileApp pagehide returns early only when that flag is set; all other departure cleanup unchanged",
+    "LiveApp removes the one-shot flag on mount"
+  ],
+  "verification": {
+    "wecom_auth_session_simulation": {
+      "method": "After password login, set hxy_staff_auth_method=wecom (same value the real WeCom exchange writes) and navigate /technician/store; this triggers the exact WeCom pagehide cleanup path.",
+      "result": "passed: URL /admin/manager-v9/index.html, hxy_admin_token/staff retained, workbench shows 华富世家店/张店长, handoff flag consumed"
+    },
+    "legacy_departure_cleanup_still_works": "passed: with auth_method=wecom, /technician/store?legacy=1 -> /admin/ clears session as before",
+    "production_full_acceptance": {
+      "result": "passed",
+      "checks": ["login lands v9", "workbench real store/staff", "daily/live/members/business tabs", "member profile real consumption ¥108.00", "goods 48 live products", "legacy fallback", "0 console errors"]
+    },
+    "local_checks": ["admin-react tests 344 passed / 0 failed", "manager-v9 vite build", "admin-react vite build", "server_release prepare succeeded, serial build 68.65s"]
+  },
+  "release_receipt": {
+    "deploy_backup": "/root/hxy-diy-20260811/backups/pre-server-1f04efb91e7c-1797474761-20261217T023407Z.dump",
+    "workspace_manifest_sha256": "694c6ee03b7b1c089824e79414c7f96da5608e0e5748fa01525c13e7f44080c1"
+  },
+  "not_verified": [
+    "WeCom desktop hxydiy tile click inside WXWork: Computer Use app access approval timed out; user should click to confirm",
+    "real phone WebView / camera / recording not exercised",
+    "GitHub asynchronous backup pending (network connection reset)"
+  ]
+}

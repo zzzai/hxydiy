@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 店长端 v9 企微自动登录修复（当前生产）
+
+用户反馈企微内无法自动登录后，生产日志定位：WeCom `exchange` 成功、`/admin/manager-v9/index.html` 已加载，随后立即被重定向 `/technician/store/login`。根因是旧壳 `pagehide` 为离开企微去桌面端而清理 WeCom 会话，新 UI 的内部跳转也触发了清理。已发布 `server-1f04efb91e7c-1797474761`（源 `1f04efb91e7c0aeac6b0de24681e914a5806e867`，前一版 `server-8d759555c78b-1797445168`）：交接前写一次性 `hxy_manager_v9_handoff` 标记，旧壳 `pagehide` 见到标记跳过清理，新 UI 启动消费标记；旧版离开时的清理行为仍保持。生产用 `auth_method=wecom` 会话模拟验证 token/staff 保留、进入真实工作台、标记已消费、旧清理仍生效；完整五页验收在新版本重跑通过。企微桌面 tile 的 Computer Use 授权仍超时，未做真机点击；请用户在企微再点 hxydiy 复核。[修复验收](release/evidence/manager-v9-20261217-r2.json)。
+
 ## 2026-12-17 店长端 v9 实时 UI 上线（华富世家店生产验收）
 
 生产版本 `server-8d759555c78b-1797445168`（源 `8d759555c78ba0f0a51370f747ff563782a7a068`，前一版 `server-09b8413029e5-1797183162`）已上线：登录后的企微店长入口 `/technician/store` 进入 `/admin/manager-v9/index.html`，五个一级页（工作台/日常/现场/会员/经营）已经接入本店真实接口（today/workbench/daily/team/member-insights/member-profile/member-followups/supply/live positions/feedback）。旧版 `?legacy=1` 与旧通知深链继续走 `ManagerP0Page`，券/学习/巡检拍照/采购写入等完整流程仍在旧版。没有伪造财务、体质检测、14 项报告/原文或 AI 判断数据；这些位置显示暂未开放/未接入。生产实测登录跳转、真实数据、320 无溢出、旧版回退与旧 review 深链通过；无业务写请求、0 console error。企微桌面 hxydiy tile 的 Computer Use 授权本轮超时，尚未做真机点击；已用同账号生产 URL 验收。[验收回执](release/evidence/manager-v9-20261217.json)。发布前旧版备份与上一 release 保留；如需回退，使用既有发布工具。
