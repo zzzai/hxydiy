@@ -191,7 +191,11 @@ export function LiveFloor({
                         <p className={`mt-0.5 text-[10.5px] ${smallMuted}`}>{review.feedback_type === "visit_feedback" ? "到店反馈" : "服务评价"} · {timeOf(review.created_at)}</p>
                       </div>
                     </div>
-                    {review.follow_up_status ? <Pill tone={review.follow_up_status === "open" ? "gold" : "neutral"}>{review.follow_up_status === "open" ? "待跟进" : "已处理"}</Pill> : null}
+                    {review.follow_up_status ? (
+                      <Pill tone={review.follow_up_status === "open" ? "gold" : review.follow_up_status === "in_progress" ? "blue" : "neutral"}>
+                        {{ open: "待跟进", in_progress: "处理中", resolved: "已解决", dismissed: "已忽略" }[review.follow_up_status] ?? review.follow_up_status}
+                      </Pill>
+                    ) : null}
                   </div>
                   {review.note ? <p className="text-[13px] leading-relaxed text-[#26352C]">{review.note}</p> : null}
                   {review.tags?.length ? (
