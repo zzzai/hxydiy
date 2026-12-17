@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 
 import { CPageHeader, CSection, Pill } from "@/components/manager/c/CShell"
 import { managerApi, type ApiFeedback, type ApiFeedbackItem, type ApiPosition, type ApiPositionMap, type ApiToday, type ApiWorkbench } from "../api"
-import { cnDate, EmptyState, LegacyLink, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
+import { cnDate, EmptyState, LegacyLink, muted, openLegacyWorkspace, panel, shortStoreName, smallMuted, timeOf } from "../ui"
 
 const stateText: Record<string, string> = {
   available: "空闲",
@@ -128,9 +128,9 @@ export function LiveFloor({
               {list.length} 个服务位：空闲 {counts.available} · 待服务 {counts.waiting} · 已保留 {counts.held}{counts.other > counts.held ? ` · 其他 ${counts.other - counts.held}` : ""}。服务位、选单与评价均从当前门店接口读取。
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <a href="/technician/store?legacy=1" className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white px-5 text-[13px] font-semibold text-[#0F5132] shadow-[0_10px_22px_rgba(0,0,0,0.18)]">
+              <button type="button" onClick={openLegacyWorkspace} className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white px-5 text-[13px] font-semibold text-[#0F5132] shadow-[0_10px_22px_rgba(0,0,0,0.18)]">
                 去旧版现场操作 <ArrowRight className="size-4" />
-              </a>
+              </button>
               <span className="text-[11px] text-white/70">排位/加选/结账仍走旧版流程</span>
             </div>
           </div>

@@ -2,7 +2,7 @@ import { ArrowRight, Camera, CheckCircle2, CircleAlert, Clock3, ImageIcon, Shiel
 
 import { CDetailHeader, CSection, Pill, SoftNote } from "@/components/manager/c/CShell"
 import type { ApiDaily, ApiToday } from "../api"
-import { LegacyLink, muted, panel, smallMuted, timeOf } from "../ui"
+import { LegacyLink, muted, openLegacyWorkspace, panel, smallMuted, timeOf } from "../ui"
 
 export function LiveInspection({
   today,
@@ -132,12 +132,13 @@ export function LiveInspection({
         </SoftNote>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <a
-            href="/technician/store?legacy=1"
+          <button
+            type="button"
+            onClick={openLegacyWorkspace}
             className="inline-flex h-11 items-center gap-1.5 rounded-full bg-[#0F5132] px-5 text-[12.5px] font-semibold text-white shadow-[0_10px_22px_rgba(15,81,50,0.2)]"
           >
             去旧版拍照 / 复核 <ArrowRight className="size-4" />
-          </a>
+          </button>
           <LegacyLink compact label="旧版完整功能" />
         </div>
 
