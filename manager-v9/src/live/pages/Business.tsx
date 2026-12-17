@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, FileHeart, GraduationCap, HeartPulse, LoaderCircle, Package, Receipt, RefreshCw, ShieldAlert, Sparkles, Truck, Users } from "lucide-react"
+import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, FileHeart, GraduationCap, HeartPulse, LoaderCircle, Package, Receipt, RefreshCw, Search, ShieldAlert, ShoppingBag, Sparkles, Truck, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import { CPageHeader, CSection, CTabs, Pill } from "@/components/manager/c/CShell"
@@ -469,9 +469,15 @@ function WellnessTab({
 function GoodsTab({ shelf, inventory, orders, }: { shelf?: ApiShelf; inventory?: ApiInventory; orders?: ApiSupplyOrder[] }) {
   const [sub, setSub] = useState<GoodsTab>("shelf")
   const [category, setCategory] = useState("全部")
+  const [productQuery, setProductQuery] = useState("")
   const products = shelf?.products ?? []
   const categories = useMemo(() => ["全部", ...Array.from(new Set(products.map((product) => product.category || "未分类")))], [products])
-  const shownProducts = category === "全部" ? products : products.filter((product) => (product.category || "未分类") === category)
+  const normalizedProductQuery = productQuery.trim().toLowerCase()
+  const matchedProducts = normalizedProductQuery
+    ? products.filter((product) => [product.name, product.code, product.spec, product.unit, product.category].some((value) => (value || "").toLowerCase().includes(normalizedProductQuery)))
+    : products
+  const shownProducts = category === "全部" ? matchedProducts : matchedProducts.filter((product) => (product.category || "未分类") === category)
+  const shelfCategories = (category === "全部" ? categories.filter((item) => item !== "全部") : [category]).filter((item) => shownProducts.some((product) => (product.category || "未分类") === item))
   const orderList = [...(shelf?.orders ?? [])]
   for (const order of orders ?? []) if (!orderList.some((item) => item.number === order.number)) orderList.push(order)
   const productByCode = new Map(products.map((product) => [product.code, product]))
@@ -493,50 +499,111 @@ function GoodsTab({ shelf, inventory, orders, }: { shelf?: ApiShelf; inventory?:
       />
       {sub === "shelf" ? (
         <>
-          <section className={`${panel} flex items-start justify-between gap-3`}>
-            <div>
-              <p className="text-[11px] font-semibold tracking-[0.14em] text-[#197A3B]">本店供货目录</p>
-              <h2 className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em]">{products.length} 款可采商品</h2>
-              <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>
-                目录更新于 {timeOf(shelf?.as_of)} · 采购单 {orderList.length} 张 · 在途/待核 {pendingCount} 个货号
-              </p>
-              {shelf?.stale ? <p className="mt-2"><Pill tone="gold">供货资料更新延迟</Pill></p> : null}
-            </div>
-            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#FBF0DE] text-[#8A5A1E]"><Boxes className="size-[20px]" /></span>
-          </section>
-          <div className="flex flex-wrap gap-2">
-            {categories.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setCategory(item)}
-                className={`h-9 rounded-full px-3.5 text-[11.5px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#197A3B] ${category === item ? "bg-[#0F5132] text-white" : "bg-white text-[#445449] shadow-[0_4px_12px_rgba(24,45,32,0.05)]"}`}
-              >
-                {item} {item === "全部" ? products.length : products.filter((product) => (product.category || "未分类") === item).length}
-              </button>
-            ))}
-          </div>
-          {shownProducts.length ? (
-            <div className="overflow-hidden rounded-[26px] bg-white shadow-[0_10px_26px_rgba(24,45,32,0.055)]">
-              {shownProducts.map((product, index) => (
-                <div key={product.code}>
-                  {index > 0 ? <div className="mx-4 h-px bg-[#F2EFE7]" /> : null}
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    {product.image ? <img src={product.image} alt="" className="size-10 shrink-0 rounded-xl bg-[#F4F3EE] object-cover" loading="lazy" /> : <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#F4F3EE] text-[#8A978D]"><Package className="size-[18px]" /></span>}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-semibold">{product.name}</p>
-                      <p className={`mt-0.5 text-[10.5px] ${smallMuted}`}>{product.code} · {product.unit}{product.spec ? ` · ${product.spec}` : ""}</p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-[#F4F6F2] px-2 py-1 text-[10px] text-[#536158]">{product.category || "未分类"}</span>
-                  </div>
+          <section className="relative overflow-hidden rounded-[30px] bg-[#0F5132] p-5 text-white shadow-[0_20px_44px_rgba(15,81,50,0.28)]">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_100%_at_100%_0%,rgba(224,186,116,0.42)_0%,transparent_58%)]" />
+            <div className="pointer-events-none absolute -right-4 top-9 flex flex-col gap-2 opacity-25">
+              {[0, 1, 2].map((row) => (
+                <div key={row} className="flex gap-1.5">
+                  {[0, 1, 2].map((col) => <span key={col} className="block h-8 w-8 rounded-[9px] bg-white/80" />)}
                 </div>
               ))}
             </div>
+            <div className="relative">
+              <p className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.16em] text-[#F4D8A5]"><ShoppingBag className="size-3.5" /> 采购货架 · 本店供货目录</p>
+              <h2 className="mt-2 text-[30px] font-semibold leading-[1.15] tracking-[-0.03em]">{products.length} 款<span className="text-[#F4D8A5]"> 可采商品</span></h2>
+              <p className="mt-2 max-w-[290px] text-[12px] leading-[1.8] text-white/80">
+                {Math.max(0, categories.length - 1)} 个分类 · 真实商品图与规格 · 目录更新于 {timeOf(shelf?.as_of)} · 采购单 {orderList.length} 张{pendingCount ? ` · 在途/待核 ${pendingCount} 个货号` : ""}
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-[10.5px]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-white/85"><Sparkles className="size-3.5 text-[#F4D8A5]" /> 按货架挑选 · 图片/规格来自接口</span>
+                {shelf?.stale ? <Pill tone="gold">供货资料更新延迟</Pill> : null}
+              </div>
+            </div>
+          </section>
+
+          <div className="space-y-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#587063]" />
+              <input
+                value={productQuery}
+                onChange={(event) => {
+                  setProductQuery(event.target.value)
+                  // Searching looks across the whole shelf; reset a previous category filter.
+                  if (event.target.value.trim()) setCategory("全部")
+                }}
+                placeholder="搜索商品名称、编号或规格"
+                aria-label="搜索采购货架商品"
+                className="h-11 w-full rounded-full border border-[#E5E9E3] bg-white pl-10 pr-4 text-[12.5px] text-[#1F2B24] shadow-[0_6px_18px_rgba(24,45,32,0.04)] outline-none placeholder:text-[#6B7A70] focus-visible:ring-2 focus-visible:ring-[#197A3B]"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {categories.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => setCategory(item)}
+                  className={`h-9 rounded-full px-3.5 text-[11.5px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#197A3B] ${category === item ? "bg-[#0F5132] text-white shadow-[0_6px_14px_rgba(15,81,50,0.20)]" : "bg-white text-[#445449] shadow-[0_4px_12px_rgba(24,45,32,0.05)]"}`}
+                >
+                  {item} <span className={`ml-0.5 tabular-nums ${category === item ? "text-white/70" : "text-[#8A978D]"}`}>{item === "全部" ? products.length : products.filter((product) => (product.category || "未分类") === item).length}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {shownProducts.length ? (
+            <div className="space-y-4">
+              {shelfCategories.map((cat) => {
+                const shelfProducts = shownProducts.filter((product) => (product.category || "未分类") === cat)
+                const ShelfIcon = cat === "销售类" ? ShoppingBag : cat === "耗材类" ? Package : Sparkles
+                const intro = cat === "销售类" ? "零售好物 · 商品图与包装规格" : cat === "耗材类" ? "门店耗材 · 按规格与单位备货" : "未分类商品 · 需人工核对分类"
+                return (
+                  <section key={cat} className="relative overflow-hidden rounded-[30px] border border-[#EADCC3] bg-gradient-to-b from-[#FFFDF8] via-[#FBF3E4] to-[#F3E4CB] px-3 pb-4 pt-4 shadow-[0_16px_32px_rgba(78,55,24,0.10)]">
+                    <div className="pointer-events-none absolute inset-x-8 top-0 h-24 bg-[radial-gradient(70%_100%_at_50%_0%,rgba(255,255,255,0.85)_0%,transparent_70%)]" />
+                    <div className="relative mb-3 flex items-center justify-between gap-2 px-1">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#0F5132] text-[#F4D8A5] shadow-[0_6px_12px_rgba(15,81,50,0.22)]"><ShelfIcon className="size-[17px]" /></span>
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold text-[#2A372D]">{cat} <span className="text-[10.5px] font-medium text-[#8A765A]">· {shelfProducts.length} 款</span></p>
+                          <p className="mt-0.5 text-[10px] text-[#8A765A]">{intro}</p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-white/70 px-2.5 py-1 text-[9.5px] font-semibold tracking-[0.08em] text-[#8A5A1E]">货架</span>
+                    </div>
+                    <div className="relative grid grid-cols-2 gap-x-2.5 gap-y-3 min-[460px]:grid-cols-3">
+                      {shelfProducts.map((product) => (
+                        <article key={product.code} className="group flex min-w-0 flex-col overflow-hidden rounded-[22px] bg-white shadow-[0_9px_20px_rgba(74,54,25,0.10)] ring-1 ring-[#F0E6D4] transition-transform duration-200 active:scale-[0.985]">
+                          <div className="relative m-1.5 mb-0 aspect-square overflow-hidden rounded-[17px] bg-gradient-to-br from-[#FAF7F0] via-[#F5EFE4] to-[#EEE5D5]">
+                            {product.image ? (
+                              <img src={product.image} alt={`${product.name} 商品图`} className="absolute inset-0 size-full object-contain p-1.5 transition-transform duration-300 group-hover:scale-[1.03]" loading="lazy" />
+                            ) : (
+                              <span className="absolute inset-0 grid place-items-center text-[#B6A588]"><Package className="size-9" strokeWidth={1.2} /></span>
+                            )}
+                            <span className="absolute left-2 top-2 rounded-full bg-white/85 px-2 py-0.5 text-[9px] font-medium text-[#7B5B2B] shadow-[0_2px_6px_rgba(80,55,20,0.10)] backdrop-blur">{product.unit}</span>
+                            <span className="absolute bottom-2 right-2 rounded-full bg-white/80 px-1.5 py-0.5 text-[8.5px] tabular-nums text-[#8A765A] backdrop-blur">{product.code.replace(/^HXY-/, "")}</span>
+                          </div>
+                          <div className="flex flex-1 flex-col px-3 pb-3 pt-2.5">
+                            <h3 className="line-clamp-2 min-h-[35px] text-[12.5px] font-semibold leading-[1.38] text-[#243027]">{product.name}</h3>
+                            <p className="mt-1 truncate text-[10px] text-[#7A6A52]" title={product.spec || undefined}>{product.spec || "规格以包装为准"}</p>
+                            <div className="mt-auto flex items-center justify-between gap-1 border-t border-[#F4EDE0] pt-2 text-[9px] text-[#8A7D68]">
+                              <span className="truncate">{product.code}</span><span className="shrink-0">{product.unit}</span>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    <div className="pointer-events-none relative mt-4 h-2.5 rounded-full bg-gradient-to-r from-[#C9A06A] via-[#F0D8B0] to-[#C89E68] shadow-[0_5px_9px_rgba(90,63,28,0.22)]">
+                      <span className="absolute -top-1 left-6 h-1 w-16 rounded-full bg-white/50 blur-[1px]" />
+                    </div>
+                    <div className="pointer-events-none absolute inset-x-10 bottom-1 h-2 rounded-full bg-[#6F4E22]/15 blur-md" />
+                  </section>
+                )
+              })}
+            </div>
           ) : (
-            <EmptyState icon={<Package className="size-5" />} title="当前分类暂无商品" description="切换分类查看本店供货目录。" />
+            <EmptyState icon={<Package className="size-5" />} title={normalizedProductQuery ? "货架上没有匹配的商品" : "当前分类暂无商品"} description={normalizedProductQuery ? "换一个名称、编号或规格搜索，或清空搜索查看全部货架。" : "切换分类查看本店供货目录。"} />
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className={`max-w-[270px] text-[11px] leading-relaxed ${smallMuted}`}>价格、起订量、采购车与下单在旧版采购货架；本期新 UI 先展示真实目录。</p>
+            <p className={`max-w-[280px] text-[11px] leading-relaxed ${smallMuted}`}>货架展示真实商品图/名称/规格/单位；价格、起订量、采购车与下单请从旧版采购货架完成，不在新 UI 虚构价格。</p>
             <LegacyLink label="去旧版采购 / 下单" />
           </div>
         </>
