@@ -1,7 +1,8 @@
 import { ArrowRight, ChevronRight, Clock3, MessageCircle, Star } from "lucide-react"
+import { useEffect, useState } from "react"
 
 import { CPageHeader, CSection, Pill } from "@/components/manager/c/CShell"
-import type { ApiFeedback, ApiPosition, ApiPositionMap, ApiToday, ApiWorkbench } from "../api"
+import { managerApi, type ApiFeedback, type ApiFeedbackItem, type ApiPosition, type ApiPositionMap, type ApiToday, type ApiWorkbench } from "../api"
 import { cnDate, EmptyState, LegacyLink, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
 
 const stateText: Record<string, string> = {
@@ -45,6 +46,45 @@ export function LiveFloor({
   onAvatar: () => void
   onAI?: () => void
 }) {
+  const [reviewItems, setReviewItems] = useState<ApiFeedbackItem[]>([])
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [followStatus, setFollowStatus] = useState("in_progress")
+  const [followNote, setFollowNote] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState("")
+  const [savedMessage, setSavedMessage] = useState("")
+  useEffect(() => {
+    setReviewItems(feedback?.items ?? [])
+  }, [feedback])
+
+  function startEdit(review: ApiFeedbackItem) {
+    setEditingId(review.id)
+    setFollowStatus(review.follow_up_status || "open")
+    setFollowNote(review.follow_up_note || "")
+    setSaveError("")
+    setSavedMessage("")
+  }
+
+  async function saveFollowUp(review: ApiFeedbackItem) {
+    if (saving) return
+    setSaving(true)
+    setSaveError("")
+    try {
+      const updated = await managerApi.updateFeedback(review.feedback_type, review.id, {
+        follow_up_status: followStatus,
+        follow_up_note: followNote,
+      })
+      setReviewItems((items) => items.map((item) => (item.id === review.id ? { ...item, ...updated } : item)))
+      setEditingId(null)
+      setSavedMessage("跟进记录已保存；不会自动给顾客发消息")
+      window.setTimeout(() => setSavedMessage(""), 2400)
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "跟进记录保存失败")
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const list = positions?.positions ?? []
   const summary = workbench?.summary
   const counts = {
@@ -53,7 +93,7 @@ export function LiveFloor({
     waiting: list.filter((position) => position.state === "waiting_service").length,
     other: list.filter((position) => !["available", "in_service", "waiting_service"].includes(position.state)).length,
   }
-  const reviews = feedback?.items ?? []
+  const reviews = reviewItems
   const storeName = shortStoreName(today?.store_name)
   const staffChar = staffName.slice(0, 1) || "店"
 
@@ -161,9 +201,58 @@ export function LiveFloor({
                       ))}
                     </div>
                   ) : null}
-                  <LegacyLink compact label="去旧版查看/跟进评价" />
+                  {review.follow_up_note ? (
+                    <p className={`rounded-2xl bg-[#F7F5EF] px-3 py-2.5 text-[11px] leading-relaxed ${muted}`}>
+                      跟进记录：{review.follow_up_note}
+                      {review.followed_up_at ? ` · ${timeOf(review.followed_up_at)}` : ""}
+                    </p>
+                  ) : null}
+                  {editingId === review.id ? (
+                    <div className="space-y-2.5 rounded-2xl border border-[#DCE8DF] bg-[#FCFDFB] p-3.5">
+                      <p className="text-[11px] font-semibold text-[#26352C]">跟进状态</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          ["open", "待跟进"],
+                          ["in_progress", "处理中"],
+                          ["resolved", "已解决"],
+                          ["dismissed", "已忽略"],
+                        ].map(([value, label]) => (
+                          <button key={value} type="button" onClick={() => setFollowStatus(value)} className={`h-8 rounded-full px-3 text-[11px] font-medium ${followStatus === value ? "bg-[#0F5132] text-white" : "bg-white text-[#445449] ring-1 ring-[#E5E9E3]"}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] font-semibold text-[#26352C]">跟进备注</p>
+                      <textarea
+                        value={followNote}
+                        onChange={(event) => setFollowNote(event.target.value)}
+                        maxLength={500}
+                        rows={3}
+                        placeholder="记录实际发生的跟进：联系时间、顾客反馈、下一步…不写诊断，不承诺疗效。"
+                        className="w-full resize-none rounded-2xl border border-[#E5E9E3] bg-white px-3 py-2.5 text-[12px] leading-relaxed text-[#26352C] outline-none placeholder:text-[#6B7A70] focus-visible:ring-2 focus-visible:ring-[#197A3B]"
+                      />
+                      {saveError ? <p className="text-[11px] text-[#A9482F]">{saveError}</p> : null}
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[10px] leading-relaxed text-[#6B7A70]">只记录实际跟进；不会自动联系顾客。</p>
+                        <div className="flex shrink-0 gap-2">
+                          <button type="button" onClick={() => setEditingId(null)} className="h-9 rounded-full px-3 text-[11px] font-medium text-[#536158]">取消</button>
+                          <button type="button" disabled={saving} onClick={() => void saveFollowUp(review)} className="inline-flex h-9 items-center gap-1 rounded-full bg-[#0F5132] px-4 text-[11px] font-semibold text-white disabled:opacity-55">
+                            {saving ? "保存中…" : "保存跟进"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <button type="button" onClick={() => startEdit(review)} className="inline-flex h-9 items-center rounded-full bg-[#0F5132] px-4 text-[11.5px] font-semibold text-white">
+                        {review.follow_up_status === "open" ? "记录跟进" : "修改跟进"}
+                      </button>
+                      <LegacyLink compact label="去旧版查看评价" />
+                    </div>
+                  )}
                 </article>
               ))}
+              {savedMessage ? <p role="status" className="rounded-2xl bg-[#E6F1E9] px-3.5 py-2.5 text-[11.5px] font-medium text-[#14553A]">{savedMessage}</p> : null}
             </div>
           ) : (
             <EmptyState title="暂无顾客评价" description="当前接口未返回评价；不会用演示评价填充。" />

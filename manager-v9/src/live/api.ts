@@ -114,6 +114,35 @@ export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
   return (await response.json()) as T
 }
 
+export async function apiPatch<T>(path: string, body: unknown = {}): Promise<T> {
+  const token = readAdminToken()
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "PATCH",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+  })
+  if (response.status === 401 || response.status === 403) {
+    redirectToLogin()
+  }
+  if (!response.ok) {
+    let message = `保存失败（${response.status}）`
+    try {
+      const detail = (await response.json())?.detail
+      if (typeof detail === "string") message = detail
+      else if (detail && typeof detail === "object" && typeof detail.message === "string") message = detail.message
+    } catch {
+      // ignore body read errors
+    }
+    throw new Error(message)
+  }
+  return (await response.json()) as T
+}
+
 // ---------- response types (only fields the UI consumes) ----------
 export type ApiArea = { key: string; label: string }
 export type ApiChecklistItem = { key: string; label: string; group?: string; photographed: boolean }
@@ -293,6 +322,9 @@ export type ApiFeedbackItem = {
   note?: string
   source?: string
   follow_up_status?: string
+  follow_up_note?: string
+  follow_up_staff_id?: number | null
+  followed_up_at?: string | null
   created_at?: string
   customer_phone?: string | null
 }
@@ -610,6 +642,8 @@ export const managerApi = {
   aiMember: (memberId: string | number, includeHealth = true) => apiPost<ApiAiMemberAnalysis>("/admin/v2/manager/ai/member-analysis", { member_id: Number(memberId), include_health: includeHealth }),
   aiStoreAdvice: (signals?: ApiSignals, refresh = false) => apiPost<ApiAiStoreAdvice>("/admin/v2/manager/ai/store-advice", { signals, refresh }),
   aiAsk: (question: string, signals?: ApiSignals) => apiPost<ApiAiAsk>("/admin/v2/manager/ai/ask", { question, signals }),
+  updateFeedback: (type: string, id: number, payload: { follow_up_status: string; follow_up_note: string }) =>
+    apiPatch<ApiFeedbackItem>(`/admin/v2/feedback/${encodeURIComponent(type)}/${id}`, payload),
 }
 
 export const READ_ONLY_NOTICE = "本页数据来自当前门店实时接口；写操作请使用旧版入口。"
