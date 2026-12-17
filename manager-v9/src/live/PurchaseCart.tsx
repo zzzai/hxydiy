@@ -2,7 +2,7 @@ import { CheckCircle2, CircleAlert, LoaderCircle, Minus, Plus, RefreshCw, Shield
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { managerApi, type ApiProduct, type ApiPurchase, type ApiPurchasePriceLine } from "./api"
-import { LegacyLink, muted, panel, smallMuted } from "./ui"
+import { LegacyLink, muted, openLegacyWorkspace, panel, smallMuted } from "./ui"
 
 const STATUS_TEXT: Record<string, string> = {
   draft: "待预览", quoted: "待确认下单", pending: "回执待查询", ordered: "已下单", rejected: "未下单",
@@ -409,10 +409,10 @@ export function PurchaseCartSheet({ cart, products, storeName }: { cart: Purchas
                         <ul className="mt-1.5 space-y-0.5">{shipment.lines.map((line) => <li key={line.line_id}>· {line.name}（{line.code}）实发 {line.shipped_qty} {line.unit}</li>)}</ul>
                       </div>
                     ))}
-                    <p className="text-[10px] leading-relaxed text-[#6B7A70]">实收到货后请在旧版采购单「采购下单 → 到货批次」逐项填写实收数量并确认入库（沿用生产收货/退货流程）；本页展示真实供货回执，不会替你确认实物收货。</p>
+                    <p className="text-[10px] leading-relaxed text-[#6B7A70]">下一步：实收到货后，在旧版采购单「采购下单 → 到货批次」逐项填写实收数量并确认入库（沿用生产收货/退货流程）；本页展示真实供货回执，不会替你确认实物收货。</p>
                   </div>
                 ) : (
-                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-[#6B7A70]">供货方尚未返回发货批次；发货后点「更新供货进度」刷新。</p>
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-[#6B7A70]">当前阶段：供货方待审核/备货（{supplyStatus || "状态待核对"}），尚无到货批次。下一步：供货方确认并发货后点「更新供货进度」查看到货批次；实收到货后在旧版采购单逐项确认实收并入库。不会替你确认实物收货。</p>
                 )}
               </div>
             ) : null}
@@ -511,11 +511,14 @@ export function PurchaseCartSheet({ cart, products, storeName }: { cart: Purchas
 
           <div className="shrink-0 space-y-2 border-t border-[#EDE7DB] bg-white/90 px-5 pb-5 pt-3">
             {purchase?.status === "ordered" ? (
-              <div className="flex gap-2">
-                <button type="button" disabled={cart.busy} onClick={() => void cart.lookup()} className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 text-[12px] font-semibold text-[#197A3B] ring-1 ring-[#DCE8DF] disabled:opacity-55">
-                  {cart.busy ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} 更新供货进度
-                </button>
-                <button type="button" disabled={cart.busy} onClick={cart.resetCart} className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-[#0F5132] px-4 text-[12px] font-semibold text-white disabled:opacity-55">新建采购车</button>
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <button type="button" disabled={cart.busy} onClick={() => void cart.lookup()} className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 text-[12px] font-semibold text-[#197A3B] ring-1 ring-[#DCE8DF] disabled:opacity-55">
+                    {cart.busy ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} 更新供货进度
+                  </button>
+                  <button type="button" disabled={cart.busy} onClick={cart.resetCart} className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-[#0F5132] px-4 text-[12px] font-semibold text-white disabled:opacity-55">新建采购车</button>
+                </div>
+                <button type="button" onClick={() => { cart.setCartOpen(false); openLegacyWorkspace() }} className="inline-flex h-10 w-full items-center justify-center rounded-full bg-white px-4 text-[11.5px] font-semibold text-[#197A3B] ring-1 ring-[#DCE8DF]">去旧版采购单 → 到货批次 / 实收确认入库 / 退货</button>
               </div>
             ) : purchase?.status === "pending" ? (
               <>
