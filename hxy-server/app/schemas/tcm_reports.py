@@ -43,6 +43,23 @@ class ReportDetail(ReportSummary):
         return original_link(value, info.data.get("report_id", ""))
 
 
+class RiskItem(BaseModel):
+    """Whitelisted source risk/therapy/meridian row; vendor links are never returned."""
+    model_config = ConfigDict(allow_inf_nan=False)
+    code: str = Field(default="", max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    value: str = Field(default="", max_length=32)
+    value_desp: str = Field(default="", max_length=160)
+    value_ext: str = Field(default="", max_length=160)
+
+
+class ManagerReportDetail(ReportDetail):
+    """Manager-authorized report includes the source risk estimates (13 or 14 per report)."""
+    risk_estimate: list[RiskItem] = Field(default_factory=list, max_length=32)
+    physical_therapy_index: list[RiskItem] = Field(default_factory=list, max_length=16)
+    meridian_bar_chart: list[RiskItem] = Field(default_factory=list, max_length=32)
+
+
 class ReportConsentIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     accepted: Literal[True]

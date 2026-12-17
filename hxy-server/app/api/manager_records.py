@@ -102,7 +102,7 @@ def member_tcm_report(member_id: int, report_id: str, request: Request, response
         "report_id": report_id, "includes_original_link": bool(result.get("original_report_url")),
     })
     result["data_authorization"] = "店长本店全量数据授权（2026-12-17）"
-    result["notice"] = "报告来自检测方只读接口；当前来源返回 9 项体质倾向与生命体征，页面不虚构 14 项风险；原站链接仅用于店长服务参考。"
+    result["notice"] = "报告来自检测方只读接口；当前来源返回 9 项体质倾向、按报告实际 13 或 14 项 risk_estimate 风险与生命体征，缺项不补造；原站链接仅用于店长服务参考。"
     return result
 
 

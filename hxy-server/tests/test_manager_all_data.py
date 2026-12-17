@@ -49,6 +49,9 @@ def all_data(env, monkeypatch):
         if report_id is None else
         {"report_id": "R1", "reported_at": now, "title": "检测报告",
          "physiques": [{"name": "痰湿质", "score": 65.0}, {"name": "平和质", "score": 80.0}],
+         "risk_estimate": [{"code": "sleepProblems", "name": "睡眠问题", "value": "轻风险", "value_desp": "轻风险", "value_ext": ""},
+                           {"code": "immunity", "name": "免疫力", "value": "正常", "value_desp": "正常", "value_ext": ""}],
+         "physical_therapy_index": [], "meridian_bar_chart": [],
          "heart_rate": 59.0, "blood_oxygen": 98.0, "moisture": 0,
          "original_report_url": "https://yk.qianmaitcm.com/print_smart_healthcare/#/discriminateRingReport?reportId=R1"}
     ))
@@ -83,6 +86,7 @@ def test_tcm_revenue_and_wellness(all_data):
     assert tcm.status_code == 200 and tcm.json()["items"][0]["report_id"] == "R1"
     detail = client.get(BASE + "/member-records/1/tcm-reports/R1", headers=header(1))
     assert detail.status_code == 200 and detail.json()["physiques"][0]["name"] == "痰湿质"
+    assert len(detail.json()["risk_estimate"]) == 2 and detail.json()["risk_estimate"][0]["value"] == "轻风险"
     assert detail.json()["original_report_url"].startswith("https://yk.qianmaitcm.com/")
     revenue = client.get(BASE + "/revenue-overview?days=30", headers=header(1))
     assert revenue.status_code == 200, revenue.text
@@ -92,6 +96,8 @@ def test_tcm_revenue_and_wellness(all_data):
     assert wellness.status_code == 200, wellness.text
     assert wellness.json()["members_with_reports"] == 1
     assert any(row["name"] == "痰湿质" for row in wellness.json()["physiques"])
+    risk = next(row for row in wellness.json()["risks"] if row["name"] == "睡眠问题")
+    assert risk["light"] == 1 and risk["abnormal"] == 1
 
 
 def test_ai_member_and_store_endpoints(all_data, monkeypatch):

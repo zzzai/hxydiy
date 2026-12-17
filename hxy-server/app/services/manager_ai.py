@@ -158,8 +158,10 @@ def _store_signals(db, store_id: int) -> dict:
             "members_with_reports": wellness.get("members_with_reports"),
             "members_total": wellness.get("members_total"),
             "physiques": wellness.get("physiques", [])[:9],
+            "risks": wellness.get("risks", [])[:16],
+            "risk_note": wellness.get("risk_note"),
             "vitals": wellness.get("vitals", {}),
-            "note": "当前检测来源只提供 9 项体质倾向与生命体征，没有 14 项风险字段",
+            "note": "当前检测来源返回 9 项体质倾向、按报告返回的 13/14 项风险（risk_estimate，原值：正常/轻风险/中风险/重风险）与生命体征；缺项不补造。",
         },
         "feedback_count": feedback_count,
         "open_followups": open_followups,
@@ -181,6 +183,7 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
         {"role": "system", "content": (
             "你是荷小悦门店的服务分析助手，只能基于用户提供的门店真实数据做非医疗、非诊断的服务参考。"
             "严禁做疾病诊断、禁止处方/治疗/疗效承诺、禁止编造数据；健康相关内容只按检测数据的服务参考表述。"
+            "检测报告可能返回 13 或 14 项风险（risk_estimate，含正常/轻风险/中风险/重风险），只能引用实际返回的项，不补造缺失项。"
             "金额单位是分，输出分析时换算为元。若顾客要求不再联系，只能建议不联系。"
             "只输出一个 JSON 对象，不要 markdown。字段必须为："
             "summary（<=180字，会员概况与关键变化）、priority（high|medium|low）、"
@@ -229,7 +232,7 @@ def store_advice(db, staff_id: int, store_id: int, signals: dict | None = None, 
         {"role": "system", "content": (
             "你是荷小悦的门店经营分析助手，只能基于给定真实数据作经营分析与服务建议，不做医疗诊断、不编造数据、不承诺疗效。"
             "不得泄露或编造会员手机号/姓名；用会员编号称呼。金额单位分，输出时换算元。"
-            "当前检测来源只有 9 项体质倾向，没有 14 项风险；不要虚构 14 项。"
+            "检测来源返回 9 项体质倾向、按报告返回的 13/14 项风险（risk_estimate）与生命体征；只能使用实际返回项，缺项不补造。"
             "只输出一个 JSON 对象，不要 markdown。字段必须为："
             "headline（<=40字，今日/近期最值得关注的结论）、summary（<=220字）、"
             "findings（2-5条，带数据依据的发现）、actions（2-5条，可执行且负责到人的建议）、"

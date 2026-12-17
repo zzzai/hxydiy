@@ -480,6 +480,9 @@ export type ApiTcmDetail = {
   reported_at?: string | null
   title?: string
   physiques?: Array<{ name: string; score?: number | null }>
+  risk_estimate?: ApiRiskItem[]
+  physical_therapy_index?: ApiRiskItem[]
+  meridian_bar_chart?: ApiRiskItem[]
   heart_rate?: number | null
   blood_oxygen?: number | null
   moisture?: number | null
@@ -487,6 +490,13 @@ export type ApiTcmDetail = {
   source?: string
   notice?: string
   data_authorization?: string
+}
+export type ApiRiskItem = {
+  code?: string
+  name: string
+  value: string
+  value_desp?: string
+  value_ext?: string
 }
 export type ApiRevenueOverview = {
   store_id: number
@@ -512,6 +522,9 @@ export type ApiWellnessOverview = {
   members_with_reports: number
   reports_total: number
   physiques: Array<{ name: string; members: number; avg_score?: number | null; highest?: number | null }>
+  risks?: Array<{ name: string; members: number; normal: number; light: number; medium: number; heavy: number; other: number; abnormal: number }>
+  risk_members?: number
+  risk_note?: string
   vitals: { heart_rate_avg?: number | null; blood_oxygen_avg?: number | null; moisture_avg?: number | null }
   members_with: Array<{
     member_id: number

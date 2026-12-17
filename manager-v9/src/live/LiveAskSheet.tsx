@@ -127,7 +127,7 @@ export function LiveAskSheet({
           {!result && !loading && !error ? (
             <div className="rounded-[22px] bg-white/70 px-4 py-3.5 text-[11.5px] leading-relaxed text-[#5F6B61]">
               <p className="flex items-center gap-1.5 font-semibold text-[#26352C]"><ShieldCheck className="size-4 text-[#197A3B]" /> AI 能做什么</p>
-              <p className="mt-1.5">读取本店实时会员、消费、会员卡余额、体质检测（当前来源只有 9 项体质倾向）、巡检、货品与员工数据，给出经营/服务参考；不会编造数据，不做医疗诊断，也不自动执行任何操作。</p>
+              <p className="mt-1.5">读取本店实时会员、消费、会员卡余额、体质检测（9 项体质倾向 + 按报告 13/14 项风险 + 生命体征）、巡检、货品与员工数据，给出经营/服务参考；不会编造数据，不做医疗诊断，也不自动执行任何操作。</p>
             </div>
           ) : null}
         </div>

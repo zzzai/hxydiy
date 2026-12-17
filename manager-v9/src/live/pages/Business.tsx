@@ -419,6 +419,26 @@ function WellnessTab({
         </div>
       </CSection>
 
+      <CSection title="风险项分布" hint={`${(wellness.risks || []).length} 项 · 检测方原值`}>
+        {(wellness.risks || []).length ? (
+          <div className={`${panel} space-y-2.5`}>
+            {(wellness.risks || []).map((risk) => (
+              <div key={risk.name} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[#26352C]">{risk.name}</span>
+                <span className="shrink-0 text-[10px] text-[#6B7A70]">异常 {risk.abnormal}/{risk.members}</span>
+                <div className="flex shrink-0 items-center gap-1">
+                  {risk.light ? <Pill tone="gold">轻 {risk.light}</Pill> : null}
+                  {risk.medium ? <Pill tone="coral">中 {risk.medium}</Pill> : null}
+                  {risk.heavy ? <Pill tone="coral">重 {risk.heavy}</Pill> : null}
+                  {risk.normal ? <Pill tone="green">正常 {risk.normal}</Pill> : null}
+                </div>
+              </div>
+            ))}
+            <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>按每位会员最新报告聚合。检测方原始报告：女性通常返回 14 项（含妇科项），男性/无妇科项返回 13 项；本页展示实际返回的全部项，不补造缺失项。正常 / 轻风险 / 中风险 / 重风险为报告原值，仅作服务参考，不是诊断。</p>
+          </div>
+        ) : <EmptyState title="暂无风险项数据" description="检测方报告没有返回 risk_estimate 风险项。" />}
+      </CSection>
+
       <CSection title="有报告的会员" hint={`${reportMembers.length} 位`}>
         {reportMembers.length ? (
           <div className="space-y-2.5">
@@ -438,7 +458,7 @@ function WellnessTab({
           </div>
         ) : <EmptyState title="暂无有报告的会员" description="本店会员尚未通过检测方报告接口返回报告。" />}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <p className={`max-w-[270px] text-[11px] leading-relaxed ${smallMuted}`}>点击会员可查看 9 项体质倾向、生命体征与检测方原站完整报告；读取报告写审计。当前接口没有 14 项风险字段，不虚构 14 项风险。</p>
+          <p className={`max-w-[270px] text-[11px] leading-relaxed ${smallMuted}`}>点击会员可查看 9 项体质倾向、13/14 项风险、生命体征与检测方原站完整报告；读取报告写审计。</p>
           <LegacyLink compact label="旧版会员与券" />
         </div>
       </CSection>

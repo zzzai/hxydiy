@@ -428,7 +428,7 @@ export function LiveMemberDetail({
                 <div className="flex items-start gap-3">
                   <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#0F5132] text-white"><Sparkles className="size-[19px]" /></span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-semibold">基于会员卡/余额、消费、偏好、反馈与体质报告的 AI 分析</p>
+                    <p className="text-[14px] font-semibold">基于会员卡/余额、消费、偏好、反馈、9 项体质倾向与 13/14 项风险的 AI 分析</p>
                     <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>服务参考，不做医疗诊断；不会向模型发送手机号或姓名，会员以“会员{record.member.id}”称呼。生成会写入审计。</p>
                   </div>
                 </div>
@@ -503,7 +503,7 @@ export function LiveMemberDetail({
           <>
             <section className="rounded-[24px] border border-[#DCE8DF] bg-[#F6FBF7] px-4 py-3.5 text-[11.5px] leading-relaxed text-[#34513F]">
               <p className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5 text-[#197A3B]" /> 店长已授权查看本店会员体质检测报告</p>
-              <p className="mt-1">报告来自检测方只读接口（真实数据）。当前来源只返回 <b>9 项体质倾向 + 心率/血氧/湿气</b>，没有 14 项风险字段；因此这里不展示或虚构 14 项风险。报告仅作服务参考，不是诊断。</p>
+              <p className="mt-1">报告来自检测方只读接口（真实数据）：<b>9 项体质倾向 + 13/14 项风险（按报告实际返回）+ 心率/血氧/湿气</b>。风险值为报告原值：正常 / 轻风险 / 中风险 / 重风险；13 项报告不补造缺失项。报告仅作服务参考，不是诊断。</p>
             </section>
 
             {tcmList?.available === false ? (
@@ -572,6 +572,30 @@ export function LiveMemberDetail({
                           </div>
                         ))}
                       </div>
+                    </CSection>
+
+                    <CSection title="风险提示（检测方原值）" hint={`${(tcmDetail.risk_estimate || []).length} 项 · 异常 ${(tcmDetail.risk_estimate || []).filter((item) => item.value !== "正常").length} 项`}>
+                      {(tcmDetail.risk_estimate || []).length ? (
+                        <div className={`${panel} space-y-2`}>
+                          {[...(tcmDetail.risk_estimate || [])].sort((a, b) => Number(a.value === "正常") - Number(b.value === "正常")).map((risk) => (
+                            <div key={`${risk.code}-${risk.name}`} className="flex items-center justify-between gap-3 rounded-2xl bg-[#FCFAF5] px-3.5 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[12.5px] font-medium text-[#26352C]">{risk.name}</p>
+                                {risk.value_desp && risk.value_desp !== risk.value ? <p className={`mt-0.5 text-[10.5px] ${smallMuted}`}>{risk.value_desp}</p> : null}
+                              </div>
+                              <Pill tone={risk.value === "正常" ? "green" : risk.value.includes("轻") ? "gold" : "coral"}>{risk.value || "待核对"}</Pill>
+                            </div>
+                          ))}
+                          {(tcmDetail.risk_estimate || []).length < 14 ? (
+                            <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>本报告由检测方返回 {(tcmDetail.risk_estimate || []).length} 项风险（未含妇科项，通常为男性报告）；不补造第 14 项。</p>
+                          ) : (
+                            <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>本报告由检测方返回 14 项风险（含女性妇科炎症项）。</p>
+                          )}
+                          <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>风险分级为检测方原值，仅作服务参考；不是医学诊断，不据此做治疗、用药或营销承诺。原站报告可在下方打开。</p>
+                        </div>
+                      ) : (
+                        <div className={`${panel} text-[12px] leading-relaxed ${muted}`}>该报告没有返回 risk_estimate 风险项；不补造 14 项风险，可打开原站完整报告查看。</div>
+                      )}
                     </CSection>
 
                     <section className={`${panel} space-y-3`}>

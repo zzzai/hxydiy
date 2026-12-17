@@ -463,7 +463,7 @@ def member_tcm_detail(db, store_id: int, member_id: int, report_id: str) -> dict
         return None
     if not (user.phone or "").strip():
         raise LookupError("会员未登记手机号")
-    data = read_report_source(user.phone.strip(), report_id=report_id)
+    data = read_report_source(user.phone.strip(), report_id=report_id, include_risks=True)
     return {"member_id": member_id, **data, "source": "检测方只读报告接口"}
 
 
@@ -484,7 +484,7 @@ def wellness_overview(db, store_id: int, at: datetime | None = None) -> dict:
             return {"member_id": user_id, "member": label, "ok": ok, "items": [], "error": error}
         latest = items[0]
         try:
-            detail = read_report_source(phone, report_id=latest["report_id"])
+            detail = read_report_source(phone, report_id=latest["report_id"], include_risks=True)
             return {"member_id": user_id, "member": label, "ok": True, "items": items, "detail": detail}
         except Exception as error:
             detail = getattr(error, "detail", None)
@@ -494,6 +494,7 @@ def wellness_overview(db, store_id: int, at: datetime | None = None) -> dict:
     with ThreadPoolExecutor(max_workers=6) as pool:
         loaded = list(pool.map(lambda item: load(*item), phones)) if phones else []
     physique_scores: dict[str, list[float]] = defaultdict(list)
+    risk_counts: dict[str, dict] = {}
     heart: list[float] = []
     oxygen: list[float] = []
     moisture: list[int] = []
@@ -516,6 +517,25 @@ def wellness_overview(db, store_id: int, at: datetime | None = None) -> dict:
         for item in detail.get("physiques") or []:
             if item.get("score") is not None:
                 physique_scores[item.get("name") or "未命名"].append(float(item["score"]))
+        for risk in detail.get("risk_estimate") or []:
+            name = risk.get("name")
+            if not name:
+                continue
+            entry = risk_counts.setdefault(name, {"name": name, "members": 0, "normal": 0, "light": 0, "medium": 0, "heavy": 0, "other": 0, "abnormal": 0})
+            entry["members"] += 1
+            value = str(risk.get("value") or "")
+            if value == "正常":
+                entry["normal"] += 1
+            elif "轻" in value:
+                entry["light"] += 1
+            elif "中" in value:
+                entry["medium"] += 1
+            elif "重" in value:
+                entry["heavy"] += 1
+            else:
+                entry["other"] += 1
+            if value != "正常":
+                entry["abnormal"] += 1
         if detail.get("heart_rate") is not None:
             heart.append(float(detail["heart_rate"]))
         if detail.get("blood_oxygen") is not None:
@@ -527,14 +547,17 @@ def wellness_overview(db, store_id: int, at: datetime | None = None) -> dict:
     result = {
         "available": any(row.get("ok") for row in loaded) or not loaded,
         "store_id": store_id, "as_of": at,
-        "source": "检测方只读报告接口（9 项体质倾向 + 心率/血氧/湿气）",
-        "note": "当前检测方接口只返回 9 项体质倾向与生命体征，没有 14 项风险字段；不生成或编造 14 项风险。以下为最新一份报告的聚合，仅作服务参考，不是诊断。",
+        "source": "检测方只读报告接口（9 项体质倾向 + 13/14 项风险 + 心率/血氧/湿气）",
+        "note": "风险评估来自检测方原始报告：女性报告通常返回 14 项，男性/无妇科项报告返回 13 项；本页按每份报告实际返回项展示，不补造缺失项。以下为每位会员最新一份报告的聚合，仅作服务参考，不是诊断。",
         "members_total": len(ids), "with_phone": len(phones), "members_with_reports": len(members_with),
         "reports_total": sum(len(row["items"]) for row in loaded if row.get("items")),
         "physiques": [
             {"name": name, "members": len(scores), "avg_score": avg(scores), "highest": max(scores)}
             for name, scores in sorted(physique_scores.items(), key=lambda item: (-len(item[1]), item[0]))
         ],
+        "risks": sorted(risk_counts.values(), key=lambda row: (-row["abnormal"], row["name"])),
+        "risk_members": len(members_with),
+        "risk_note": "检测方 risk_estimate（按报告实际 13 或 14 项）；正常/轻风险/中风险/重风险为报告原值",
         "vitals": {"heart_rate_avg": avg(heart), "blood_oxygen_avg": avg(oxygen), "moisture_avg": avg(moisture)},
         "members_with": sorted(members_with, key=lambda row: row["reported_at"] or "", reverse=True),
         "unavailable_members": [{"member_id": row["member_id"], "member": row["member"], "reason": row.get("error") or "暂无报告"} for row in loaded if not row.get("detail")],
@@ -558,6 +581,7 @@ def ai_member_context(db, store_id: int, member_id: int) -> dict | None:
             tcm_summary = [{
                 "reported_at": detail.get("reported_at"),
                 "physiques": [{"name": p.get("name"), "score": p.get("score")} for p in (detail.get("physiques") or [])],
+                "risk_estimate": [{"name": r.get("name"), "value": r.get("value"), "value_desp": r.get("value_desp")} for r in (detail.get("risk_estimate") or [])],
                 "heart_rate": detail.get("heart_rate"), "blood_oxygen": detail.get("blood_oxygen"),
                 "moisture": detail.get("moisture"),
             }]
