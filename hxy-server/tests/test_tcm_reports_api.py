@@ -108,7 +108,7 @@ def test_old_consent_never_silently_upgrades_to_external_report_scope(context):
     headers=customer_header(identifier)
     status=client.get("/api/v1/me/tcm-report-consent",headers=headers)
     assert status.json()["consented"] is False
-    assert status.json()["version"] == "tcm-report-access-v2-original"
+    assert status.json()["version"] == "tcm-report-access-v3-store-staff"
     assert client.get("/api/v1/me/tcm-reports/R1",headers=headers).status_code == 200
     assert calls == [("13800138000", "R1")]
     assert client.post("/api/v1/me/tcm-report-consent",headers=headers,json={"accepted":True,"version":"tcm-report-access-v1"}).status_code == 422

@@ -14,6 +14,7 @@ export type AdminStaff = {
   role: string
   store_id: number
   store_name?: string
+  technician_id?: number | null
 }
 
 export function readAdminToken(): string {
@@ -44,8 +45,22 @@ export function isManagerSession(): boolean {
   return !!readAdminToken() && !!staff && (staff.role === "manager" || staff.role === "store_manager")
 }
 
+export function isStoreDataSession(): boolean {
+  const staff = readAdminStaff()
+  return !!readAdminToken() && !!staff && ["manager", "store_manager", "admin", "staff", "technician"].includes(staff.role) && Number(staff.store_id) > 0
+}
+
 export function redirectToLogin() {
   if (import.meta.env.DEV) return
+  const staff = readAdminStaff()
+  if (staff?.role === "technician") {
+    window.location.replace("/technician/login")
+    return
+  }
+  if (staff?.role === "staff") {
+    window.location.replace("/admin/#/login")
+    return
+  }
   window.location.replace("/technician/store/login")
 }
 

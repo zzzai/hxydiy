@@ -136,6 +136,20 @@ def _require_admin(staff: Staff):
         raise HTTPException(status_code=403, detail={"code": "MANAGER_REQUIRED", "message": "仅店长可操作"})
 
 
+def _require_store_data_reader(staff: Staff):
+    """Full member/report/AI data is open to every staff role of the same store.
+
+    Store scoping still comes only from the authenticated session via
+    ``_staff_store_id``; writes and management operations keep ``_require_admin``.
+    """
+    try:
+        normalized_role = normalize_staff_role(getattr(staff, "role", None), getattr(staff, "technician_id", None))
+    except (AttributeError, ValueError, TypeError):
+        normalized_role = None
+    if normalized_role not in {"manager", "staff", "technician"}:
+        raise HTTPException(status_code=403, detail={"code": "STORE_STAFF_REQUIRED", "message": "仅本店员工可查看"})
+
+
 def _staff_store_id(staff: Staff) -> int:
     if not staff.store_id:
         raise HTTPException(status_code=403, detail="当前账号未绑定门店")

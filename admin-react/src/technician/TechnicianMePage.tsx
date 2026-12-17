@@ -35,6 +35,7 @@ export default function TechnicianMePage({ learningEntry }: { learningEntry?: Re
   return <div className="technician-me-page">
     <div className="technician-page-title"><h1>我的</h1></div>
     <div className="technician-profile-hero"><Avatar size={48}>{(tech.name || staff.name || '技').slice(0, 1)}</Avatar><div><h2>{tech.name || staff.name || '技师'}</h2><p>{tech.level || '技师'} · <Tag color={employmentColor}>{employmentStatus}</Tag></p></div></div>
+    <Button type="primary" size="large" block href="/technician/store" style={{ marginBottom: 12 }}>会员档案与检测报告（已获顾客同意）</Button>
     {learningEntry}
     <section className="technician-account-details" aria-labelledby="technician-account-heading">
       <h2 id="technician-account-heading">账号信息</h2>

@@ -36,6 +36,8 @@ export function LiveMembers({
   onAvatar,
   onOpenMember,
   onAI,
+  audience = "manager",
+  showLegacy = true,
 }: {
   directory?: ApiMemberDirectory
   staffName: string
@@ -44,6 +46,8 @@ export function LiveMembers({
   onAvatar: () => void
   onOpenMember: (id: string) => void
   onAI?: () => void
+  audience?: "manager" | "staff"
+  showLegacy?: boolean
 }) {
   const [filter, setFilter] = useState<StageFilter>("all")
   const [query, setQuery] = useState("")
@@ -82,12 +86,12 @@ export function LiveMembers({
         <section className="relative overflow-hidden rounded-[30px] bg-[#0F5132] p-6 text-white shadow-[0_20px_44px_rgba(15,81,50,0.30)]">
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_100%_0%,rgba(224,186,116,0.38)_0%,transparent_56%)]" />
           <div className="relative">
-            <p className="text-[11px] font-semibold tracking-[0.14em] text-[#F4D8A5]">本店全量会员 · 店长已授权</p>
+            <p className="text-[11px] font-semibold tracking-[0.14em] text-[#F4D8A5]">本店全量会员 · 顾客已同意 · 向店员开放</p>
             <h2 className="mt-2 text-[30px] font-semibold leading-[1.2] tracking-[-0.03em]">
               {directory?.total ?? "—"} 位<span className="text-[#F4D8A5]">持卡会员</span>
             </h2>
             <p className="mt-2 max-w-[315px] text-[12.5px] leading-[1.8] text-white/80">
-              年卡 {annualCount} 位 · 储值卡 {storedCount} 位。手机号、会员卡、余额、消费、偏好、报告与 AI 分析均已对本店店长开放；读取留审计。
+              年卡 {annualCount} 位 · 储值卡 {storedCount} 位。手机号、会员卡、余额、消费、偏好、报告与 AI 分析均已对{audience === "staff" ? "本店店员" : "本店服务人员（店长/店员）"}开放；读取留审计。
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <div className="rounded-2xl bg-white/12 px-3.5 py-3">
@@ -167,13 +171,13 @@ export function LiveMembers({
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <p className={`text-[11px] leading-relaxed ${smallMuted}`}>读取本店会员全量档案已留审计；不得用于营销骚扰、差别定价或与门店服务无关的用途。</p>
-            <LegacyLink compact label="旧版会员与券" />
+            {showLegacy ? <LegacyLink compact label="旧版会员与券" /> : null}
           </div>
         </CSection>
 
         <div className="rounded-[24px] border border-[#D7E7DC] bg-[#F6FBF7] px-4 py-3.5 text-[11.5px] leading-relaxed text-[#34513F]">
           <p className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5 text-[#197A3B]" /> 数据授权</p>
-          <p className="mt-1">店长可查看本店全部会员数据（含手机号、会员卡、余额、消费记录、偏好/服务记录、体质检测报告与 AI 分析）。所有访问仅限本店并写入审计日志；不跨店、不允许导出外传。</p>
+          <p className="mt-1">已获顾客同意，本店服务人员（店长/店员）可查看本店会员数据（含手机号、会员卡、余额、消费记录、偏好/服务记录、体质检测报告与 AI 服务参考）。所有访问仅限本店并写入审计日志；不跨店、不允许导出外传，不用于推送或新增诊断。</p>
         </div>
 
         <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B7A70]">

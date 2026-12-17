@@ -475,7 +475,7 @@ export function LiveMemberDetail({
                     {script ? (
                       <div className="rounded-2xl border border-[#DCE8DF] bg-white px-3.5 py-3">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#197A3B]">AI 回访参考话术（需店长核对后使用）</p>
+                          <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#197A3B]">AI 回访参考话术（需服务人员核对后使用）</p>
                           <button type="button" onClick={() => void copyScript()} className="shrink-0 text-[11px] font-semibold text-[#197A3B]">{copied ? "已复制" : "复制"}</button>
                         </div>
                         <p className="mt-2 text-[12.5px] leading-relaxed text-[#26352C]">{script}</p>
@@ -502,7 +502,7 @@ export function LiveMemberDetail({
         {section === "report" ? (
           <>
             <section className="rounded-[24px] border border-[#DCE8DF] bg-[#F6FBF7] px-4 py-3.5 text-[11.5px] leading-relaxed text-[#34513F]">
-              <p className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5 text-[#197A3B]" /> 店长已授权查看本店会员体质检测报告</p>
+              <p className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5 text-[#197A3B]" /> 已获顾客同意 · 向本店店长及店员开放查看体质检测报告</p>
               <p className="mt-1">报告来自检测方只读接口（真实数据）：<b>9 项体质倾向 + 13/14 项风险（按报告实际返回）+ 心率/血氧/湿气</b>。风险值为报告原值：正常 / 轻风险 / 中风险 / 重风险；13 项报告不补造缺失项。报告仅作服务参考，不是诊断。</p>
             </section>
 
@@ -603,7 +603,7 @@ export function LiveMemberDetail({
                         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#FBF0DE] text-[#8A5A1E]"><FileHeart className="size-[18px]" /></span>
                         <div className="min-w-0 flex-1">
                           <p className="text-[13.5px] font-semibold">检测方原站完整报告</p>
-                          <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>报告编号 {tcmDetail.report_id}。店长已获本店数据授权；打开原站会离开当前页面，原站内容以其展示为准。</p>
+                          <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>报告编号 {tcmDetail.report_id}。已获顾客同意，向本店服务人员开放；打开原站会离开当前页面，原站内容以其展示为准。</p>
                         </div>
                       </div>
                       {tcmDetail.original_report_url ? (
@@ -629,7 +629,7 @@ export function LiveMemberDetail({
         <SoftNote tone="gold">
           <span className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5" /> 数据授权与边界</span>
           <br />
-          本页读取范围仅限当前登录店长所属门店的会员；读取手机号、完整档案、体质报告与 AI 分析均写审计。AI 结果为服务参考，不是诊断；不得用于营销骚扰、差别定价或转给无关人员。
+          本页读取范围仅限当前登录员工所属门店的会员；已获顾客同意，本店店长及店员（仅限本店、为服务目的）可查看手机号、完整档案、体质报告与 AI 服务参考，读取与 AI 使用均写审计。AI 结果为服务参考，不是诊断；不得用于营销骚扰、差别定价、推送或转给无关人员。
         </SoftNote>
 
         <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B7A70]">

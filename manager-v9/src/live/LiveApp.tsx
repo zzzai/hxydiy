@@ -5,6 +5,7 @@ import { CNav, type CDetail, type CPage, type MemberSection } from "@/components
 import {
   managerApi,
   isManagerSession,
+  isStoreDataSession,
   legacyHref,
   readAdminStaff,
   redirectToLogin,
@@ -96,8 +97,11 @@ function loadSettled<T>(result: PromiseSettledResult<T>): T | undefined {
 
 export function LiveApp() {
   const staff = readAdminStaff()
-  const staffName = staff?.name || "店长"
-  const [page, setPage] = useState<CPage>("workbench")
+  const managerMode = isManagerSession()
+  const staffDataMode = !managerMode && isStoreDataSession()
+  const staffName = staff?.name || (staffDataMode ? "店员" : "店长")
+  const staffRoleLabel = staff?.role === "technician" ? "技师" : staff?.role === "staff" ? "店员" : "店长"
+  const [page, setPage] = useState<CPage>(() => (isManagerSession() ? "workbench" : "members"))
   const [detail, setDetail] = useState<CDetail | null>(null)
   const [boot, setBoot] = useState<Boot>({})
   const [loading, setLoading] = useState(true)
@@ -116,15 +120,34 @@ export function LiveApp() {
     } catch {
       // ignore storage access errors
     }
-    if (!isManagerSession()) {
+    if (!isManagerSession() && !isStoreDataSession()) {
       redirectToLogin()
       setLoading(false)
-      setLoadError("请从企微店长工作台进入")
+      setLoadError("请从门店工作台登录后进入")
       return
     }
     let alive = true
     setLoading(true)
     setLoadError("")
+    if (!isManagerSession() && isStoreDataSession()) {
+      // Store staff (technician/staff) get the customer-data view only: full
+      // member directory, member records, TCM reports and AI service reference.
+      // Management pages and write workspaces stay manager-only.
+      managerApi.directory()
+        .then((directory) => {
+          if (!alive) return
+          setBoot({ directory })
+          setLoading(false)
+        })
+        .catch((error: unknown) => {
+          if (!alive) return
+          setLoadError(error instanceof Error ? error.message : "会员数据没有读到，请检查网络后重试")
+          setLoading(false)
+        })
+      return () => {
+        alive = false
+      }
+    }
     const safe = <T,>(p: Promise<T>) => p.then((value) => value).catch(() => null)
     Promise.all([
       safe(managerApi.today()),
@@ -165,6 +188,7 @@ export function LiveApp() {
 
   useEffect(() => {
     const handleOpen = (event: Event) => {
+      if (!isManagerSession()) return
       event.preventDefault()
       setWriteOpen(true)
     }
@@ -196,12 +220,13 @@ export function LiveApp() {
   const onAvatar = useCallback(() => setAccountOpen(true), [])
   const onAI = useCallback(() => setAskOpen(true), [])
   const signals = useMemo(() => buildSignals(boot), [boot])
+  const currentPage: CPage = managerMode ? page : "members"
 
   const memberId = detail?.type === "member" ? detail.id : null
   const memberInsight = useMemo(() => boot.insights?.items.find((item) => String(item.id) === String(memberId)), [boot.insights, memberId])
 
   if (loading) return <Skeleton />
-  if (loadError && !boot.today) {
+  if (loadError && (staffDataMode ? !boot.directory : !boot.today)) {
     return (
       <div className="min-h-[100dvh] bg-[#FAF6EE] px-5 py-10">
         <ErrorState message={loadError} onRetry={() => setReloadKey((key) => key + 1)} />
@@ -227,7 +252,7 @@ export function LiveApp() {
         ) : null}
         {detail?.type === "meeting" ? null : null}
 
-        {!detail && page === "workbench" ? (
+        {!detail && currentPage === "workbench" ? (
           <LiveWorkbench
             today={boot.today}
             workbench={boot.workbench}
@@ -240,16 +265,16 @@ export function LiveApp() {
             onAI={onAI}
           />
         ) : null}
-        {!detail && page === "daily" ? (
+        {!detail && currentPage === "daily" ? (
           <LiveDaily today={boot.today} daily={boot.daily} staffName={staffName} onAvatar={onAvatar} onOpenInspection={openInspection} onAI={onAI} />
         ) : null}
-        {!detail && page === "live" ? (
+        {!detail && currentPage === "live" ? (
           <LiveFloor today={boot.today} workbench={boot.workbench} positions={boot.positions} feedback={boot.feedback} staffName={staffName} onAvatar={onAvatar} onAI={onAI} />
         ) : null}
-        {!detail && page === "members" ? (
-          <LiveMembers directory={boot.directory} staffName={staffName} storeName={boot.today?.store_name} businessDate={boot.today?.business_date} onAvatar={onAvatar} onOpenMember={(id) => openMember(id, "business")} onAI={onAI} />
+        {!detail && currentPage === "members" ? (
+          <LiveMembers directory={boot.directory} staffName={staffName} storeName={boot.today?.store_name || staff?.store_name} businessDate={boot.today?.business_date} onAvatar={onAvatar} onOpenMember={(id) => openMember(id, "business")} onAI={onAI} audience={staffDataMode ? "staff" : "manager"} showLegacy={managerMode} />
         ) : null}
-        {!detail && page === "business" ? (
+        {!detail && currentPage === "business" ? (
           <LiveBusiness
             today={boot.today}
             workbench={boot.workbench}
@@ -268,7 +293,7 @@ export function LiveApp() {
         ) : null}
       </div>
 
-      {detail ? null : <CNav active={page} onNavigate={navigate} />}
+      {detail || staffDataMode ? null : <CNav active={currentPage} onNavigate={navigate} />}
 
       {accountOpen ? (
         <div className="fixed inset-0 z-[150] flex items-end justify-center bg-[#0A1914]/40 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="我的">
@@ -281,16 +306,18 @@ export function LiveApp() {
               </button>
             </div>
             <div className="mt-4 rounded-[22px] bg-white p-4">
-              <p className="text-[15px] font-semibold">{staffName} · 店长</p>
+              <p className="text-[15px] font-semibold">{staffName} · {staffRoleLabel}</p>
               <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B7A70]">
-                {shortStoreName(boot.today?.store_name)} · 本店全量数据与报告已按店长授权开放；读取与 AI 使用留审计。
+                {shortStoreName(boot.today?.store_name || staff?.store_name)} · {staffDataMode ? "已获顾客同意，本店会员档案、检测报告与 AI 服务参考向本店店员开放；读取与 AI 使用留审计。" : "本店全量数据与报告已按店长授权开放；读取与 AI 使用留审计。"}
               </p>
             </div>
             <div className="mt-4 space-y-2.5">
-              <button type="button" onClick={openLegacyWorkspace} className="flex h-12 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-[13px] font-medium text-[#1F2B24]">
-                <span>全部写操作（巡检拍照 / 回访 / 采购 / 库存 / 券 / 学习）</span>
-                <span className="text-[11px] text-[#197A3B]">进入 →</span>
-              </button>
+              {managerMode ? (
+                <button type="button" onClick={openLegacyWorkspace} className="flex h-12 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-[13px] font-medium text-[#1F2B24]">
+                  <span>全部写操作（巡检拍照 / 回访 / 采购 / 库存 / 券 / 学习）</span>
+                  <span className="text-[11px] text-[#197A3B]">进入 →</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -310,19 +337,21 @@ export function LiveApp() {
             </div>
             <p className="mt-4 flex items-start gap-1.5 px-1 text-[10.5px] leading-relaxed text-[#6B7A70]">
               <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-              新版已开放本店全量数据、体质检测报告与 AI 分析；巡检拍照/复核、回访提交、采购/盘点等写操作请使用「旧版完整功能」。
+              {staffDataMode ? "本店会员档案、体质检测报告与 AI 服务参考已获顾客同意向店员开放；仅限本店、为服务目的查看，读取与 AI 使用留审计，不可跨店或用于推送/新增诊断。" : "新版已开放本店全量数据、体质检测报告与 AI 分析；巡检拍照/复核、回访提交、采购/盘点等写操作请使用「旧版完整功能」。"}
             </p>
           </div>
         </div>
       ) : null}
       <LiveAskSheet open={askOpen} onClose={() => setAskOpen(false)} signals={signals} />
-      <LegacyWorkspaceSheet
-        open={writeOpen}
-        onClose={() => {
-          setWriteOpen(false)
-          setReloadKey((key) => key + 1)
-        }}
-      />
+      {managerMode ? (
+        <LegacyWorkspaceSheet
+          open={writeOpen}
+          onClose={() => {
+            setWriteOpen(false)
+            setReloadKey((key) => key + 1)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

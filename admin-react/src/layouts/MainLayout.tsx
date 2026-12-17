@@ -123,6 +123,7 @@ export default function MainLayout({ onLogout }: { onLogout: () => void }) {
             </div>
             <div className="topbar-actions">
               <Typography.Text className="store-name">{getStoreContextLabel(staff)}</Typography.Text>
+              {staff?.store_id ? <Button type="text" href="/admin/manager-v9/index.html">会员档案</Button> : null}
               <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: onLogout }] }}>
                 <Button type="text" icon={<UserOutlined />} className="staff-button">
                   {staff?.name || '员工'} {!isMobile && <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>{staff?.role === 'admin' ? '管理员' : staff?.role === 'manager' ? '店长' : '店员'}</Typography.Text>}

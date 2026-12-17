@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.admin import _current_staff
-from app.api.admin_v2 import _require_admin, _staff_store_id
+from app.api.admin_v2 import _require_store_data_reader, _staff_store_id
 from app.db.session import get_db
 from app.models import AuditLog
 from app.services import manager_ai
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/admin/v2/manager", tags=["manager-all-data"])
 
 def _scope(authorization: str | None = Header(None), db: Session = Depends(get_db)):
     staff = _current_staff(authorization, db)
-    _require_admin(staff)
+    _require_store_data_reader(staff)
     return staff, _staff_store_id(staff)
 
 

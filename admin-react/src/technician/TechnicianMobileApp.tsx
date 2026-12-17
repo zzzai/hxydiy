@@ -41,6 +41,7 @@ function TechnicianSessionRoutes() {
   const technicianId = staff?.technician_id;
   const hasTechnician = Number.isInteger(technicianId) && Number(technicianId) > 0;
   const manager = isMobileManager(staff);
+  const storeDataAllowed = manager || staff?.role === 'technician';
   const loggedIn = !!getToken() && (staff?.role === 'technician' || manager);
   const workbenchAccess = useWorkbenchAccess(loggedIn && !suspended && !isWecomEntryPending() ? staff?.id : undefined, staff?.store_id, epoch);
   const managerPath = location.pathname === '/store' || location.pathname.startsWith('/store/');
@@ -106,7 +107,9 @@ function TechnicianSessionRoutes() {
           <Routes>
             <Route path="store" element={manager ? (legacyManagerEntry
               ? <ManagerP0Page workbenchAccess={workbenchAccess} learningEnabled={learningEnabled} />
-              : <ManagerV9Entry />) : <Navigate to="/store/login" replace />} />
+              : <ManagerV9Entry />) : storeDataAllowed ? (legacyManagerEntry
+                ? <Navigate to="/today" replace />
+                : <ManagerV9Entry />) : <Navigate to="/store/login" replace />} />
             <Route path="store/recordings" element={manager ? <ManagerRecordingsPage /> : <Navigate to="/store/login" replace />} />
             {manager && <>
               {learningEnabled && <Route path="store/learning" element={<LearningLive trainingEnabled={workbenchAccess.value?.training} />} />}

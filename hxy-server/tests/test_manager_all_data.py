@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.api import manager_records as routes
 from app.core.config import settings
 from app.db.session import Base
-from app.models import AuditLog, MembershipCard, MembershipConsumptionBatch, MembershipConsumptionBill, MembershipConsumptionLine
+from app.models import AuditLog, MembershipCard, MembershipConsumptionBatch, MembershipConsumptionBill, MembershipConsumptionLine, Staff
 from app.services import manager_records as records
 from test_member_followups import env, header
 
@@ -25,6 +25,7 @@ def all_data(env, monkeypatch):
     Base.metadata.create_all(sessions.kw["bind"])
     now = _now()
     with sessions.begin() as db:
+        db.add(Staff(id=4, store_id=1, username="fake-4", name="店员4", password_hash="unused", role="staff", technician_id=None))
         db.add(MembershipCard(id=1, user_id=1, store_id=1, source=settings.member_source, source_card_key="card-a",
                               card_type="stored", started_at=now - timedelta(days=30), balance_cents=27400,
                               status="active", observed_at=now))
@@ -76,6 +77,13 @@ def test_member_directory_record_and_store_scope(all_data):
     assert client.get(BASE + "/member-records/2", headers=header(1)).status_code == 404
     assert client.get(BASE + "/member-records/1", headers=header(2)).status_code == 404
     assert client.get(BASE + "/member-records/1?store_id=2", headers=header(1)).status_code == 422
+    # Full store data is open to same-store technicians and staff (user authorized
+    # customer consent + staff access); other stores stay 404.
+    for who in (11, 12):
+        assert client.get(BASE + "/member-directory", headers=header(who)).status_code == 200
+        assert client.get(BASE + "/member-records/1", headers=header(who)).status_code == 200
+    assert client.get(BASE + "/member-directory", headers=header(21)).status_code == 200
+    assert client.get(BASE + "/member-records/1", headers=header(21)).status_code == 404
     with sessions.begin() as db:
         assert db.scalar(select(AuditLog).where(AuditLog.action == "manager_view_member_record").limit(1)) is not None
 
@@ -88,6 +96,8 @@ def test_tcm_revenue_and_wellness(all_data):
     assert detail.status_code == 200 and detail.json()["physiques"][0]["name"] == "痰湿质"
     assert len(detail.json()["risk_estimate"]) == 2 and detail.json()["risk_estimate"][0]["value"] == "轻风险"
     assert detail.json()["original_report_url"].startswith("https://yk.qianmaitcm.com/")
+    assert client.get(BASE + "/member-records/1/tcm-reports/R1", headers=header(11)).status_code == 200
+    assert client.get(BASE + "/member-records/1/tcm-reports/R1", headers=header(21)).status_code == 404
     revenue = client.get(BASE + "/revenue-overview?days=30", headers=header(1))
     assert revenue.status_code == 200, revenue.text
     assert revenue.json()["last_30_days"]["settled_cents"] == 5900
@@ -120,6 +130,8 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
     assert "138" not in json_text(analysis) and "合成会员" not in json_text(analysis)
     advice = client.post(BASE + "/ai/store-advice", headers=header(1), json={"signals": {"issues": 2}})
     assert advice.status_code == 200 and advice.json()["findings"]
+    assert client.post(BASE + "/ai/member-analysis", headers=header(11), json={"member_id": 1}).status_code == 200
+    assert client.post(BASE + "/ai/member-analysis", headers=header(21), json={"member_id": 1}).status_code == 404
     ask = client.post(BASE + "/ai/ask", headers=header(1), json={"question": "今天先做什么？", "signals": {"issues": 2}})
     assert ask.status_code == 200 and ask.json()["answer"]
     assert client.post(BASE + "/ai/ask", headers=header(1), json={"question": "x" * 301}).status_code == 422

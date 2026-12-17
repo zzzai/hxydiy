@@ -10,7 +10,7 @@ from app.db.session import get_db
 from app.core.customer_auth import current_customer_id
 from app.domain.customer_phone_proof import phone_digest, verified_report_user
 from app.models import AuditLog, CustomerProfileConsent, User
-from app.schemas.tcm_reports import CONSENT_VERSION, ReportConsentIn, ReportConsentOut, ReportDetail, ReportList
+from app.schemas.tcm_reports import CONSENT_VERSION, CONSENT_VERSIONS, ReportConsentIn, ReportConsentOut, ReportDetail, ReportList
 from app.services.tcm_reports import read_report_source
 
 
@@ -34,7 +34,7 @@ def consent(db, user):
     return db.scalar(select(CustomerProfileConsent).where(
         CustomerProfileConsent.customer_id == user.id,
         CustomerProfileConsent.consent_type == CONSENT_TYPE,
-        CustomerProfileConsent.consent_text_version == CONSENT_VERSION,
+        CustomerProfileConsent.consent_text_version.in_(CONSENT_VERSIONS),
         CustomerProfileConsent.status == "active",
         CustomerProfileConsent.revoked_at.is_(None),
         CustomerProfileConsent.scope_json["phone_sha256"].as_string() == phone_digest(user.phone),
@@ -60,8 +60,8 @@ def grant(request: Request, body: ReportConsentIn, user: User = Depends(owner), 
     db.scalar(select(User).where(User.id == user.id).with_for_update())
     if consent(db, user) is None:
         db.add(CustomerProfileConsent(customer_id=user.id, consent_type=CONSENT_TYPE,
-            purpose="向本人展示健康检测报告及经校验的检测方原站完整报告入口", data_categories_json=["health_detection_report", "external_original_report"],
-            scope_json={"phone_sha256": phone_digest(user.phone), "audience": "self", "external_original_report": True},
+            purpose="向本人及本店服务人员展示健康检测报告、服务参考及经校验的检测方原站完整报告入口", data_categories_json=["health_detection_report", "external_original_report", "store_staff_service_review"],
+            scope_json={"phone_sha256": phone_digest(user.phone), "audience": ["self", "store_staff"], "external_original_report": True},
             consent_method="explicit_customer_action", consent_text_version=body.version,
             granted_at=datetime.now(timezone.utc), status="active"))
         db.add(AuditLog(actor_type="customer", actor_id=str(user.id), action="tcm_report_consent_granted",
