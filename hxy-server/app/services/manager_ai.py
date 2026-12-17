@@ -92,13 +92,22 @@ def _list(value, limit: int, item_limit: int) -> list[str]:
 
 def _call(messages: list[dict], *, max_tokens: int = 1400) -> tuple[str, dict]:
     provider = _provider(max_tokens=max_tokens)
-    try:
-        reply = provider.chat(messages, response_format={"type": "json_object"})
-    except LearningAIError as error:
-        if error.code == "LEARNING_AI_DISABLED":
-            raise ManagerAIError("MANAGER_AI_DISABLED", "门店 AI 分析暂未启用", 503) from error
-        raise ManagerAIError("MANAGER_AI_UNAVAILABLE", "AI 服务暂时不可用，请稍后重试", 503) from error
-    return reply.content, reply.usage or {}
+    last_error: LearningAIError | None = None
+    # The upstream gateway occasionally returns a transient 5xx/timeout for a
+    # first store-level request while the immediately following call succeeds
+    # (observed in production 2026-12-17). Retry provider errors once; disabled
+    # config is never retried, and content parsing/validation is unchanged.
+    for attempt in range(2):
+        try:
+            reply = provider.chat(messages, response_format={"type": "json_object"})
+            return reply.content, reply.usage or {}
+        except LearningAIError as error:
+            if error.code == "LEARNING_AI_DISABLED":
+                raise ManagerAIError("MANAGER_AI_DISABLED", "门店 AI 分析暂未启用", 503) from error
+            last_error = error
+            if attempt == 0:
+                continue
+    raise ManagerAIError("MANAGER_AI_UNAVAILABLE", "AI 服务暂时不可用，请稍后重试", 503) from last_error
 
 
 def _store_signals(db, store_id: int) -> dict:
