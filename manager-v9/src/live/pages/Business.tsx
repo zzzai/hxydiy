@@ -710,7 +710,6 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
             <LegacyLink label="去旧版采购单 / 收货" />
           </div>
           <PurchaseCartBar cart={cart} />
-          <PurchaseCartSheet cart={cart} products={products} storeName={storeName} />
         </>
       ) : null}
 
@@ -807,6 +806,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
           </div>
         </>
       ) : null}
+      <PurchaseCartSheet cart={cart} products={products} storeName={storeName} />
     </>
   )
 }
