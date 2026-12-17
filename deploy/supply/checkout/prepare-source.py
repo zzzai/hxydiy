@@ -29,10 +29,13 @@ def main():
     stage.chmod(0o755)
     native, adapter = stage / "native", stage / "adapter"
     native.mkdir(); adapter.mkdir()
-    fixed = {"src/lib/orders.ts": "50ff6c5062a9825ec385b704443aa31d202789eb58eba1484b41aee47e82e74b",
-             "src/lib/fulfillment.ts": "8f5079cdf88e141d07955f4435b3df947927741c1ff48e37904c70e59c163ed2"}
+    fixed = {"src/lib/orders.ts": "3636be93412b1469d5eee2d2e46ad1a7c45e447cef336852ffba7aa735cdc6dc",
+             "src/lib/fulfillment.ts": "88804d484da5d2363cd47b58b646c277e14f4135c4ad0294e2901fa76578541d"}
     if any(digest(original / path) != sha for path, sha in fixed.items()):
         raise SystemExit("Reviewed supplier source moved")
+    for runtime in ("node_modules/tsx", "node_modules/zod"):
+        if not (original / runtime).exists():
+            raise SystemExit("Adapter runtime dependency missing: " + runtime)
     if shutil.disk_usage(stage).free < 3 * 1024**3:
         raise SystemExit("Insufficient space for build and rollback")
     if not (original / ".next/BUILD_ID").is_file():

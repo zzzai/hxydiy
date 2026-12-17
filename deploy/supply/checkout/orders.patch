@@ -1,36 +1,75 @@
 --- a/src/lib/orders.ts
 +++ b/src/lib/orders.ts
-@@ -25 +25 @@
+@@ -22,13 +22,13 @@
+   return String(n).padStart(len, "0");
+ }
+ 
 -async function generateOrderNo(): Promise<string> {
 +async function generateOrderNo(db: Prisma.TransactionClient): Promise<string> {
-@@ -31 +31 @@
+   const now = new Date();
+   const prefix = `HXY${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+   for (let i = 0; i < 20; i++) {
+     const seq = pad(Math.floor(Math.random() * 9000) + 1000, 4);
+     const orderNo = `${prefix}-${seq}`;
 -    const exists = await prisma.order.findUnique({ where: { orderNo } });
 +    const exists = await db.order.findUnique({ where: { orderNo } });
-@@ -56,2 +56,2 @@
+     if (!exists) return orderNo;
+   }
+   throw new Error("订单号生成失败，请重试");
+@@ -53,8 +53,8 @@
+   }
+ }
+ 
 -export async function createOrder(input: CreateOrderInput) {
 -  const store = await prisma.store.findUnique({ where: { id: input.storeId }, select: { status: true } });
 +export async function prepareOrder(input: CreateOrderInput, db: Prisma.TransactionClient = prisma) {
 +  const store = await db.store.findUnique({ where: { id: input.storeId }, select: { status: true } });
-@@ -76 +76 @@
+   if (!store || store.status !== "ACTIVE") throw new Error("门店已停用，无法下单");
+ 
+   const merged = new Map<string, number>();
+@@ -73,7 +73,7 @@
+   }
+ 
+   const productIds = [...new Set(lines.map((l) => l.productId))];
 -  const products = await prisma.product.findMany({
 +  const products = await db.product.findMany({
-@@ -138 +137,0 @@
+     where: { id: { in: productIds }, status: "ACTIVE" },
+     include: {
+       prices: { where: { storeId: input.storeId } },
+@@ -135,14 +135,14 @@
+     throw new Error(`库存不足：${text}`);
+   }
+ 
 -  const orderNo = await generateOrderNo();
-@@ -145 +144,2 @@
+   const stockWarnings = error
+     ? JSON.stringify({ error })
+     : warnings.length > 0
+       ? JSON.stringify({ warnings })
+       : null;
+ 
 -  const order = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
 +  async function save(tx: Prisma.TransactionClient) {
 +    const orderNo = await generateOrderNo(tx);
-@@ -185 +185 @@
+     const created = await tx.order.create({
+       data: {
+         orderNo,
+@@ -182,11 +182,16 @@
+     });
+ 
+     return created;
 -  });
 +  }
-@@ -187 +187,2 @@
+ 
 -  void notifyNewOrder(order.id);
 +  return { detail, totalAmount, warnings, stockError: error, save };
 +}
-@@ -189 +190,5 @@
+ 
 -  return { order, warnings, stockError: error };
 +export async function createOrder(input: CreateOrderInput) {
 +  const prepared = await prepareOrder(input);
 +  const order = await prisma.$transaction(prepared.save);
 +  void notifyNewOrder(order.id);
 +  return { order, warnings: prepared.warnings, stockError: prepared.stockError };
+ }
+ 
+ export async function confirmOrder(orderId: string) {

@@ -40,6 +40,7 @@ def main():
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--vault", type=Path, required=True)
     parser.add_argument("--receipt-sql", type=Path, required=True)
+    parser.add_argument("--expect-existing-receipt", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     source = args.database.resolve(strict=True)
@@ -58,6 +59,35 @@ def main():
         shutil.copyfileobj(src, dst)
     if sha(restored) != sha(backup):
         raise RuntimeError("Restore does not match backup")
+    if args.expect_existing_receipt:
+        with closing(sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True)) as old, closing(sqlite3.connect(restored.as_uri() + "?mode=ro", uri=True)) as restored_db:
+            legacy_fks = verify(old)
+            old_schema, baseline = fingerprint(old)
+            if fingerprint(restored_db) != (old_schema, baseline):
+                raise RuntimeError("Restored fingerprint differs")
+            if "DiyPurchaseReceipt" not in baseline:
+                raise RuntimeError("Supplier receipt table is missing; use initial installation gate")
+            receipt = {
+                "environment": "isolated restore of online read-only supplier backup",
+                "mode": "existing-receipt-update",
+                "utc": datetime.now(timezone.utc).isoformat(),
+                "backup": str(packed),
+                "backup_sha256": sha(packed),
+                "restored_image_sha256": sha(backup),
+                "ddl_sha256": sha(args.receipt_sql),
+                "existing_tables": len(baseline),
+                "existing_rows": sum(x[0] for x in baseline.values()),
+                "existing_receipt_rows": baseline["DiyPurchaseReceipt"][0],
+                "existing_schema_unchanged": True,
+                "all_table_fingerprints_match": True,
+                "foreign_key_findings": len(legacy_fks),
+                "isolated_addition": None,
+                "production_writes": 0,
+            }
+        path = output / "backup-restore-report.json"
+        path.write_text(json.dumps(receipt, indent=2) + "\n")
+        print(str(path), sha(path))
+        return
     with closing(sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True)) as old, closing(sqlite3.connect(restored)) as trial:
         legacy_fks = verify(old)
         old_schema, baseline = fingerprint(old)

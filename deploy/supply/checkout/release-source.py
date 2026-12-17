@@ -132,9 +132,33 @@ def schema_and_actors(db):
         raise
 
 
+def store_actors(db):
+    actors = {}
+    for code, name in (("KH-001", "紫薇壹号店"), ("KH-002", "华富世家店")):
+        rows = db.execute("""SELECT u.id FROM User u JOIN Store s ON s.id=u.storeId WHERE s.code=?
+            AND s.name=? AND s.status='ACTIVE' AND u.status='ACTIVE' AND u.role='STORE'""", (code, name)).fetchall()
+        if len(rows) != 1:
+            raise RuntimeError("Store actor mapping is ambiguous or disabled")
+        actors[code] = {"user_id": rows[0][0]}
+    return actors
+
+
+def receipt_rows(path):
+    with sqlite3.connect("file:" + str(path) + "?mode=ro", uri=True, timeout=10) as db:
+        return db.execute("SELECT * FROM DiyPurchaseReceipt ORDER BY storeCode, requestId").fetchall()
+
+
+def replace_symlink(path, target):
+    temp = path.with_name("." + path.name + "." + str(os.getpid()))
+    if temp.exists() or temp.is_symlink():
+        temp.unlink()
+    os.symlink(os.fspath(target), temp)
+    os.replace(temp, path)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["inspect", "activate", "rollback"])
+    parser.add_argument("action", choices=["inspect", "activate", "update", "rollback"])
     parser.add_argument("--stage", required=True, type=Path)
     parser.add_argument("--prepared-sha", required=True)
     parser.add_argument("--keys", type=Path)
@@ -158,6 +182,20 @@ def main():
     if args.action == "rollback":
         if live_id() != record["prepared_native_build"] or (stage / "native/.next/BUILD_ID").read_text().strip() != old_build:
             raise SystemExit("Refusing rollback from an unexpected build")
+        updated = stage / "updated.json"
+        if updated.is_file():
+            previous = json.loads(updated.read_text())
+            previous_adapter = Path(previous["previous_adapter"]).resolve(strict=True)
+            pointer = ROOT / "current"
+            if not pointer.is_symlink() or pointer.resolve(strict=True) != (stage / "adapter").resolve(strict=True):
+                raise SystemExit("Current adapter is not this update")
+            run("systemctl", "stop", SERVICE)
+            for target, replacement in pairs:
+                exchange(target, replacement)
+            replace_symlink(pointer, previous_adapter)
+            run("systemctl", "start", SERVICE); health()
+            print("Restored previous build and adapter", old_build, previous_adapter)
+            return
         keyfile = Path("/var/lib/hxy-purchase-gateway/.ssh/authorized_keys")
         if keyfile.exists():
             atomic_file(keyfile, b"")
@@ -175,6 +213,75 @@ def main():
     health()
     if args.action == "inspect":
         print(json.dumps({"prepared_build": record["prepared_native_build"], "live_build": live_id(), "health": True}))
+        return
+    if args.action == "update":
+        if os.getuid() != 0:
+            raise SystemExit("Update requires root")
+        current = ROOT / "current"
+        if not current.is_symlink():
+            raise SystemExit("No existing adapter to update")
+        previous_adapter = current.resolve(strict=True)
+        if previous_adapter.parent.parent != ROOT / "staging" or not previous_adapter.is_dir() or previous_adapter == (stage / "adapter").resolve(strict=True):
+            raise SystemExit("Unexpected existing adapter pointer")
+        keyfile = Path("/var/lib/hxy-purchase-gateway/.ssh/authorized_keys")
+        if not keyfile.is_file():
+            raise SystemExit("Gateway store keys are missing")
+        key_lines = [line for line in keyfile.read_text().splitlines() if line.strip()]
+        key_text = "\n".join(key_lines)
+        if len(key_lines) != 2 or any(("hxy-diy-purchase-login " + code) not in key_text for code in ("KH-001", "KH-002")):
+            raise SystemExit("Gateway store keys changed")
+        actors_file = Path("/etc/hxy-diy-purchase/store-actors.json")
+        if not actors_file.is_file():
+            raise SystemExit("Store actor mapping is missing")
+        with sqlite3.connect("file:" + str(APP / "prisma/dev.db") + "?mode=ro", uri=True, timeout=10) as db:
+            if store_actors(db) != json.loads(actors_file.read_text()):
+                raise SystemExit("Store actor mapping differs from live database")
+        ubuntu = pwd.getpwnam("ubuntu")
+        verify_adapter_read_access(stage / "adapter", ubuntu)
+        backup = run("python3", str(BUNDLE / "backup-check.py"), "--database", str(APP / "prisma/dev.db"),
+                     "--vault", "/var/backups/hxy-diy-purchase", "--receipt-sql", str(BUNDLE / "receipt.sql"),
+                     "--expect-existing-receipt", capture_output=True, text=True).stdout.strip()
+        switched, pointer_switched = [], False
+        run("systemctl", "stop", SERVICE)
+        try:
+            before_receipts = receipt_rows(APP / "prisma/dev.db")
+            for target, replacement in pairs:
+                if replacement.is_file():
+                    stat = target.stat()
+                    os.chown(replacement, stat.st_uid, stat.st_gid)
+                    os.chmod(replacement, stat.st_mode & 0o777)
+                else:
+                    run("chown", "-R", str(ubuntu.pw_uid) + ":" + str(ubuntu.pw_gid), str(replacement))
+            for target, replacement in pairs:
+                exchange(target, replacement)
+                switched.append((target, replacement))
+            replace_symlink(current, stage / "adapter")
+            pointer_switched = True
+            run("systemctl", "start", SERVICE); health()
+            if live_id() != record["prepared_native_build"]:
+                raise RuntimeError("Wrong native build after update")
+            check = subprocess.run(["sudo", "-n", "-u", ubuntu.pw_name, "--", "sha256sum", "--status", "-c",
+                                    str(ROOT / "current/original.sha256")], cwd=APP)
+            if check.returncode != 0:
+                raise RuntimeError("Gateway source checksum failed after update")
+            if receipt_rows(APP / "prisma/dev.db") != before_receipts:
+                raise RuntimeError("Receipt rows changed during update")
+        except BaseException:
+            run("systemctl", "stop", SERVICE)
+            if pointer_switched:
+                replace_symlink(current, previous_adapter)
+            for target, replacement in reversed(switched):
+                exchange(target, replacement)
+            run("systemctl", "start", SERVICE); health()
+            raise
+        report = {"previous_build": old_build, "current_build": live_id(), "previous_adapter": str(previous_adapter),
+                  "current_adapter": str(stage / "adapter"), "backup": backup, "receipt_rows_preserved": len(before_receipts),
+                  "receipt_rows_sha256": hashlib.sha256(repr(before_receipts).encode()).hexdigest(),
+                  "store_keys_preserved": 2, "store_actors_preserved": True, "gateway_source_check": "ok",
+                  "native_health": True, "new_public_endpoint": False}
+        path = stage / "updated.json"
+        atomic_file(path, (json.dumps(report, indent=2) + "\n").encode(), 0o600)
+        print(str(path), sha(path))
         return
     if not args.keys or not args.from_address or os.getuid() != 0:
         raise SystemExit("Activation requires root, two public keys and the approved DIY address")

@@ -1,6 +1,9 @@
 --- a/src/lib/fulfillment.ts
 +++ b/src/lib/fulfillment.ts
-@@ -657,7 +657,5 @@
+@@ -639,33 +639,35 @@
+ 
+ /** 拣货单登记（按仓库决定金蝶/畅捷通） */
+ /** 门店按发货批次确认收货 */
 -export async function receiveShipment(shipmentId: string) {
 -  const shipment = await prisma.shipment.findUnique({ where: { id: shipmentId } });
 -  if (!shipment) throw new Error("发货批次不存在");
@@ -13,34 +16,62 @@
 +  // Claim before reading so concurrent store and DIY confirmations preserve the first timestamp.
 +  await tx.shipment.updateMany({
 +    where: { id: shipmentId, status: "SHIPPED" },
-@@ -666,2 +664,4 @@
+     data: { status: "RECEIVED", receivedAt: new Date() },
+   });
 -
 -  return finalizeOrderIfReady(shipment.orderId);
 +  const shipment = await tx.shipment.findUnique({ where: { id: shipmentId } });
 +  if (!shipment) throw new Error("发货批次不存在");
 +  if (shipment.status !== "RECEIVED" || !shipment.receivedAt) throw new Error("该批次当前不能确认收货");
 +  return finalizeOrderIfReady(shipment.orderId, tx);
-@@ -671,2 +671,2 @@
+ }
+ 
+ /** 完成条件：全部批次已收货 + 全部有实发数量的拣货单已登记 */
 -export async function finalizeOrderIfReady(orderId: string) {
 -  const order = await prisma.order.findUnique({
 +export async function finalizeOrderIfReady(orderId: string, db: Prisma.TransactionClient = prisma) {
 +  const order = await db.order.findUnique({
-@@ -678,0 +679,2 @@
+     where: { id: orderId },
+     include: { shipments: true, pickLists: true },
+   });
+   if (!order) throw new Error("订单不存在");
+   if (order.status === "CANCELLED") return { ok: false, missing: ["订单已取消"] };
+ 
 +  if (order.status === "COMPLETED") return { ok: true, missing: [] as string[] };
 +
-@@ -683 +685 @@
+   const missing: string[] = [];
+   if (order.shipments.length === 0 || order.shipments.some((s) => s.status !== "RECEIVED")) {
+     missing.push("还有发货批次未收货");
+   }
 -  const openBackorders = await prisma.backorder.count({ where: { orderId, status: "OPEN" } });
 +  const openBackorders = await db.backorder.count({ where: { orderId, status: "OPEN" } });
-@@ -699,2 +701,2 @@
+   if (openBackorders > 0) missing.push("还有欠货未补发");
+   const pendingPicks = order.pickLists.filter((p) => ["PENDING", "PICKED"].includes(p.status));
+   if (pendingPicks.length > 0) missing.push("还有拣货单未发货");
+@@ -681,8 +683,8 @@
+     order.paymentConfirmedAt &&
+     order.kingdeeEnteredAt
+   ) {
 -    await prisma.order.update({
 -      where: { id: orderId },
 +    await db.order.updateMany({
 +      where: { id: orderId, status: { notIn: ["COMPLETED", "CANCELLED"] } },
-@@ -710,2 +712,2 @@
+       data: { status: "COMPLETED", completedAt: new Date(), receivedAt: order.receivedAt ?? new Date() },
+     });
+     return { ok: true, missing: [] as string[] };
+@@ -692,12 +694,12 @@
+     order.shipments.length > 0 && order.shipments.every((s) => s.status === "RECEIVED");
+   const allReceived = shipmentsReceived && openBackorders === 0 && pendingPicks.length === 0;
+   if (allReceived) {
 -    await prisma.order.update({
 -      where: { id: orderId },
 +    await db.order.updateMany({
 +      where: { id: orderId, status: { notIn: ["RECEIVED", "COMPLETED", "CANCELLED"] } },
-@@ -715 +717 @@
+       data: { status: "RECEIVED", receivedAt: order.receivedAt ?? new Date() },
+     });
+   } else if (order.shippedAmount > 0 && (openBackorders > 0 || pendingPicks.length > 0)) {
 -    await prisma.order.update({ where: { id: orderId }, data: { status: "PARTIALLY_SHIPPED" } });
 +    await db.order.updateMany({ where: { id: orderId, status: { notIn: ["PARTIALLY_SHIPPED", "COMPLETED", "CANCELLED"] } }, data: { status: "PARTIALLY_SHIPPED" } });
+   }
+   return { ok: false, missing };
+ }
