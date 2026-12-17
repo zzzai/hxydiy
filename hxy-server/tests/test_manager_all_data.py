@@ -1,0 +1,125 @@
+"""HTTP-level contract smoke for manager all-data + AI routes (synthetic SQLite)."""
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from app.api import manager_records as routes
+from app.core.config import settings
+from app.db.session import Base
+from app.models import AuditLog, MembershipCard, MembershipConsumptionBatch, MembershipConsumptionBill, MembershipConsumptionLine
+from app.services import manager_records as records
+from test_member_followups import env, header
+
+BASE = "/api/v1/admin/v2/manager"
+
+
+def _now():
+    return datetime.now(UTC)
+
+
+@pytest.fixture
+def all_data(env, monkeypatch):
+    client, sessions, _ = env
+    client.app.include_router(routes.router, prefix="/api/v1")
+    Base.metadata.create_all(sessions.kw["bind"])
+    now = _now()
+    with sessions.begin() as db:
+        db.add(MembershipCard(id=1, user_id=1, store_id=1, source=settings.member_source, source_card_key="card-a",
+                              card_type="stored", started_at=now - timedelta(days=30), balance_cents=27400,
+                              status="active", observed_at=now))
+        db.flush()
+        db.add(MembershipConsumptionBatch(id=1, source=settings.member_source, store_id=1, batch_key="batch-a",
+                                          source_snapshot_sha256="a" * 64, manifest_sha256="b" * 64,
+                                          query_range_start=now - timedelta(days=30), query_range_end=now,
+                                          observed_at=now, status="applied", evidence_ref="synthetic"))
+        db.flush()
+        db.add(MembershipConsumptionBill(
+            id=1, batch_id=1, source=settings.member_source, store_id=1, source_bill_no="BILL-1",
+            bill_type="service", bill_status="normal_settled", occurred_at=now - timedelta(days=1),
+            currency="CNY", store_price_total_cents=8900, settled_total_cents=5900,
+            attribution_status="owned", refund_status="unknown", source_row_sha256="c" * 64,
+            content_sha256="d" * 64, raw_evidence_ref="synthetic", user_id=1, card_id=1,
+        ))
+        db.flush()
+        db.add(MembershipConsumptionLine(id=1, bill_id=1, line_order=1, description="精选草本泡",
+                                         quantity=1, settled_cents=5900, line_sha256="e" * 64))
+    monkeypatch.setattr(records, "read_report_source", lambda phone, report_id=None, **kw: (
+        {"items": [{"report_id": "R1", "reported_at": now, "title": "检测报告"}], "limit": 20, "offset": 0, "has_more": False}
+        if report_id is None else
+        {"report_id": "R1", "reported_at": now, "title": "检测报告",
+         "physiques": [{"name": "痰湿质", "score": 65.0}, {"name": "平和质", "score": 80.0}],
+         "heart_rate": 59.0, "blood_oxygen": 98.0, "moisture": 0,
+         "original_report_url": "https://yk.qianmaitcm.com/print_smart_healthcare/#/discriminateRingReport?reportId=R1"}
+    ))
+    return client, sessions
+
+
+def test_member_directory_record_and_store_scope(all_data):
+    client, sessions = all_data
+    directory = client.get(BASE + "/member-directory", headers=header(1))
+    assert directory.status_code == 200, directory.text
+    assert directory.json()["total"] == 1
+    item = directory.json()["items"][0]
+    assert item["phone"] and "****" in item["phone_masked"]
+    assert item["balance_cents"] == 27400 and item["total_settled_cents"] == 5900
+    record = client.get(BASE + "/member-records/1", headers=header(1))
+    assert record.status_code == 200, record.text
+    data = record.json()
+    assert data["member"]["phone"] and data["member"]["member"] == "合成会员"
+    assert data["cards"][0]["balance_cents"] == 27400
+    assert data["consumption"]["total_settled_cents"] == 5900
+    assert data["consumption"]["items"][0]["projects"][0]["name"] == "精选草本泡"
+    assert client.get(BASE + "/member-records/2", headers=header(1)).status_code == 404
+    assert client.get(BASE + "/member-records/1", headers=header(2)).status_code == 404
+    assert client.get(BASE + "/member-records/1?store_id=2", headers=header(1)).status_code == 422
+    with sessions.begin() as db:
+        assert db.scalar(select(AuditLog).where(AuditLog.action == "manager_view_member_record").limit(1)) is not None
+
+
+def test_tcm_revenue_and_wellness(all_data):
+    client, sessions = all_data
+    tcm = client.get(BASE + "/member-records/1/tcm-reports", headers=header(1))
+    assert tcm.status_code == 200 and tcm.json()["items"][0]["report_id"] == "R1"
+    detail = client.get(BASE + "/member-records/1/tcm-reports/R1", headers=header(1))
+    assert detail.status_code == 200 and detail.json()["physiques"][0]["name"] == "痰湿质"
+    assert detail.json()["original_report_url"].startswith("https://yk.qianmaitcm.com/")
+    revenue = client.get(BASE + "/revenue-overview?days=30", headers=header(1))
+    assert revenue.status_code == 200, revenue.text
+    assert revenue.json()["last_30_days"]["settled_cents"] == 5900
+    assert revenue.json()["projects"][0]["name"] == "精选草本泡"
+    wellness = client.get(BASE + "/wellness-overview", headers=header(1))
+    assert wellness.status_code == 200, wellness.text
+    assert wellness.json()["members_with_reports"] == 1
+    assert any(row["name"] == "痰湿质" for row in wellness.json()["physiques"])
+
+
+def test_ai_member_and_store_endpoints(all_data, monkeypatch):
+    client, sessions = all_data
+    from app.services import manager_ai
+
+    def fake_call(messages, *, max_tokens=1400):
+        prompt = messages[-1]["content"]
+        if "question" in prompt:
+            return '{"answer":"今日先处理巡检问题，优先跟进高价值会员。","sources":["工作台"],"cautions":[],"data_gaps":[]}', {}
+        if "tcm_latest" in prompt:
+            return '{"summary":"会员有储值余额并到店消费，可做轻回访。","priority":"medium","reasons":["有余额","近期有消费"],"next_action":"本周电话回访","suggested_services":["草本泡"],"followup_script":"您好，想了解下上次体验如何？","cautions":["非诊断"],"data_gaps":[]}', {}
+        return '{"headline":"先跟进高余额会员","summary":"门店会员余额充足","findings":["有储值余额"],"actions":["安排轻回访"],"cautions":["不推高客单"],"data_gaps":[]}', {}
+
+    monkeypatch.setattr(manager_ai, "_call", fake_call)
+    analysis = client.post(BASE + "/ai/member-analysis", headers=header(1), json={"member_id": 1})
+    assert analysis.status_code == 200, analysis.text
+    assert analysis.json()["priority_label"] == "可安排跟进"
+    assert analysis.json()["followup_script"]
+    assert "138" not in json_text(analysis) and "合成会员" not in json_text(analysis)
+    advice = client.post(BASE + "/ai/store-advice", headers=header(1), json={"signals": {"issues": 2}})
+    assert advice.status_code == 200 and advice.json()["findings"]
+    ask = client.post(BASE + "/ai/ask", headers=header(1), json={"question": "今天先做什么？", "signals": {"issues": 2}})
+    assert ask.status_code == 200 and ask.json()["answer"]
+    assert client.post(BASE + "/ai/ask", headers=header(1), json={"question": "x" * 301}).status_code == 422
+    with sessions.begin() as db:
+        assert db.scalar(select(AuditLog).where(AuditLog.action == "manager_ai_member_analysis").limit(1)) is not None
+
+
+def json_text(response):
+    return response.text

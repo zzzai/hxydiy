@@ -13,8 +13,10 @@ import {
   type ApiFollowups,
   type ApiInsights,
   type ApiInventory,
+  type ApiMemberDirectory,
   type ApiPositionMap,
   type ApiShelf,
+  type ApiSignals,
   type ApiSupplyOrder,
   type ApiTeam,
   type ApiToday,
@@ -27,6 +29,7 @@ import { LiveFloor } from "./pages/Live"
 import { LiveMemberDetail } from "./pages/MemberDetail"
 import { LiveMembers } from "./pages/Members"
 import { LiveWorkbench } from "./pages/Workbench"
+import { LiveAskSheet } from "./LiveAskSheet"
 import { ErrorState, shortStoreName, Skeleton } from "./ui"
 
 type Boot = {
@@ -35,12 +38,55 @@ type Boot = {
   daily?: ApiDaily
   team?: ApiTeam
   insights?: ApiInsights
+  directory?: ApiMemberDirectory
   followups?: ApiFollowups
   shelf?: ApiShelf
   inventory?: ApiInventory
   orders?: ApiSupplyOrder[]
   positions?: ApiPositionMap
   feedback?: ApiFeedback
+}
+
+function buildSignals(boot: Boot): ApiSignals {
+  const today = boot.today
+  const daily = boot.daily
+  const shelf = boot.shelf
+  const rows = boot.inventory?.rows ?? []
+  return {
+    as_of: today?.as_of,
+    store: today?.store_name,
+    inspection: today ? {
+      business_date: today.business_date,
+      areas_total: daily?.completion.areas_total ?? today.areas.length,
+      areas_done: daily?.completion.areas_done ?? 0,
+      open_issues: today.issues.slice(0, 6).map((issue) => ({ area: issue.label, status: issue.status, action: issue.action, evidence: issue.evidence })),
+      ai_review_enabled: daily?.inspection_ai_enabled,
+      has_meeting: daily?.completion.has_meeting,
+    } : undefined,
+    service_now: boot.workbench?.summary,
+    members: boot.directory ? {
+      total: boot.directory.total,
+      balance_cents_total: boot.directory.items.reduce((sum, item) => sum + item.balance_cents, 0),
+      settled_cents_total: boot.directory.items.reduce((sum, item) => sum + item.total_settled_cents, 0),
+      do_not_contact: boot.directory.items.filter((item) => item.do_not_contact).length,
+      stage_counts: Object.fromEntries(Array.from(new Set(boot.directory.items.map((item) => item.stage_label))).map((label) => [label, boot.directory!.items.filter((item) => item.stage_label === label).length])),
+      top_members: [...boot.directory.items].sort((a, b) => b.total_settled_cents - a.total_settled_cents).slice(0, 10).map((item) => ({
+        member_id: item.id, member: item.member, stage: item.stage_label, cards: item.cards.map((card) => card.label),
+        balance_cents: item.balance_cents, settled_cents: item.total_settled_cents, visit_days: item.visit_days, latest: item.latest,
+        do_not_contact: item.do_not_contact,
+      })),
+    } : undefined,
+    goods: shelf ? {
+      products: shelf.products.length, orders: shelf.orders.length, stale: shelf.stale,
+      categories: Object.fromEntries(Array.from(new Set(shelf.products.map((product) => product.category || "未分类"))).map((category) => [category, shelf.products.filter((product) => (product.category || "未分类") === category).length])),
+      inventory_rows: rows.length,
+      low_or_threshold: rows.filter((row) => row.state === "low" || row.state === "at_threshold").length,
+      in_transit_rows: rows.filter((row) => (row.in_transit_packs ?? 0) > 0).length,
+      needs_rule: rows.filter((row) => row.state === "needs_rule").length,
+    } : undefined,
+    team: boot.team ? { summary: boot.team.summary, people: boot.team.technicians.map((person) => ({ name: person.name, role: person.role, progress: person.progress, overdue: person.overdue, complete: person.complete })) } : undefined,
+    feedback: boot.feedback?.items?.map((item) => ({ type: item.feedback_type, rating: item.rating, tags: item.tags, note: item.note })) ?? [],
+  }
 }
 
 function loadSettled<T>(result: PromiseSettledResult<T>): T | undefined {
@@ -57,6 +103,7 @@ export function LiveApp() {
   const [loadError, setLoadError] = useState("")
   const [reloadKey, setReloadKey] = useState(0)
   const [accountOpen, setAccountOpen] = useState(false)
+  const [askOpen, setAskOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -83,13 +130,14 @@ export function LiveApp() {
       safe(managerApi.daily()),
       safe(managerApi.team()),
       safe(managerApi.insights()),
+      safe(managerApi.directory()),
       safe(managerApi.followups()),
       safe(managerApi.shelf()),
       safe(managerApi.inventory()),
       safe(managerApi.orders()),
       safe(managerApi.positions()),
       safe(managerApi.feedback()),
-    ]).then(([today, workbench, daily, team, insights, followups, shelf, inventory, orders, positions, feedback]) => {
+    ]).then(([today, workbench, daily, team, insights, directory, followups, shelf, inventory, orders, positions, feedback]) => {
       if (!alive) return
       setBoot({
         today: today ?? undefined,
@@ -97,6 +145,7 @@ export function LiveApp() {
         daily: daily ?? undefined,
         team: team ?? undefined,
         insights: insights ?? undefined,
+        directory: directory ?? undefined,
         followups: followups ?? undefined,
         shelf: shelf ?? undefined,
         inventory: inventory ?? undefined,
@@ -134,6 +183,8 @@ export function LiveApp() {
   }, [])
 
   const onAvatar = useCallback(() => setAccountOpen(true), [])
+  const onAI = useCallback(() => setAskOpen(true), [])
+  const signals = useMemo(() => buildSignals(boot), [boot])
 
   const memberId = detail?.type === "member" ? detail.id : null
   const memberInsight = useMemo(() => boot.insights?.items.find((item) => String(item.id) === String(memberId)), [boot.insights, memberId])
@@ -155,10 +206,9 @@ export function LiveApp() {
           <LiveMemberDetail
             key={`${detail.id}-${detail.section ?? "business"}`}
             memberId={detail.id}
-            insight={memberInsight}
-            followups={boot.followups}
             initialSection={detail.section}
             onBack={() => setDetail(null)}
+            onAI={onAI}
           />
         ) : null}
         {detail?.type === "inspection" ? (
@@ -176,16 +226,17 @@ export function LiveApp() {
             onOpenInspection={openInspection}
             onOpenMember={(id) => openMember(id, "followup")}
             onAvatar={onAvatar}
+            onAI={onAI}
           />
         ) : null}
         {!detail && page === "daily" ? (
-          <LiveDaily today={boot.today} daily={boot.daily} staffName={staffName} onAvatar={onAvatar} onOpenInspection={openInspection} />
+          <LiveDaily today={boot.today} daily={boot.daily} staffName={staffName} onAvatar={onAvatar} onOpenInspection={openInspection} onAI={onAI} />
         ) : null}
         {!detail && page === "live" ? (
-          <LiveFloor today={boot.today} workbench={boot.workbench} positions={boot.positions} feedback={boot.feedback} staffName={staffName} onAvatar={onAvatar} />
+          <LiveFloor today={boot.today} workbench={boot.workbench} positions={boot.positions} feedback={boot.feedback} staffName={staffName} onAvatar={onAvatar} onAI={onAI} />
         ) : null}
         {!detail && page === "members" ? (
-          <LiveMembers insights={boot.insights} staffName={staffName} storeName={boot.today?.store_name} businessDate={boot.today?.business_date} onAvatar={onAvatar} onOpenMember={(id) => openMember(id, "business")} />
+          <LiveMembers directory={boot.directory} staffName={staffName} storeName={boot.today?.store_name} businessDate={boot.today?.business_date} onAvatar={onAvatar} onOpenMember={(id) => openMember(id, "business")} onAI={onAI} />
         ) : null}
         {!detail && page === "business" ? (
           <LiveBusiness
@@ -199,6 +250,9 @@ export function LiveApp() {
             daily={boot.daily}
             staffName={staffName}
             onAvatar={onAvatar}
+            onAI={onAI}
+            signals={signals}
+            onOpenMember={(id) => openMember(id, "report")}
           />
         ) : null}
       </div>
@@ -250,6 +304,7 @@ export function LiveApp() {
           </div>
         </div>
       ) : null}
+      <LiveAskSheet open={askOpen} onClose={() => setAskOpen(false)} signals={signals} />
     </div>
   )
 }

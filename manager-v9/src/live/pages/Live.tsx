@@ -35,6 +35,7 @@ export function LiveFloor({
   feedback,
   staffName,
   onAvatar,
+  onAI,
 }: {
   today?: ApiToday
   workbench?: ApiWorkbench
@@ -42,6 +43,7 @@ export function LiveFloor({
   feedback?: ApiFeedback
   staffName: string
   onAvatar: () => void
+  onAI?: () => void
 }) {
   const list = positions?.positions ?? []
   const summary = workbench?.summary
@@ -62,6 +64,7 @@ export function LiveFloor({
         title="现场"
         meta={`${storeName} · 服务位与评价 · 数据截至 ${timeOf(positions?.updated_at ?? today?.as_of, false)}`}
         onAvatar={onAvatar}
+        onAI={onAI}
         avatarText={staffChar}
       />
       <div className="flex-1 space-y-7 px-5 pb-5 pt-5">

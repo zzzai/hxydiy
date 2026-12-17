@@ -10,11 +10,13 @@ export function LiveDaily({
   staffName,
   onAvatar,
   onOpenInspection,
+  onAI,
 }: {
   today?: ApiToday
   daily?: ApiDaily
   staffName: string
   onAvatar: () => void
+  onAI?: () => void
   onOpenInspection: (area: string) => void
 }) {
   const areas = daily?.areas ?? today?.areas.map((area) => ({ key: area.key, label: area.label, done: !!today.checklist.find((item) => item.key === area.key && item.photographed), photos: [] })) ?? []
@@ -40,6 +42,7 @@ export function LiveDaily({
         title="日常"
         meta={`${storeName} · 巡检与晨会 · 数据截至 ${timeOf(today?.as_of, false)}`}
         onAvatar={onAvatar}
+        onAI={onAI}
         avatarText={staffChar}
       />
       <div className="flex-1 space-y-7 px-5 pb-5 pt-5">

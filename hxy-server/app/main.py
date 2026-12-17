@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from app.api import admin, admin_catalog, admin_v2, auth, catalog, coupons, health, integrations, occupancies, operations, orders, payments, selections, share, technician, technician_admin, tracking, media, visit_feedback, wechat_official
 from app.core.config import settings
 from app.api import daily_learning, learning_cycle, learning_tryouts, tcm_reports, staff_workbench, personal_training, technician_service_feedback, member_followups
-from app.api import manager_supply, manager_today, store_inventory, manager_purchase, store_returns
+from app.api import manager_supply, manager_today, store_inventory, manager_purchase, store_returns, manager_records
 from app.api import technician_customers, wecom_staff, staff_learning, manager_coupons, manager_daily
 from app.core.staff_access import bind_staff_request_scope, reset_staff_request_scope
 from app.openapi import install_admin_catalog_openapi
@@ -130,6 +130,7 @@ app.include_router(store_inventory.router, prefix="/api/v1")
 app.include_router(manager_purchase.router, prefix="/api/v1")
 app.include_router(store_returns.router, prefix="/api/v1")
 app.include_router(manager_today.router, prefix="/api/v1")
+app.include_router(manager_records.router, prefix="/api/v1")
 app.include_router(technician_admin.router, prefix="/api/v1")
 app.include_router(share.router)
 app.include_router(wechat_official.router)

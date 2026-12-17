@@ -1,9 +1,9 @@
-import { ArrowRight, BarChart3, Boxes, ChevronRight, Clock3, GraduationCap, Package, Receipt, ShieldAlert, Sparkles, Truck, Users } from "lucide-react"
-import { useMemo, useState } from "react"
+import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, FileHeart, GraduationCap, HeartPulse, LoaderCircle, Package, Receipt, RefreshCw, ShieldAlert, Sparkles, Truck, Users } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
 
 import { CPageHeader, CSection, CTabs, Pill } from "@/components/manager/c/CShell"
-import type { ApiDaily, ApiInsights, ApiInventory, ApiInventoryRow, ApiShelf, ApiSupplyOrder, ApiTeam, ApiToday, ApiWorkbench } from "../api"
-import { cnDate, EmptyState, LegacyLink, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
+import { managerApi, type ApiAiStoreAdvice, type ApiDaily, type ApiInsights, type ApiInventory, type ApiInventoryRow, type ApiRevenueOverview, type ApiShelf, type ApiSignals, type ApiSupplyOrder, type ApiTeam, type ApiToday, type ApiWellnessOverview, type ApiWorkbench } from "../api"
+import { cnDate, dayOf, EmptyState, ErrorState, LegacyLink, money, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
 
 type BusinessTab = "revenue" | "wellness" | "goods" | "staff"
 type GoodsTab = "shelf" | "orders" | "stock"
@@ -53,7 +53,6 @@ function quantity(row: ApiInventoryRow): string {
 export function LiveBusiness({
   today,
   workbench,
-  insights,
   shelf,
   inventory,
   orders,
@@ -61,6 +60,9 @@ export function LiveBusiness({
   daily,
   staffName,
   onAvatar,
+  onAI,
+  signals,
+  onOpenMember,
 }: {
   today?: ApiToday
   workbench?: ApiWorkbench
@@ -72,10 +74,46 @@ export function LiveBusiness({
   daily?: ApiDaily
   staffName: string
   onAvatar: () => void
+  onAI?: () => void
+  signals?: ApiSignals
+  onOpenMember?: (id: string) => void
 }) {
   const [tab, setTab] = useState<BusinessTab>("revenue")
+  const [revenue, setRevenue] = useState<ApiRevenueOverview | null>(null)
+  const [revenueError, setRevenueError] = useState("")
+  const [revenueLoading, setRevenueLoading] = useState(false)
+  const [wellness, setWellness] = useState<ApiWellnessOverview | null>(null)
+  const [wellnessError, setWellnessError] = useState("")
+  const [wellnessLoading, setWellnessLoading] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const storeName = shortStoreName(today?.store_name)
   const staffChar = staffName.slice(0, 1) || "店"
+
+  useEffect(() => {
+    if (tab !== "revenue") return
+    let alive = true
+    setRevenueLoading(true)
+    setRevenueError("")
+    managerApi.revenue(30)
+      .then((data) => { if (alive) setRevenue(data) })
+      .catch((err: unknown) => { if (alive) setRevenueError(err instanceof Error ? err.message : "营收数据读取失败") })
+      .finally(() => { if (alive) setRevenueLoading(false) })
+    return () => { alive = false }
+  }, [tab, reloadKey])
+
+  useEffect(() => {
+    if (tab !== "wellness") return
+    if (wellness && reloadKey === 0) return
+    let alive = true
+    setWellnessLoading(true)
+    setWellnessError("")
+    managerApi.wellness()
+      .then((data) => { if (alive) setWellness(data) })
+      .catch((err: unknown) => { if (alive) setWellnessError(err instanceof Error ? err.message : "体质检测数据读取失败") })
+      .finally(() => { if (alive) setWellnessLoading(false) })
+    return () => { alive = false }
+  }, [tab, reloadKey, wellness])
+
   return (
     <>
       <CPageHeader
@@ -83,6 +121,7 @@ export function LiveBusiness({
         title="经营"
         meta={`${storeName} · 营收 / 体质检测 / 货品 / 员工 · 数据截至 ${timeOf(today?.as_of, false)}`}
         onAvatar={onAvatar}
+        onAI={onAI}
         avatarText={staffChar}
       />
       <div className="flex-1 space-y-6 px-5 pb-5 pt-5">
@@ -97,8 +136,25 @@ export function LiveBusiness({
           onChange={setTab}
           label="经营视图"
         />
-        {tab === "revenue" ? <RevenueTab workbench={workbench} insights={insights} /> : null}
-        {tab === "wellness" ? <WellnessUnavailable /> : null}
+        {tab === "revenue" ? (
+          <RevenueTab
+            revenue={revenue}
+            loading={revenueLoading}
+            error={revenueError}
+            onRetry={() => setReloadKey((key) => key + 1)}
+            workbench={workbench}
+            signals={signals}
+          />
+        ) : null}
+        {tab === "wellness" ? (
+          <WellnessTab
+            wellness={wellness}
+            loading={wellnessLoading}
+            error={wellnessError}
+            onRetry={() => { setWellness(null); setReloadKey((key) => key + 1) }}
+            onOpenMember={onOpenMember}
+          />
+        ) : null}
         {tab === "goods" ? <GoodsTab shelf={shelf} inventory={inventory} orders={orders} /> : null}
         {tab === "staff" ? <StaffTab team={team} daily={daily} /> : null}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#6B7A70]">
@@ -110,39 +166,145 @@ export function LiveBusiness({
   )
 }
 
-function RevenueTab({ workbench, insights }: { workbench?: ApiWorkbench; insights?: ApiInsights }) {
+function RevenueTab({
+  revenue,
+  loading,
+  error,
+  onRetry,
+  workbench,
+  signals,
+}: {
+  revenue: ApiRevenueOverview | null
+  loading: boolean
+  error: string
+  onRetry: () => void
+  workbench?: ApiWorkbench
+  signals?: ApiSignals
+}) {
+  const [advice, setAdvice] = useState<ApiAiStoreAdvice | null>(null)
+  const [adviceError, setAdviceError] = useState("")
+  const [adviceLoading, setAdviceLoading] = useState(false)
+
+  async function generateAdvice() {
+    if (adviceLoading) return
+    setAdviceLoading(true)
+    setAdviceError("")
+    try {
+      setAdvice(await managerApi.aiStoreAdvice(signals, false))
+    } catch (err) {
+      setAdviceError(err instanceof Error ? err.message : "AI 经营建议暂时不可用")
+    } finally {
+      setAdviceLoading(false)
+    }
+  }
+
+  if (loading && !revenue) {
+    return (
+      <div className={`${panel} flex items-center gap-3 text-[12px] ${muted}`}>
+        <LoaderCircle className="size-4 animate-spin text-[#197A3B]" /> 正在读取本店真实消费流水…
+      </div>
+    )
+  }
+  if (error && !revenue) return <ErrorState message={error} onRetry={onRetry} />
+  if (!revenue) return <EmptyState title="营收数据暂不可用" description="本店会员消费流水接口没有返回数据。" />
+
   const summary = workbench?.summary
-  const outcomes = insights?.outcomes as
-    | {
-        identified?: number
-        repeat_visitors?: number
-        return_7?: { eligible?: number; returned?: number }
-        return_30?: { eligible?: number; returned?: number }
-        partial?: boolean
-      }
-    | undefined
-  const metrics = [
-    ["今日选单", summary?.today_orders ?? 0],
-    ["待服务", summary?.waiting_service ?? 0],
-    ["服务中", summary?.in_service ?? 0],
-    ["今日完成", summary?.completed_today ?? 0],
-    ["待结账", summary?.pending_checkout ?? 0],
-    ["异常关注", summary?.attention ?? 0],
-  ] as const
+  const recent = revenue.recent
+  const maxDaily = Math.max(...revenue.daily.map((day) => day.settled_cents), 1)
   return (
     <>
       <section className={`${panel} space-y-4`}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-[11px] font-semibold tracking-[0.14em] text-[#197A3B]">今日经营概览</p>
-            <h2 className="mt-1.5 text-[23px] font-semibold tracking-[-0.02em]">门店此刻的订单与服务</h2>
-            <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>来自本店工作台实时接口；不含推算金额。</p>
+            <p className="text-[11px] font-semibold tracking-[0.14em] text-[#197A3B]">近 30 天会员消费实收</p>
+            <h2 className="mt-1.5 text-[31px] font-semibold leading-none tracking-[-0.035em] tabular-nums">{money(revenue.last_30_days.settled_cents)}</h2>
+            <p className={`mt-2 text-[11.5px] leading-relaxed ${muted}`}>{revenue.period.start} 至 {revenue.period.through} · {revenue.last_30_days.bills} 笔 · {revenue.last_30_days.members} 位会员 · 笔均 {money(revenue.last_30_days.avg_cents)}</p>
           </div>
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#E6F1E9] text-[#197A3B]"><BarChart3 className="size-[19px]" /></span>
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#E6F1E9] text-[#197A3B]"><BarChart3 className="size-[20px]" /></span>
+        </div>
+        <div className="rounded-2xl bg-[#F7F5EF] px-3.5 py-3 text-[11px] leading-relaxed text-[#5F6B61]">
+          <p className="font-semibold text-[#26352C]">{revenue.source}</p>
+          <p className="mt-0.5">{revenue.note}</p>
+          <p className="mt-1">全周期 {revenue.all_time.first || "—"} 至 {revenue.all_time.last || "—"}：{revenue.all_time.bills} 笔 / {revenue.all_time.members} 位会员 / {money(revenue.all_time.settled_cents)}；历史笔均 {money(revenue.all_time.avg_cents)}。</p>
+          <LegacyLink compact label="旧版经营/门店" />
+        </div>
+      </section>
+
+      <CSection title="近 30 天每日实收" hint={`${revenue.daily.filter((day) => day.bills > 0).length} 天有消费`}>
+        <div className={`${panel} overflow-hidden`}>
+          <div className="flex h-28 items-end gap-[3px]">
+            {revenue.daily.map((day) => (
+              <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${day.date} · ${money(day.settled_cents)} · ${day.bills} 笔`}>
+                <div className={`w-full rounded-t-[4px] ${day.settled_cents ? "bg-[#197A3B]" : "bg-[#EEF1EC]"}`} style={{ height: `${Math.max(2, Math.round((day.settled_cents / maxDaily) * 86))}px` }} />
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[10px] text-[#6B7A70]">
+            <span>{revenue.daily[0]?.date?.slice(5)}</span><span>每日会员消费实收 · 按会员消费流水入账日</span><span>{revenue.daily[revenue.daily.length - 1]?.date?.slice(5)}</span>
+          </div>
+        </div>
+      </CSection>
+
+      <CSection title="项目结构" hint={`${revenue.projects.length} 项`}>
+        {revenue.projects.length ? (
+          <div className={`${panel} space-y-3`}>
+            {revenue.projects.map((project, index) => {
+              const max = revenue.projects[0]?.settled_cents || 1
+              return (
+                <div key={project.name}>
+                  <div className="flex items-baseline justify-between gap-3 text-[12px]">
+                    <span className="min-w-0 flex-1 truncate font-medium"><span className="mr-1.5 text-[#6B7A70]">{String(index + 1).padStart(2, "0")}</span>{project.name}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{money(project.settled_cents)}</span>
+                    <span className="w-12 shrink-0 text-right text-[10.5px] text-[#6B7A70]">{project.bills} 笔</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EEE6]"><div className="h-full rounded-full bg-[#197A3B]" style={{ width: `${Math.max(3, Math.round((project.settled_cents / max) * 100))}%` }} /></div>
+                </div>
+              )
+            })}
+            <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>按消费账单明细项目归集；同一账单多项目分别计入，金额为项目折后实收。数量含套餐/多次卡的折算，仅作项目热度参考。</p>
+          </div>
+        ) : <EmptyState title="近 30 天暂无项目消费" description="没有可归集到项目的消费明细。" />}
+      </CSection>
+
+      <CSection title="最近消费" hint={`${revenue.recent_total} 笔`}>
+        {recent.length ? (
+          <div className="overflow-hidden rounded-[26px] bg-white shadow-[0_10px_26px_rgba(24,45,32,0.055)]">
+            {recent.map((row, index) => (
+              <div key={`${row.date}-${row.member_id}-${index}`}>
+                {index > 0 ? <div className="mx-4 h-px bg-[#F2EFE7]" /> : null}
+                <div className="flex items-center gap-3 px-4 py-3.5">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#E6F1E9] text-[#197A3B]"><Receipt className="size-[16px]" /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-semibold">{row.member} · {row.projects?.join("、") || "会员消费"}</p>
+                    <p className={`mt-0.5 text-[10.5px] ${smallMuted}`}>{row.date}</p>
+                  </div>
+                  <span className="shrink-0 text-[13px] font-semibold tabular-nums">{money(row.settled_cents)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : <EmptyState title="暂无消费记录" description="近 30 天没有会员消费实收。" />}
+      </CSection>
+
+      <section className={`${panel} space-y-3`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold tracking-[0.14em] text-[#197A3B]">今日服务概览</p>
+            <h2 className="mt-1.5 text-[21px] font-semibold tracking-[-0.02em]">门店此刻的订单与服务</h2>
+            <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>来自本店工作台实时接口；与上方财务口径分开。</p>
+          </div>
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#FBF0DE] text-[#8A5A1E]"><Clock3 className="size-[18px]" /></span>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          {metrics.map(([label, value]) => (
-            <div key={label} className="rounded-2xl bg-[#F7F5EF] px-3 py-3.5 text-center">
+          {[
+            ["今日选单", summary?.today_orders ?? 0],
+            ["待服务", summary?.waiting_service ?? 0],
+            ["服务中", summary?.in_service ?? 0],
+            ["今日完成", summary?.completed_today ?? 0],
+            ["待结账", summary?.pending_checkout ?? 0],
+            ["异常关注", summary?.attention ?? 0],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-2xl bg-[#F7F5EF] px-3 py-3.5 text-center">
               <p className="text-[24px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{value}</p>
               <p className="mt-2 text-[11px] text-[#5F6F64]">{label}</p>
             </div>
@@ -150,48 +312,136 @@ function RevenueTab({ workbench, insights }: { workbench?: ApiWorkbench; insight
         </div>
       </section>
 
-      <CSection title="会员洞察" hint={insights ? `${insights.total} 位 · ${insights.coverage.start} 至 ${insights.coverage.through}` : undefined}>
-        <div className={`${panel} space-y-4`}>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              [insights?.total ?? 0, "可识别会员"],
-              [outcomes?.identified ?? 0, "已识别"],
-              [outcomes?.repeat_visitors ?? 0, "回头客"],
-            ].map(([value, label]) => (
-              <div key={String(label)} className="text-center">
-                <p className="text-[25px] font-semibold leading-none tabular-nums">{String(value)}</p>
-                <p className="mt-2 text-[11px] text-[#6B7A70]">{String(label)}</p>
-              </div>
-            ))}
+      <CSection title="AI 经营建议" hint="DeepSeek · 基于本店真实数据">
+        <div className={`${panel} space-y-3`}>
+          <div className="flex items-start gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#0F5132] text-white"><Sparkles className="size-[19px]" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-semibold">把会员、消费、会员卡余额、体质检测、巡检、货品与员工数据交给 AI 分析</p>
+              <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>输出今日重点、数据发现与可执行动作；不编造，不诊断，不自动改数据。生成写审计。</p>
+            </div>
           </div>
-          <p className={`text-[11.5px] leading-relaxed ${muted}`}>
-            会员洞察周期 {insights?.coverage.start ?? "—"} 至 {insights?.coverage.through ?? "—"}，
-            {outcomes?.partial ? "数据尚未完整；" : "覆盖完整；"}7 日回访 {outcomes?.return_7?.returned ?? 0}/{outcomes?.return_7?.eligible ?? 0}（符合条件）。
-          </p>
+          <button type="button" onClick={() => void generateAdvice()} disabled={adviceLoading} className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[#0F5132] px-5 text-[12.5px] font-semibold text-white shadow-[0_10px_22px_rgba(15,81,50,0.2)] disabled:opacity-55">
+            {adviceLoading ? <LoaderCircle className="size-4 animate-spin" /> : advice ? <RefreshCw className="size-4" /> : <Bot className="size-4" />}
+            {adviceLoading ? "AI 正在分析本店经营数据…" : advice ? "重新生成 AI 经营建议" : "生成 AI 经营建议"}
+          </button>
+          {adviceError ? <div className="rounded-2xl border border-[#F1D7C9] bg-[#FFF7F2] px-3.5 py-3 text-[12px] text-[#7A4A3B]"><p className="font-semibold text-[#A9482F]">AI 分析没有成功</p><p className="mt-1">{adviceError}</p><button type="button" onClick={() => void generateAdvice()} className="mt-2 font-semibold text-[#197A3B]">重试</button></div> : null}
+          {advice ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2"><p className="text-[16px] font-semibold leading-snug">{advice.headline}</p><span className={`shrink-0 text-[10px] ${smallMuted}`}>{advice.provider}{advice.cached ? " · 缓存" : ""}</span></div>
+              <p className="text-[12.5px] leading-[1.8] text-[#26352C]">{advice.summary}</p>
+              {advice.findings?.length ? <div><p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#6B7A70]">数据发现</p><ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-[#3F5147]">{advice.findings.map((line) => <li key={line}>· {line}</li>)}</ul></div> : null}
+              {advice.actions?.length ? <div className="rounded-2xl bg-[#F4F8F3] px-3.5 py-3"><p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#197A3B]">建议动作</p><ol className="mt-1.5 space-y-1.5 text-[12px] leading-relaxed text-[#26352C]">{advice.actions.map((line, index) => <li key={line}>{index + 1}. {line}</li>)}</ol></div> : null}
+              {advice.cautions?.length || advice.data_gaps?.length ? <div className="space-y-1 rounded-2xl bg-[#FCFAF5] px-3.5 py-3 text-[11px] leading-relaxed text-[#6B5A3D]">{advice.cautions?.map((line) => <p key={line}>· {line}</p>)}{advice.data_gaps?.map((line) => <p key={line}>· 数据缺口：{line}</p>)}</div> : null}
+              <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>{advice.disclaimer}</p>
+            </div>
+          ) : (!adviceLoading ? <div className="rounded-2xl bg-[#F7F5EF] px-3.5 py-3 text-[11.5px] leading-relaxed text-[#5F6B61]">点击生成后，AI 会读取本店真实经营与会员数据；结果仅作经营参考，不会自动改价、发券、外发或写库。</div> : null)}
         </div>
       </CSection>
-
-      <section className="rounded-[26px] border border-[#EFE4CF] bg-[#FFF9EE] px-4 py-4 text-[12px] leading-relaxed text-[#5F4B2A]">
-        <p className="inline-flex items-center gap-1.5 font-semibold"><ShieldAlert className="size-4" /> 营收财务口径暂未接入</p>
-        <p className="mt-1.5">本店日实收、客单价、项目结构、成本、同比/环比等财务统计，本期店长接口没有返回，因此本页不展示任何金额或百分比。请用旧版门店经营概览查看现有财务口径；不会用演示金额填充。</p>
-        <LegacyLink compact label="去旧版经营/门店" />
-      </section>
     </>
   )
 }
 
-function WellnessUnavailable() {
+function WellnessTab({
+  wellness,
+  loading,
+  error,
+  onRetry,
+  onOpenMember,
+}: {
+  wellness: ApiWellnessOverview | null
+  loading: boolean
+  error: string
+  onRetry: () => void
+  onOpenMember?: (id: string) => void
+}) {
+  if (loading && !wellness) {
+    return (
+      <div className={`${panel} flex items-center gap-3 text-[12px] ${muted}`}>
+        <LoaderCircle className="size-4 animate-spin text-[#197A3B]" /> 正在聚合本店会员的检测报告（检测方只读接口）…
+      </div>
+    )
+  }
+  if (error && !wellness) return <ErrorState message={error} onRetry={onRetry} />
+  if (!wellness) return <EmptyState title="体质检测数据暂不可用" description="本店会员检测报告接口没有返回数据。" />
+  if (!wellness.available && !wellness.members_with_reports) {
+    return <EmptyState icon={<FileHeart className="size-5" />} title="体质检测报告暂时不可用" description="检测方报告服务暂不可用或尚未返回报告；不会用演示数据填充。" />
+  }
+  const reportMembers = wellness.members_with ?? []
   return (
     <>
-      <EmptyState
-        icon={<ShieldAlert className="size-5" />}
-        title="体质检测经营看板暂未开放"
-        description="本期没有可用的店长端体质检测聚合接口与授权读模型；不展示 72/82、30.0%/24.7% 等演示聚合，也不会用会员报告推算经营数据。"
-      />
-      <section className="rounded-[26px] border border-[#EFE4CF] bg-[#FFF9EE] px-4 py-4 text-[12px] leading-relaxed text-[#5F4B2A]">
-        <p className="inline-flex items-center gap-1.5 font-semibold"><Sparkles className="size-4" /> 开放前置</p>
-        <p className="mt-1.5">需要：聚合读模型与覆盖分母、服务参考授权、14 项风险字段契约、法务/内容/安全评审与访问审计。开放前不进入电话话术、营销或定价。</p>
+      <section className={`${panel} space-y-4`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold tracking-[0.14em] text-[#197A3B]">本店体质检测 · 真实覆盖</p>
+            <h2 className="mt-1.5 text-[26px] font-semibold leading-[1.2] tracking-[-0.025em]">{wellness.members_with_reports}<span className="text-[14px] font-medium text-[#6B7A70]"> / {wellness.members_total} 位会员有报告</span></h2>
+            <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>共 {wellness.reports_total} 份报告 · 有手机号可查询 {wellness.with_phone} 位 · 检测方来源只读</p>
+          </div>
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#FBF0DE] text-[#8A5A1E]"><FileHeart className="size-[20px]" /></span>
+        </div>
+        <div className="rounded-2xl bg-[#F7F5EF] px-3.5 py-3 text-[11px] leading-relaxed text-[#5F6B61]">
+          <p className="font-semibold text-[#26352C]">{wellness.source}</p>
+          <p className="mt-0.5">{wellness.note}</p>
+        </div>
       </section>
+
+      <CSection title="体质倾向分布" hint="检测方 9 项">
+        {wellness.physiques?.length ? (
+          <div className={`${panel} space-y-3`}>
+            {wellness.physiques.map((item) => (
+              <div key={item.name}>
+                <div className="flex items-baseline justify-between gap-3 text-[12px]">
+                  <span className="font-medium">{item.name}</span>
+                  <span className="shrink-0 text-[10.5px] text-[#6B7A70]">{item.members} 人 · 最高 {item.highest ?? "—"}</span>
+                  <span className="w-12 shrink-0 text-right font-semibold tabular-nums">{item.avg_score ?? "—"}</span>
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EEE6]"><div className="h-full rounded-full bg-[#197A3B]" style={{ width: `${Math.min(100, Math.max(2, Number(item.avg_score) || 0))}%` }} /></div>
+              </div>
+            ))}
+            <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>取每位会员最新一份报告；均值为报告原始分的算术平均，仅作门店服务参考。不同报告版本/量表不可直接比较，不是疾病诊断。</p>
+          </div>
+        ) : <EmptyState title="暂无体质倾向数据" description="有报告但未返回体质倾向分项。" />}
+      </CSection>
+
+      <CSection title="生命体征均值" hint="最新报告">
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            [wellness.vitals.heart_rate_avg != null ? `${wellness.vitals.heart_rate_avg}` : "—", "心率", "次/分", <HeartPulse key="h" className="size-4" />],
+            [wellness.vitals.blood_oxygen_avg != null ? `${wellness.vitals.blood_oxygen_avg}` : "—", "血氧", "%", <Activity key="o" className="size-4" />],
+            [wellness.vitals.moisture_avg != null ? `${wellness.vitals.moisture_avg}` : "—", "湿气", "报告值", <Sparkles key="m" className="size-4" />],
+          ].map(([value, label, unit, icon]) => (
+            <div key={String(label)} className={`${panel} flex flex-col items-center px-2 py-4 text-center`}>
+              <span className="text-[#197A3B]">{icon}</span>
+              <p className="mt-2 text-[23px] font-semibold leading-none tabular-nums">{String(value)}</p>
+              <p className="mt-1.5 text-[10.5px] text-[#6B7A70]">{String(label)} · {String(unit)}</p>
+            </div>
+          ))}
+        </div>
+      </CSection>
+
+      <CSection title="有报告的会员" hint={`${reportMembers.length} 位`}>
+        {reportMembers.length ? (
+          <div className="space-y-2.5">
+            {reportMembers.map((row) => (
+              <button key={row.member_id} type="button" onClick={() => onOpenMember?.(String(row.member_id))} className="flex w-full items-center gap-3 rounded-[22px] bg-white px-4 py-3.5 text-left shadow-[0_8px_22px_rgba(24,45,32,0.055)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#197A3B]">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#FBF0DE] text-[#8A5A1E]"><FileHeart className="size-[18px]" /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[13px] font-semibold">{row.member}</p>
+                    <span className={`text-[10.5px] ${smallMuted}`}>{row.reported_at ? dayOf(row.reported_at) : "日期未记录"} · {row.reports_count} 份</span>
+                  </div>
+                  <p className={`mt-1 truncate text-[11px] ${muted}`}>{row.top_physiques?.map((item) => `${item.name} ${item.score ?? "—"}`).join(" · ") || "暂无体质倾向分项"}</p>
+                </div>
+                <ChevronRight className="size-5 shrink-0 text-[#7C8A7E]" />
+              </button>
+            ))}
+          </div>
+        ) : <EmptyState title="暂无有报告的会员" description="本店会员尚未通过检测方报告接口返回报告。" />}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <p className={`max-w-[270px] text-[11px] leading-relaxed ${smallMuted}`}>点击会员可查看 9 项体质倾向、生命体征与检测方原站完整报告；读取报告写审计。当前接口没有 14 项风险字段，不虚构 14 项风险。</p>
+          <LegacyLink compact label="旧版会员与券" />
+        </div>
+      </CSection>
     </>
   )
 }

@@ -26,6 +26,7 @@ export function LiveWorkbench({
   onOpenInspection,
   onOpenMember,
   onAvatar,
+  onAI,
 }: {
   today?: ApiToday
   workbench?: ApiWorkbench
@@ -35,6 +36,7 @@ export function LiveWorkbench({
   onOpenInspection: (area?: string) => void
   onOpenMember: (id: string) => void
   onAvatar: () => void
+  onAI?: () => void
 }) {
   const top = issueTitle(today)
   const total = daily?.completion.areas_total ?? today?.areas.length ?? 0
@@ -57,6 +59,7 @@ export function LiveWorkbench({
         title={`${greetingSafe()}，${staffChar}店长`}
         meta={`${storeName} · 数据截至 ${timeOf(today?.as_of, false)}`}
         onAvatar={onAvatar}
+        onAI={onAI}
         avatarText={staffChar}
       />
       <div className="flex-1 space-y-7 px-5 pb-5 pt-5">

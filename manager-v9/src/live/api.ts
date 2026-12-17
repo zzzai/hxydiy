@@ -85,6 +85,35 @@ export async function apiGet<T>(path: string, query?: Query): Promise<T> {
   return (await response.json()) as T
 }
 
+export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
+  const token = readAdminToken()
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+  })
+  if (response.status === 401 || response.status === 403) {
+    redirectToLogin()
+  }
+  if (!response.ok) {
+    let message = `操作失败（${response.status}）`
+    try {
+      const detail = (await response.json())?.detail
+      if (typeof detail === "string") message = detail
+      else if (detail && typeof detail === "object" && typeof detail.message === "string") message = detail.message
+    } catch {
+      // ignore body read errors
+    }
+    throw new Error(message)
+  }
+  return (await response.json()) as T
+}
+
 // ---------- response types (only fields the UI consumes) ----------
 export type ApiArea = { key: string; label: string }
 export type ApiChecklistItem = { key: string; label: string; group?: string; photographed: boolean }
@@ -269,6 +298,277 @@ export type ApiFeedbackItem = {
 }
 export type ApiFeedback = { items: ApiFeedbackItem[]; total: number }
 
+export type ApiDirectoryCard = {
+  id: number
+  card_type: string
+  label: string
+  balance_cents: number
+  status: string
+  expires_at?: string | null
+}
+export type ApiDirectoryItem = {
+  id: number
+  member: string
+  phone: string
+  phone_masked: string
+  is_member: boolean
+  member_type?: string | null
+  member_expire_at?: string | null
+  stage: string
+  stage_label: string
+  strategy: string
+  strategy_label: string
+  visit_days: number
+  latest?: string | null
+  cards: ApiDirectoryCard[]
+  card_types: string[]
+  balance_cents: number
+  total_settled_cents: number
+  bills: number
+  do_not_contact: boolean
+}
+export type ApiMemberDirectory = {
+  store_id: number
+  as_of: string
+  total: number
+  items: ApiDirectoryItem[]
+  coverage?: { start: string; through: string; complete?: boolean } | null
+  can_view_phone?: boolean
+  data_authorization?: string
+}
+export type ApiMemberCardRecord = {
+  id: number
+  card_type: string
+  card_type_label: string
+  status: string
+  status_label: string
+  started_at?: string | null
+  expires_at?: string | null
+  balance_cents: number
+  observed_at?: string | null
+  snapshot?: { observed_at?: string | null; principal_cents?: number | null; bonus_cents?: number | null; total_cents?: number | null } | null
+}
+export type ApiConsumptionLine = { name: string; quantity?: number | null; settled_cents?: number | null }
+export type ApiConsumptionItem = {
+  id: number
+  occurred_at: string
+  settled_at?: string | null
+  settled_cents?: number | null
+  store_price_cents?: number | null
+  projects: ApiConsumptionLine[]
+  payment: Record<string, number | null | undefined>
+  refund_status?: string
+  source?: string
+}
+export type ApiConsumption = {
+  total_bills: number
+  total_settled_cents: number
+  visit_days: number
+  first_visit?: string | null
+  last_visit?: string | null
+  items: ApiConsumptionItem[]
+}
+export type ApiPreference = {
+  id: number
+  profile_code: string
+  profile_value_key: string
+  profile_value: unknown
+  body_area_code?: string
+  body_side?: string
+  first_confirmed_at?: string | null
+  last_confirmed_at?: string | null
+  confirmation_count?: number
+  valid_until?: string | null
+  sensitivity_level?: string
+}
+export type ApiProfileRecord = {
+  id: number
+  profile: unknown
+  signals: unknown
+  note?: string
+  customer_confirmed?: boolean
+  confirmed_at?: string | null
+  created_at?: string | null
+  source?: string
+}
+export type ApiBenefit = {
+  id: number
+  benefit_type: string
+  status: string
+  membership_cycle_id?: string
+  membership_started_at?: string | null
+  membership_expires_at?: string | null
+  used_at?: string | null
+  used_service_line_id?: string | null
+  rights_confirmed?: boolean
+  cycle_state?: string
+}
+export type ApiServiceRecord = {
+  id: string
+  status: string
+  created_at?: string | null
+  submitted_at?: string | null
+  items: unknown[]
+  store_total_cents?: number
+  member_total_cents?: number
+  source?: string
+}
+export type ApiMemberFeedback = {
+  type: string
+  id: number
+  rating?: number | null
+  note?: string
+  tags?: string[]
+  created_at?: string | null
+  follow_up_status?: string
+  follow_up_note?: string
+  followed_up_at?: string | null
+  source?: string
+}
+export type ApiMemberFollowup = {
+  id: string
+  status: string
+  reason?: string
+  channel?: string
+  due_at?: string | null
+  created_at?: string | null
+  owner_role?: string
+  owner_staff_id?: number | null
+}
+export type ApiMemberRecord = {
+  store_id: number
+  as_of: string
+  member: {
+    id: number
+    member: string
+    nickname?: string
+    phone: string
+    phone_masked: string
+    is_member: boolean
+    member_type?: string | null
+    member_expire_at?: string | null
+    balance_cents: number
+    annual_membership_cycle_id?: string | null
+    membership_store_id?: number | null
+    created_at?: string | null
+    last_login_at?: string | null
+    do_not_contact: boolean
+    do_not_contact_since?: string | null
+  }
+  cards: ApiMemberCardRecord[]
+  benefits: ApiBenefit[]
+  consumption: ApiConsumption
+  preferences: ApiPreference[]
+  profile_records: ApiProfileRecord[]
+  service_records: ApiServiceRecord[]
+  feedback: ApiMemberFeedback[]
+  followups: ApiMemberFollowup[]
+  recharges: Array<{ id: number; amount_cents: number; gift_cents: number; status: string; created_at?: string | null }>
+  data_authorization?: string
+}
+export type ApiTcmList = {
+  available: boolean
+  member_id: number
+  items: Array<{ report_id: string; reported_at?: string | null; title?: string }>
+  reason?: string | null
+  source?: string
+}
+export type ApiTcmDetail = {
+  available?: boolean
+  member_id: number
+  report_id: string
+  reported_at?: string | null
+  title?: string
+  physiques?: Array<{ name: string; score?: number | null }>
+  heart_rate?: number | null
+  blood_oxygen?: number | null
+  moisture?: number | null
+  original_report_url?: string | null
+  source?: string
+  notice?: string
+  data_authorization?: string
+}
+export type ApiRevenueOverview = {
+  store_id: number
+  as_of: string
+  source: string
+  note: string
+  all_time: { settled_cents: number; bills: number; members: number; avg_cents: number; first?: string | null; last?: string | null }
+  last_30_days: { settled_cents: number; bills: number; members: number; avg_cents: number }
+  period: { start: string; through: string; days: number }
+  daily: Array<{ date: string; settled_cents: number; bills: number; members: number; avg_cents: number }>
+  projects: Array<{ name: string; settled_cents: number; quantity: number; bills: number }>
+  recent: Array<{ date?: string | null; member_id?: number | null; member: string; settled_cents?: number | null; projects: string[] }>
+  recent_total: number
+}
+export type ApiWellnessOverview = {
+  available: boolean
+  store_id: number
+  as_of: string
+  source: string
+  note: string
+  members_total: number
+  with_phone: number
+  members_with_reports: number
+  reports_total: number
+  physiques: Array<{ name: string; members: number; avg_score?: number | null; highest?: number | null }>
+  vitals: { heart_rate_avg?: number | null; blood_oxygen_avg?: number | null; moisture_avg?: number | null }
+  members_with: Array<{
+    member_id: number
+    member: string
+    reports_count: number
+    latest_report_id?: string
+    reported_at?: string | null
+    top_physiques: Array<{ name: string; score?: number | null }>
+    heart_rate?: number | null
+    blood_oxygen?: number | null
+    moisture?: number | null
+  }>
+  unavailable_members: Array<{ member_id: number; member: string; reason?: string }>
+  data_authorization?: string
+}
+export type ApiAiMemberAnalysis = {
+  member_id: number
+  summary: string
+  priority: "high" | "medium" | "low"
+  priority_label: string
+  reasons: string[]
+  next_action: string
+  suggested_services: string[]
+  followup_script: string
+  cautions: string[]
+  data_gaps: string[]
+  include_health?: boolean
+  generated_at: string
+  provider: string
+  cached: boolean
+  disclaimer: string
+}
+export type ApiAiStoreAdvice = {
+  headline: string
+  summary: string
+  findings: string[]
+  actions: string[]
+  cautions: string[]
+  data_gaps: string[]
+  generated_at: string
+  provider: string
+  cached: boolean
+  disclaimer: string
+}
+export type ApiAiAsk = {
+  question: string
+  answer: string
+  sources: string[]
+  cautions: string[]
+  data_gaps: string[]
+  generated_at: string
+  provider: string
+  cached: boolean
+  disclaimer: string
+}
+export type ApiSignals = Record<string, unknown>
+
 export const managerApi = {
   today: () => apiGet<ApiToday>("/admin/v2/manager/today"),
   workbench: () => apiGet<ApiWorkbench>("/admin/v2/manager/workbench"),
@@ -288,6 +588,15 @@ export const managerApi = {
   positions: () => apiGet<ApiPositionMap>("/admin/live-service-position-map"),
   feedback: () => apiGet<ApiFeedback>("/admin/v2/feedback", { limit: 10 }),
   profile: (memberId: string | number) => apiGet<ApiMemberProfile>(`/admin/v2/manager/member-profile/${encodeURIComponent(String(memberId))}`),
+  directory: () => apiGet<ApiMemberDirectory>("/admin/v2/manager/member-directory"),
+  memberRecords: (memberId: string | number) => apiGet<ApiMemberRecord>(`/admin/v2/manager/member-records/${encodeURIComponent(String(memberId))}`),
+  tcmList: (memberId: string | number) => apiGet<ApiTcmList>(`/admin/v2/manager/member-records/${encodeURIComponent(String(memberId))}/tcm-reports`),
+  tcmDetail: (memberId: string | number, reportId: string) => apiGet<ApiTcmDetail>(`/admin/v2/manager/member-records/${encodeURIComponent(String(memberId))}/tcm-reports/${encodeURIComponent(reportId)}`),
+  revenue: (days = 30) => apiGet<ApiRevenueOverview>("/admin/v2/manager/revenue-overview", { days }),
+  wellness: () => apiGet<ApiWellnessOverview>("/admin/v2/manager/wellness-overview"),
+  aiMember: (memberId: string | number, includeHealth = true) => apiPost<ApiAiMemberAnalysis>("/admin/v2/manager/ai/member-analysis", { member_id: Number(memberId), include_health: includeHealth }),
+  aiStoreAdvice: (signals?: ApiSignals, refresh = false) => apiPost<ApiAiStoreAdvice>("/admin/v2/manager/ai/store-advice", { signals, refresh }),
+  aiAsk: (question: string, signals?: ApiSignals) => apiPost<ApiAiAsk>("/admin/v2/manager/ai/ask", { question, signals }),
 }
 
 export const READ_ONLY_NOTICE = "本页数据来自当前门店实时接口；写操作请使用旧版入口。"

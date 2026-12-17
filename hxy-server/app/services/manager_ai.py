@@ -1,0 +1,288 @@
+"""Manager AI analyses over real store data, using the existing server-side AI provider.
+
+All prompts are built server-side from store-scoped data. Member analyses avoid
+phone, nickname and raw user identifiers; the prompt itself is treated as
+service reference, not medical diagnosis. AI output is validated before use.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import date, datetime, timezone
+from time import monotonic
+from zoneinfo import ZoneInfo
+
+from app.core.config import settings
+from app.models import MemberFollowupTask, ServiceFeedback, VisitFeedback
+from app.services import member_followups
+from app.services.learning_ai import LearningAIError, LearningAIProvider
+from app.services.manager_records import (
+    ai_member_context,
+    member_directory,
+    revenue_overview,
+    wellness_overview,
+)
+
+LOCAL = ZoneInfo("Asia/Shanghai")
+_CACHE: dict[str, tuple[float, dict]] = {}
+_MEMBER_TTL = 600
+_STORE_TTL = 300
+_DAILY_COUNTS: dict[tuple[str, int], int] = {}
+DAILY_LIMIT = 80
+
+
+class ManagerAIError(RuntimeError):
+    def __init__(self, code: str, message: str, status_code: int = 503):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+def _provider(max_tokens: int = 1400) -> LearningAIProvider:
+    if not settings.learning_ai_ready:
+        raise ManagerAIError("MANAGER_AI_DISABLED", "门店 AI 分析暂未启用", 503)
+    return LearningAIProvider(max_tokens=max_tokens, timeout=45.0)
+
+
+def _check_quota(staff_id: int) -> None:
+    key = (date.today().isoformat(), staff_id)
+    if _DAILY_COUNTS.get(key, 0) >= DAILY_LIMIT:
+        raise ManagerAIError("MANAGER_AI_DAILY_LIMIT", "今日 AI 分析次数已达上限，请明日再试", 429)
+    _DAILY_COUNTS[key] = _DAILY_COUNTS.get(key, 0) + 1
+
+
+def _hash(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:24]
+
+
+def _parse_json(content: str) -> dict:
+    text = (content or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        data = json.loads(text)
+    except Exception as exc:
+        raise ManagerAIError("MANAGER_AI_INVALID_RESPONSE", "AI 返回格式不正确，请重试", 502) from exc
+    if not isinstance(data, dict):
+        raise ManagerAIError("MANAGER_AI_INVALID_RESPONSE", "AI 返回格式不正确，请重试", 502)
+    return data
+
+
+def _text(value, limit: int, fallback: str = "") -> str:
+    if not isinstance(value, str):
+        return fallback
+    return value.strip()[:limit]
+
+
+def _list(value, limit: int, item_limit: int) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    result = []
+    for item in value:
+        text = _text(item, item_limit)
+        if text and text not in result:
+            result.append(text)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _call(messages: list[dict], *, max_tokens: int = 1400) -> tuple[str, dict]:
+    provider = _provider(max_tokens=max_tokens)
+    try:
+        reply = provider.chat(messages, response_format={"type": "json_object"})
+    except LearningAIError as error:
+        if error.code == "LEARNING_AI_DISABLED":
+            raise ManagerAIError("MANAGER_AI_DISABLED", "门店 AI 分析暂未启用", 503) from error
+        raise ManagerAIError("MANAGER_AI_UNAVAILABLE", "AI 服务暂时不可用，请稍后重试", 503) from error
+    return reply.content, reply.usage or {}
+
+
+def _store_signals(db, store_id: int) -> dict:
+    directory = member_directory(db, store_id)
+    revenue = revenue_overview(db, store_id)
+    # wellness is cached by member_records; it only reads the local TCM source.
+    try:
+        wellness = wellness_overview(db, store_id)
+    except Exception:
+        wellness = {"available": False, "members_with_reports": 0, "physiques": []}
+    feedback_count = db.query(ServiceFeedback).filter(ServiceFeedback.store_id == store_id).count() + db.query(VisitFeedback).filter(VisitFeedback.store_id == store_id).count()
+    open_followups = db.query(MemberFollowupTask).filter(MemberFollowupTask.store_id == store_id, MemberFollowupTask.status.not_in(("completed", "cancelled", "stopped"))).count()
+    card_counts: dict[str, int] = {}
+    for item in directory["items"]:
+        for card in item["cards"]:
+            label = card["label"]
+            card_counts[label] = card_counts.get(label, 0) + 1
+    return {
+        "store_id": store_id,
+        "as_of": datetime.now(timezone.utc).isoformat(),
+        "members": {
+            "total": directory["total"],
+            "card_counts": card_counts,
+            "balance_cents_total": sum(item["balance_cents"] for item in directory["items"]),
+            "consumption_cents_total": sum(item["total_settled_cents"] for item in directory["items"]),
+            "do_not_contact": sum(1 for item in directory["items"] if item["do_not_contact"]),
+            "stage_counts": {label: sum(1 for item in directory["items"] if item["stage_label"] == label)
+                             for label in sorted({item["stage_label"] for item in directory["items"]})},
+            "recent_members": [
+                {"member_ref": f"会员{item['id']}", "cards": [c["label"] for c in item["cards"]],
+                 "balance_cents": item["balance_cents"], "consumption_cents": item["total_settled_cents"],
+                 "visit_days": item["visit_days"], "stage": item["stage_label"],
+                 "latest": item["latest"], "do_not_contact": item["do_not_contact"]}
+                for item in directory["items"][:16]
+            ],
+        },
+        "revenue_30d": {
+            "settled_cents": revenue["last_30_days"]["settled_cents"],
+            "bills": revenue["last_30_days"]["bills"],
+            "members": revenue["last_30_days"]["members"],
+            "avg_cents": revenue["last_30_days"]["avg_cents"],
+            "projects": revenue["projects"][:8],
+            "source": revenue["source"],
+            "note": revenue["note"],
+        },
+        "wellness": {
+            "available": wellness.get("available"),
+            "members_with_reports": wellness.get("members_with_reports"),
+            "members_total": wellness.get("members_total"),
+            "physiques": wellness.get("physiques", [])[:9],
+            "vitals": wellness.get("vitals", {}),
+            "note": "当前检测来源只提供 9 项体质倾向与生命体征，没有 14 项风险字段",
+        },
+        "feedback_count": feedback_count,
+        "open_followups": open_followups,
+    }
+
+
+def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_health: bool = True) -> dict:
+    context = ai_member_context(db, store_id, member_id)
+    if context is None:
+        raise ManagerAIError("MEMBER_NOT_FOUND", "本店没有该会员的完整档案", 404)
+    if not include_health:
+        context = {**context, "tcm_latest": []}
+    key = "m:" + _hash({"c": context, "h": include_health})
+    cached = _CACHE.get(key)
+    if cached and monotonic() - cached[0] < _MEMBER_TTL:
+        return {**cached[1], "cached": True}
+    _check_quota(staff_id)
+    messages = [
+        {"role": "system", "content": (
+            "你是荷小悦门店的服务分析助手，只能基于用户提供的门店真实数据做非医疗、非诊断的服务参考。"
+            "严禁做疾病诊断、禁止处方/治疗/疗效承诺、禁止编造数据；健康相关内容只按检测数据的服务参考表述。"
+            "金额单位是分，输出分析时换算为元。若顾客要求不再联系，只能建议不联系。"
+            "只输出一个 JSON 对象，不要 markdown。字段必须为："
+            "summary（<=180字，会员概况与关键变化）、priority（high|medium|low）、"
+            "reasons（2-4条，基于数据的依据）、next_action（<=120字，一个具体建议）、"
+            "suggested_services（1-3条到店服务参考，不是医疗建议；无依据可为空数组）、"
+            "followup_script（<=160字，若可联系则给一句自然、不推高客单的参考话术；不可联系则为空字符串）、"
+            "cautions（1-3条风险/数据边界）、data_gaps（0-3条数据缺口）。"
+        )},
+        {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
+    ]
+    content, usage = _call(messages, max_tokens=1300)
+    data = _parse_json(content)
+    priority = data.get("priority") if data.get("priority") in ("high", "medium", "low") else "medium"
+    result = {
+        "member_id": member_id,
+        "summary": _text(data.get("summary"), 260, "AI 未返回摘要，请重试。"),
+        "priority": priority,
+        "priority_label": {"high": "优先跟进", "medium": "可安排跟进", "low": "常规观察"}[priority],
+        "reasons": _list(data.get("reasons"), 4, 160),
+        "next_action": _text(data.get("next_action"), 180),
+        "suggested_services": _list(data.get("suggested_services"), 3, 100),
+        "followup_script": _text(data.get("followup_script"), 240) if not context.get("do_not_contact") else "",
+        "cautions": _list(data.get("cautions"), 3, 180),
+        "data_gaps": _list(data.get("data_gaps"), 3, 160),
+        "include_health": bool(include_health and context.get("tcm_latest")),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "provider": "DeepSeek · " + (settings.learning_ai_model or "model"),
+        "cached": False,
+        "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},
+        "disclaimer": "AI 仅基于本店数据的服务参考，不是诊断或治疗建议；服务/话术请店长核对后使用。",
+    }
+    _CACHE[key] = (monotonic(), result)
+    return result
+
+
+def store_advice(db, staff_id: int, store_id: int, signals: dict | None = None, refresh: bool = False) -> dict:
+    context = _store_signals(db, store_id)
+    if isinstance(signals, dict):
+        context = {**context, "live_page_signals": signals}
+    key = "s:" + _hash(context)
+    cached = _CACHE.get(key)
+    if not refresh and cached and monotonic() - cached[0] < _STORE_TTL:
+        return {**cached[1], "cached": True}
+    _check_quota(staff_id)
+    messages = [
+        {"role": "system", "content": (
+            "你是荷小悦的门店经营分析助手，只能基于给定真实数据作经营分析与服务建议，不做医疗诊断、不编造数据、不承诺疗效。"
+            "不得泄露或编造会员手机号/姓名；用会员编号称呼。金额单位分，输出时换算元。"
+            "当前检测来源只有 9 项体质倾向，没有 14 项风险；不要虚构 14 项。"
+            "只输出一个 JSON 对象，不要 markdown。字段必须为："
+            "headline（<=40字，今日/近期最值得关注的结论）、summary（<=220字）、"
+            "findings（2-5条，带数据依据的发现）、actions（2-5条，可执行且负责到人的建议）、"
+            "cautions（1-3条边界/风险）、data_gaps（0-3条数据缺口）。"
+        )},
+        {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
+    ]
+    content, usage = _call(messages, max_tokens=1400)
+    data = _parse_json(content)
+    result = {
+        "headline": _text(data.get("headline"), 60, "门店经营建议"),
+        "summary": _text(data.get("summary"), 300),
+        "findings": _list(data.get("findings"), 5, 220),
+        "actions": _list(data.get("actions"), 5, 220),
+        "cautions": _list(data.get("cautions"), 3, 200),
+        "data_gaps": _list(data.get("data_gaps"), 3, 180),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "provider": "DeepSeek · " + (settings.learning_ai_model or "model"),
+        "cached": False,
+        "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},
+        "disclaimer": "AI 经营建议基于本店数据与页面实时摘要；请店长核对后决策，不替代财务/医疗专业意见。",
+    }
+    _CACHE[key] = (monotonic(), result)
+    return result
+
+
+def ask(db, staff_id: int, store_id: int, question: str, signals: dict | None = None) -> dict:
+    question = (question or "").strip()
+    if not question or len(question) > 300:
+        raise ManagerAIError("QUESTION_INVALID", "请输入 1–300 字的问题", 422)
+    context = _store_signals(db, store_id)
+    if isinstance(signals, dict):
+        context = {**context, "live_page_signals": signals}
+    key = "q:" + _hash({"q": question, "c": context})
+    cached = _CACHE.get(key)
+    if cached and monotonic() - cached[0] < _STORE_TTL:
+        return {**cached[1], "cached": True}
+    _check_quota(staff_id)
+    messages = [
+        {"role": "system", "content": (
+            "你是荷小悦店长端的经营与服务分析助手，只能回答门店数据相关的问题。"
+            "基于提供的本店真实数据回答；数据不足就明确说缺什么，不编造。"
+            "不做医疗诊断、不给处方/疗效承诺；不泄露/不编造手机号或姓名，统一用“会员编号”称呼。"
+            "金额单位分，请换算为元。回答简洁、可执行、用中文。"
+            "只输出一个 JSON 对象，不要 markdown。字段：answer（<=600字）、"
+            "sources（1-5条数据来源名称）、cautions（0-2条边界）、data_gaps（0-3条数据缺口）。"
+        )},
+        {"role": "user", "content": json.dumps({"question": question, "store_context": context}, ensure_ascii=False, default=str)},
+    ]
+    content, usage = _call(messages, max_tokens=1400)
+    data = _parse_json(content)
+    result = {
+        "question": question,
+        "answer": _text(data.get("answer"), 900, "AI 未返回有效回答，请重试。"),
+        "sources": _list(data.get("sources"), 5, 80),
+        "cautions": _list(data.get("cautions"), 2, 160),
+        "data_gaps": _list(data.get("data_gaps"), 3, 160),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "provider": "DeepSeek · " + (settings.learning_ai_model or "model"),
+        "cached": False,
+        "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},
+        "disclaimer": "AI 回答基于本店数据，仅供经营/服务参考；不是医疗诊断，请核对后使用。",
+    }
+    _CACHE[key] = (monotonic(), result)
+    return result
