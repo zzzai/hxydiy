@@ -10,6 +10,7 @@ import {
   readAdminStaff,
   redirectToLogin,
   type ApiDaily,
+  type ApiAiMemberSegments,
   type ApiFeedback,
   type ApiFollowups,
   type ApiInsights,
@@ -48,6 +49,7 @@ type Boot = {
   orders?: ApiPurchaseOrderSummary[]
   positions?: ApiPositionMap
   feedback?: ApiFeedback
+  segments?: ApiAiMemberSegments
 }
 
 function buildSignals(boot: Boot): ApiSignals {
@@ -62,7 +64,8 @@ function buildSignals(boot: Boot): ApiSignals {
       business_date: today.business_date,
       areas_total: daily?.completion.areas_total ?? today.areas.length,
       areas_done: daily?.completion.areas_done ?? 0,
-      open_issues: today.issues.slice(0, 6).map((issue) => ({ area: issue.label, status: issue.status, action: issue.action, evidence: issue.evidence })),
+      open_issues_total: today.issues.length,
+      open_issues_sample: today.issues.slice(0, 12).map((issue) => ({ area: issue.label, status: issue.status, action: issue.action, evidence: issue.evidence })),
       ai_review_enabled: daily?.inspection_ai_enabled,
       has_meeting: daily?.completion.has_meeting,
     } : undefined,
@@ -89,6 +92,15 @@ function buildSignals(boot: Boot): ApiSignals {
     } : undefined,
     team: boot.team ? { summary: boot.team.summary, people: boot.team.technicians.map((person) => ({ name: person.name, role: person.role, progress: person.progress, overdue: person.overdue, complete: person.complete })) } : undefined,
     feedback: boot.feedback?.items?.map((item) => ({ type: item.feedback_type, rating: item.rating, tags: item.tags, note: item.note })) ?? [],
+    member_segments: boot.segments ? {
+      total_members: boot.segments.total_members,
+      assigned_count: boot.segments.assigned_count,
+      note: "会员分层由本店规则判定，不是按旧规则阶段（回头客/首次到店/仅持卡）划分",
+      segments: boot.segments.segments.map((segment) => ({
+        name: segment.name, count: segment.count, priority: segment.priority,
+        should_follow_up: segment.follow_up.should_follow_up, timing: segment.follow_up.timing, evidence: segment.evidence,
+      })),
+    } : undefined,
   }
 }
 
@@ -163,7 +175,8 @@ export function LiveApp() {
       safe(managerApi.orders()),
       safe(managerApi.positions()),
       safe(managerApi.feedback()),
-    ]).then(([today, workbench, daily, team, insights, directory, followups, shelf, inventory, orders, positions, feedback]) => {
+      safe(managerApi.aiSegments()),
+    ]).then(([today, workbench, daily, team, insights, directory, followups, shelf, inventory, orders, positions, feedback, segments]) => {
       if (!alive) return
       setBoot({
         today: today ?? undefined,
@@ -178,6 +191,7 @@ export function LiveApp() {
         orders: orders?.orders,
         positions: positions ?? undefined,
         feedback: feedback ?? undefined,
+        segments: segments ?? undefined,
       })
       if (!today) setLoadError("今日门店数据没有读到，请检查网络后重试；如登录已过期会回到登录页。")
       setLoading(false)
@@ -270,7 +284,13 @@ export function LiveApp() {
           <LiveDaily today={boot.today} daily={boot.daily} staffName={staffName} onAvatar={onAvatar} onOpenInspection={openInspection} onAI={onAI} />
         ) : null}
         {!detail && currentPage === "live" ? (
-          <LiveFloor today={boot.today} workbench={boot.workbench} positions={boot.positions} feedback={boot.feedback} staffName={staffName} onAvatar={onAvatar} onAI={onAI} />
+          <LiveFloor
+            today={boot.today} workbench={boot.workbench} positions={boot.positions} feedback={boot.feedback} staffName={staffName} onAvatar={onAvatar} onAI={onAI}
+            onFeedbackUpdated={(updated) => setBoot((current) => current.feedback ? {
+              ...current,
+              feedback: { ...current.feedback, items: current.feedback.items.map((item) => (item.id === updated.id && item.feedback_type === updated.feedback_type ? { ...item, ...updated } : item)) },
+            } : current)}
+          />
         ) : null}
         {!detail && currentPage === "members" ? (
           <LiveMembers directory={boot.directory} staffName={staffName} storeName={boot.today?.store_name || staff?.store_name} businessDate={boot.today?.business_date} onAvatar={onAvatar} onOpenMember={(id) => openMember(id, "business")} onAI={onAI} audience={staffDataMode ? "staff" : "manager"} showLegacy={managerMode} />
@@ -314,7 +334,7 @@ export function LiveApp() {
             </div>
             <div className="mt-4 space-y-2.5">
               {managerMode ? (
-                <button type="button" onClick={openLegacyWorkspace} className="flex h-12 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-[13px] font-medium text-[#1F2B24]">
+                <button type="button" onClick={() => { setAccountOpen(false); openLegacyWorkspace() }} className="flex h-12 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-[13px] font-medium text-[#1F2B24]">
                   <span>全部写操作（巡检拍照 / 回访 / 采购 / 库存 / 券 / 学习）</span>
                   <span className="text-[11px] text-[#197A3B]">进入 →</span>
                 </button>

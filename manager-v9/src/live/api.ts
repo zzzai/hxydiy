@@ -333,6 +333,8 @@ export type ApiPurchasePrices = {
   cached: boolean
   reference_qty: number
   quote: { total_milli: number; lines: ApiPurchasePriceLine[]; warnings: string[] } | null
+  stale?: boolean
+  quote_updated_at?: string | null
   message?: string | null
   unavailable?: boolean
   note?: string
@@ -742,7 +744,7 @@ export const managerApi = {
   tcmDetail: (memberId: string | number, reportId: string) => apiGet<ApiTcmDetail>(`/admin/v2/manager/member-records/${encodeURIComponent(String(memberId))}/tcm-reports/${encodeURIComponent(reportId)}`),
   revenue: (days = 30) => apiGet<ApiRevenueOverview>("/admin/v2/manager/revenue-overview", { days }),
   wellness: () => apiGet<ApiWellnessOverview>("/admin/v2/manager/wellness-overview"),
-  aiMember: (memberId: string | number, includeHealth = true) => apiPost<ApiAiMemberAnalysis>("/admin/v2/manager/ai/member-analysis", { member_id: Number(memberId), include_health: includeHealth }),
+  aiMember: (memberId: string | number, includeHealth = true, refresh = false) => apiPost<ApiAiMemberAnalysis>("/admin/v2/manager/ai/member-analysis", { member_id: Number(memberId), include_health: includeHealth, refresh }),
   aiStoreAdvice: (signals?: ApiSignals, refresh = false) => apiPost<ApiAiStoreAdvice>("/admin/v2/manager/ai/store-advice", { signals, refresh }),
   aiAsk: (question: string, signals?: ApiSignals) => apiPost<ApiAiAsk>("/admin/v2/manager/ai/ask", { question, signals }),
   aiSegments: (refresh = false) => apiPost<ApiAiMemberSegments>("/admin/v2/manager/ai/member-segments", { refresh }),

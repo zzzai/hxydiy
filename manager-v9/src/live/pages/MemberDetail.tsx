@@ -137,7 +137,7 @@ export function LiveMemberDetail({
     setAiLoading(true)
     setAiError("")
     try {
-      setAi(await managerApi.aiMember(memberId, true))
+      setAi(await managerApi.aiMember(memberId, true, Boolean(ai)))
       setCopied(false)
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "会员分析暂时不可用")

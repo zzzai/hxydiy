@@ -19,6 +19,39 @@ _PRICE_CACHE: dict[int, tuple[float, dict]] = {}
 _PRICE_TTL = 600
 
 
+def _last_reference_quote(db: Session, store_id: int, codes: set[str]):
+    """Last successful all-SKU 1-unit quote for this store, used only as a
+    clearly-labelled stale shelf reference while the supplier is unreachable."""
+    rows = db.scalars(select(Purchase).where(
+        Purchase.store_id == store_id, Purchase.status == "quoted",
+    ).order_by(Purchase.updated_at.desc()).limit(30)).all()
+    for row in rows:
+        items = row.items or []
+        if len(items) != len(codes):
+            continue
+        try:
+            item_codes = {str(item["code"]) for item in items}
+            all_one = all(float(item["qty"]) == 1 for item in items)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if item_codes != codes or not all_one:
+            continue
+        quote = row.quote if isinstance(row.quote, dict) else None
+        lines = quote.get("lines") if quote else None
+        if not isinstance(lines, list) or len(lines) != len(codes):
+            continue
+        try:
+            line_codes = {str(line["code"]) for line in lines}
+            total = sum(int(line.get("amount_milli") or 0) for line in lines)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if line_codes != codes or total != int(quote.get("total_milli") or 0):
+            continue
+        public = {key: value for key, value in quote.items() if key != "id"}
+        return public, row.updated_at
+    return None, None
+
+
 def scope(request: Request, response: Response, authorization: str | None = Header(None), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "private, no-store"
     staff = _current_staff(authorization, db)
@@ -193,8 +226,22 @@ def price_list(actor=Depends(scope), db: Session = Depends(get_db)):
             raise
     quote = result.get("quote")
     public_quote = None
+    stale = False
+    stale_at = None
     if isinstance(quote, dict):
         public_quote = {key: value for key, value in quote.items() if key != "id"}
+    elif quote is None and result.get("message") in (None, "实时采购暂不可用，采购车已保存，尚未下单"):
+        # Reference prices are read-only and can safely fall back to the last
+        # successful full-shelf quote; never reuse this path for an orderable
+        # cart quote and always mark it stale in the response/UI.
+        public_quote, stale_at = _last_reference_quote(db, store_id, set(codes))
+        stale = public_quote is not None
+    if public_quote is not None and stale:
+        message = "供货方实时询价暂不可用；以下为上次成功参考价，仅供参照，最终以采购车实时报价为准"
+    elif public_quote is not None:
+        message = None
+    else:
+        message = "供货方实时询价暂不可用，请稍后刷新重试；货架暂不展示参考价"
     data = {
         "store_id": store_id,
         "as_of": shelf.get("as_of"),
@@ -202,11 +249,13 @@ def price_list(actor=Depends(scope), db: Session = Depends(get_db)):
         "cached": False,
         "reference_qty": 1,
         "quote": public_quote,
-        "message": result.get("message"),
+        "message": message,
+        "stale": stale,
+        "quote_updated_at": stale_at.isoformat() if stale_at else None,
         "unavailable": public_quote is None,
         "note": "按每款 1 个销售单位向供货方实时询价，仅作货架参考；最终单价、起订、库存与合计以采购车实时报价和供货回执为准。",
     }
-    if public_quote is not None:
+    if public_quote is not None and not stale:
         _PRICE_CACHE[store_id] = (monotonic(), data)
     return data
 

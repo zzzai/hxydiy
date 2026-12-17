@@ -128,6 +128,7 @@ class MemberAnalysisIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     member_id: int = Field(gt=0)
     include_health: bool = True
+    refresh: bool = False
 
 
 class StoreAdviceIn(BaseModel):
@@ -166,9 +167,9 @@ def _ai_call(fn, db, staff, store_id, *args, **kwargs):
 @router.post("/ai/member-analysis")
 def ai_member_analysis(body: MemberAnalysisIn, authorization: str | None = Header(None), db: Session = Depends(get_db)):
     staff, store_id = _scope(authorization, db)
-    result = _ai_call(manager_ai.member_analysis, db, staff, store_id, body.member_id, include_health=body.include_health)
+    result = _ai_call(manager_ai.member_analysis, db, staff, store_id, body.member_id, include_health=body.include_health, refresh=body.refresh)
     _audit(db, staff, store_id, "manager_ai_member_analysis", "user", body.member_id, {
-        "include_health": body.include_health, "cached": result.get("cached"), "priority": result.get("priority"),
+        "include_health": body.include_health, "refresh": body.refresh, "cached": result.get("cached"), "priority": result.get("priority"),
     })
     return result
 

@@ -37,6 +37,7 @@ export function LiveFloor({
   staffName,
   onAvatar,
   onAI,
+  onFeedbackUpdated,
 }: {
   today?: ApiToday
   workbench?: ApiWorkbench
@@ -45,6 +46,7 @@ export function LiveFloor({
   staffName: string
   onAvatar: () => void
   onAI?: () => void
+  onFeedbackUpdated?: (updated: ApiFeedbackItem) => void
 }) {
   const [reviewItems, setReviewItems] = useState<ApiFeedbackItem[]>([])
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -75,6 +77,7 @@ export function LiveFloor({
         follow_up_note: followNote,
       })
       setReviewItems((items) => items.map((item) => (item.id === review.id ? { ...item, ...updated } : item)))
+      onFeedbackUpdated?.(updated)
       setEditingId(null)
       setSavedMessage("跟进记录已保存；不会自动给顾客发消息")
       window.setTimeout(() => setSavedMessage(""), 2400)
@@ -91,6 +94,7 @@ export function LiveFloor({
     available: list.filter((position) => position.state === "available").length,
     inService: list.filter((position) => position.state === "in_service").length,
     waiting: list.filter((position) => position.state === "waiting_service").length,
+    held: list.filter((position) => position.state === "held").length,
     other: list.filter((position) => !["available", "in_service", "waiting_service"].includes(position.state)).length,
   }
   const reviews = reviewItems
@@ -121,7 +125,7 @@ export function LiveFloor({
               现在 <span className="text-[#F4D8A5]">{counts.inService}</span> 位在服务
             </h2>
             <p className="mt-2 text-[12.5px] leading-[1.8] text-white/75">
-              {list.length} 个服务位：空闲 {counts.available} · 待服务 {counts.waiting} · 其他状态 {counts.other}。服务位、选单与评价均从当前门店接口读取。
+              {list.length} 个服务位：空闲 {counts.available} · 待服务 {counts.waiting} · 已保留 {counts.held}{counts.other > counts.held ? ` · 其他 ${counts.other - counts.held}` : ""}。服务位、选单与评价均从当前门店接口读取。
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <a href="/technician/store?legacy=1" className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white px-5 text-[13px] font-semibold text-[#0F5132] shadow-[0_10px_22px_rgba(0,0,0,0.18)]">

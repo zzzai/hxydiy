@@ -196,7 +196,7 @@ def _store_signals(db, store_id: int) -> dict:
     }
 
 
-def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_health: bool = True) -> dict:
+def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_health: bool = True, refresh: bool = False) -> dict:
     context = ai_member_context(db, store_id, member_id)
     if context is None:
         raise ManagerAIError("MEMBER_NOT_FOUND", "本店没有该会员的完整档案", 404)
@@ -208,7 +208,7 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
     context = {**context, "rule_segment": rule_segment}
     key = "m3:" + _hash({"c": context, "h": include_health})
     cached = _CACHE.get(key)
-    if cached and monotonic() - cached[0] < _MEMBER_TTL:
+    if not refresh and cached and monotonic() - cached[0] < _MEMBER_TTL:
         return {**cached[1], "cached": True}
     _check_quota(staff_id)
     messages = [
@@ -541,6 +541,7 @@ def store_advice(db, staff_id: int, store_id: int, signals: dict | None = None, 
         {"role": "system", "content": (
             "你是荷小悦的门店经营分析助手，只能基于给定真实数据作经营分析与服务建议，不做医疗诊断、不编造数据、不承诺疗效。输出中不要出现 AI、模型、DeepSeek、生成等字样，使用门店经营语言。"
             "不得泄露或编造会员手机号/姓名；用会员编号称呼。金额单位分，输出时换算元。"
+            "所有人数、笔数、金额与计数必须与输入中的显式字段一致；若某数组是节选样本，只能使用 total/count 等显式总数，不得用数组长度推断总数。"
             "检测来源返回 9 项体质倾向、按报告返回的 13/14 项风险（risk_estimate）与生命体征；只能使用实际返回项，缺项不补造。"
             "只输出一个 JSON 对象，不要 markdown。字段必须为："
             "headline（<=40字，今日/近期最值得关注的结论）、summary（<=220字）、"
@@ -589,6 +590,7 @@ def ask(db, staff_id: int, store_id: int, question: str, signals: dict | None = 
             "基于提供的本店真实数据回答；数据不足就明确说缺什么，不编造。"
             "不做医疗诊断、不给处方/疗效承诺；不泄露/不编造手机号或姓名，统一用“会员编号”称呼。"
             "金额单位分，请换算为元。回答简洁、可执行、用中文。"
+            "所有人数、笔数、金额与计数必须与输入中的显式字段一致；若某数组是节选样本（如 open_issues_sample），只能使用 open_issues_total 等显式总数，不得用数组长度推断总数。会员分层请使用 member_segments（规则分层），不要与旧 stage_counts 混为一谈。"
             "只输出一个 JSON 对象，不要 markdown。字段：answer（<=600字）、"
             "sources（1-5条数据来源名称）、cautions（0-2条边界）、data_gaps（0-3条数据缺口）。"
         )},

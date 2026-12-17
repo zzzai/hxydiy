@@ -114,8 +114,8 @@ export function LiveWorkbench({
             </div>
             <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-white/65">
               <span>已巡检 {done}/{total}</span>
-              <span>待复核 {issues.length} 项</span>
-              <span>今日待跟进 {followupCount} 件</span>
+              <span>待处理 {issues.length} 项</span>
+              <span>今日会员回访 {followupCount} 件</span>
               {daily?.inspection_ai_enabled ? <span>照片复核已开启</span> : null}
             </div>
           </div>
@@ -133,13 +133,13 @@ export function LiveWorkbench({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 text-[11px] font-medium text-[#8A5A1E]">
-                  <span className="size-1.5 rounded-full bg-[#C08A3E]" /> 巡检 · {remaining ? "待拍/待复核" : "已清"}
+                  <span className="size-1.5 rounded-full bg-[#C08A3E]" /> 巡检 · {remaining ? "待拍" : issues.length ? "待整改" : "已清"}
                 </span>
                 <span className="mt-1 block text-[15px] font-semibold leading-snug">
-                  {nextArea ? `接着巡检 · ${nextArea.label}` : "今日区域巡检已完成"}
+                  {nextArea ? `接着巡检 · ${nextArea.label}` : issues.length ? `巡检已拍完 · ${issues.length} 项待处理` : "今日区域巡检已完成"}
                 </span>
                 <span className="mt-0.5 block text-[12px] leading-relaxed text-[#6B7A70]">
-                  {daily ? `已巡检 ${done}/${total} 个区域，每处 1–${daily.max_photos_per_area || 3} 张现拍照片` : "读取今日巡检进度"}
+                  {daily ? `已巡检 ${done}/${total} 个区域${issues.length ? ` · ${issues.length} 项待整改/补拍` : ""}` : "读取今日巡检进度"}
                 </span>
               </span>
               <ChevronRight className="size-5 shrink-0 text-[#7C8A7E]" />
@@ -161,10 +161,10 @@ export function LiveWorkbench({
                   <span className="size-1.5 rounded-full bg-[#2F8A58]" /> 会员 · 跟进
                 </span>
                 <span className="mt-1 block text-[15px] font-semibold leading-snug">
-                  {followupCount ? `${followupCount} 位会员待跟进` : "今天暂无待跟进任务"}
+                  {followupCount ? `${followupCount} 位会员待回访` : "今天暂无会员回访任务"}
                 </span>
                 <span className="mt-0.5 block text-[12px] leading-relaxed text-[#6B7A70]">
-                  {followupCount ? "打开会员详情记录跟进结果；不自动外发。" : "可查看会员洞察或从旧版发起跟进。"}
+                  {followupCount ? "打开会员详情记录跟进结果；不自动外发。" : "可查看会员洞察或从旧版发起；现场评价待回访请到「现场」查看。"}
                 </span>
               </span>
               <ChevronRight className="size-5 shrink-0 text-[#7C8A7E]" />
@@ -214,7 +214,7 @@ export function LiveWorkbench({
           </div>
         </CSection>
 
-        <CSection title="需要跟进" hint={issues.length ? `${issues.length} 项` : undefined}>
+        <CSection title="巡检待处理" hint={issues.length ? `前 ${Math.min(3, issues.length)} 项` : undefined} action={issues.length ? `查看全部 ${issues.length} 项 →` : undefined} onAction={() => onNavigate("daily")}>
           {issues.length ? (
             <div className="overflow-hidden rounded-[26px] bg-white shadow-[0_10px_26px_rgba(24,45,32,0.055)]">
               {issues.slice(0, 3).map((issue, index) => (
@@ -234,7 +234,7 @@ export function LiveWorkbench({
                         <Pill tone="gold">{issue.status === "retake" ? "需补拍" : issue.status === "fix" ? "需整改" : "待复核"}</Pill>
                       </span>
                       <span className={`mt-0.5 block text-[11.5px] leading-relaxed ${mutedSafe()}`}>
-                        {issue.action || issue.evidence || issue.location || "查看复核结果并复核"}
+                        {issue.action || issue.evidence || issue.location || "点开查看复核依据与处理建议"}
                       </span>
                     </span>
                     <ChevronRight className="size-5 shrink-0 text-[#7C8A7E]" />
@@ -248,8 +248,8 @@ export function LiveWorkbench({
                 <CheckCircle2 className="size-[18px]" />
               </span>
               <div>
-                <p className="text-[13.5px] font-semibold">当前没有待复核的巡检事项</p>
-                <p className={`mt-0.5 ${smallMuted}`}>照片复核发现会先到这里，店长确认后再进入整改。</p>
+                <p className="text-[13.5px] font-semibold">当前没有待处理的巡检问题</p>
+                <p className={`mt-0.5 ${smallMuted}`}>照片复核发现会在这里提示；点开可看依据与处理建议，整改/补拍沿用旧版流程。</p>
               </div>
             </div>
           )}

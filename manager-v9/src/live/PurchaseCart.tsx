@@ -8,7 +8,7 @@ const STATUS_TEXT: Record<string, string> = {
   draft: "待预览", quoted: "待确认下单", pending: "回执待查询", ordered: "已下单", rejected: "未下单",
 }
 const SUPPLY_STATUS: Record<string, string> = {
-  PENDING: "待审核", CONFIRMED: "已审核", PARTIALLY_SHIPPED: "部分发货", SHIPPED: "已发货",
+  PENDING: "待供货方确认", CONFIRMED: "供货方已确认", PARTIALLY_SHIPPED: "部分发货", SHIPPED: "已发货",
   RECEIVED: "已收货", COMPLETED: "已完成", CANCELLED: "已取消",
 }
 
@@ -291,6 +291,12 @@ export function usePurchaseCart(storeId: number | string | undefined): PurchaseC
 
   async function openOrder(id: string) {
     if (busy || !id) return
+    if (count > 0 && purchase?.status !== "pending" && purchase?.status !== "ordered") {
+      // Never silently replace an unsent draft or quote with a historical order.
+      setCartOpen(true)
+      setMessage("当前采购车还有未下单内容；请先完成本车或新建采购车，再查看历史采购单。")
+      return
+    }
     setBusy(true)
     setMessage("")
     try {
@@ -299,7 +305,10 @@ export function usePurchaseCart(storeId: number | string | undefined): PurchaseC
       adopt(data)
       setCartOpen(true)
     } catch (error) {
-      if (mounted.current) setMessage(messageOf(error, "采购单读取失败，请稍后重试"))
+      if (mounted.current) {
+        setMessage(messageOf(error, "采购单读取失败，请稍后重试"))
+        setCartOpen(true)
+      }
     } finally {
       if (mounted.current) setBusy(false)
     }
@@ -412,7 +421,7 @@ export function PurchaseCartSheet({ cart, products, storeName }: { cart: Purchas
                     <p className="text-[10px] leading-relaxed text-[#6B7A70]">下一步：实收到货后，在旧版采购单「采购下单 → 到货批次」逐项填写实收数量并确认入库（沿用生产收货/退货流程）；本页展示真实供货回执，不会替你确认实物收货。</p>
                   </div>
                 ) : (
-                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-[#6B7A70]">当前阶段：供货方待审核/备货（{supplyStatus || "状态待核对"}），尚无到货批次。下一步：供货方确认并发货后点「更新供货进度」查看到货批次；实收到货后在旧版采购单逐项确认实收并入库。不会替你确认实物收货。</p>
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-[#6B7A70]">当前阶段：{supplyStatus || "状态待核对"}，尚无到货批次。下一步：供货方确认并发货后点「更新供货进度」查看到货批次；实收到货后在旧版采购单逐项确认实收并入库。不会替你确认实物收货。</p>
                 )}
               </div>
             ) : null}
@@ -571,7 +580,7 @@ export function PurchaseCartSheet({ cart, products, storeName }: { cart: Purchas
               ))}
             </div>
             {quote.warnings?.length ? <div className="mt-2 space-y-1 text-[10.5px] leading-relaxed text-[#8A5A1E]">{quote.warnings.map((warning, index) => <p key={index}>· {warning}</p>)}</div> : null}
-            <p className="mt-3 text-[10.5px] leading-relaxed text-[#6B7A70]">确认后将向供货方提交“待审核”采购单，金额以本次实时报价为准；不会自动付款。提交后按供货回执/收货流程处理，收货与退货仍在旧版采购单完成。</p>
+            <p className="mt-3 text-[10.5px] leading-relaxed text-[#6B7A70]">确认后将向供货方提交采购单（待供货方确认），金额以本次实时报价为准；不会自动付款。提交后按供货回执/收货流程处理，收货与退货仍在旧版采购单完成。</p>
             <div className="mt-4 flex gap-2">
               <button type="button" disabled={cart.busy} onClick={() => cart.setConfirmOpen(false)} className="h-11 flex-1 rounded-full bg-white px-4 text-[12px] font-semibold text-[#536158] ring-1 ring-[#E5E9E3] disabled:opacity-55">再核对一下</button>
               <button type="button" disabled={cart.busy} onClick={() => void cart.confirm()} className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#0F5132] px-4 text-[12px] font-semibold text-white shadow-[0_10px_22px_rgba(15,81,50,0.2)] disabled:opacity-55">

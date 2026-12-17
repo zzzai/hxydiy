@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, ChevronUp, Clock3, Layers3, LoaderCircle, RefreshCw, Search, ShieldCheck, UserRound, Wallet } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { CPageHeader, CSection, Pill } from "@/components/manager/c/CShell"
 import { managerApi, type ApiAiMemberSegments, type ApiMemberDirectory } from "../api"
@@ -61,6 +61,7 @@ export function LiveMembers({
   const [segLoading, setSegLoading] = useState(false)
   const [segError, setSegError] = useState("")
   const [segRefreshKey, setSegRefreshKey] = useState(0)
+  const memberListRef = useRef<HTMLDivElement>(null)
   const items = directory?.items ?? []
 
   useEffect(() => {
@@ -113,7 +114,14 @@ export function LiveMembers({
   const consumptionTotal = items.reduce((sum, item) => sum + item.total_settled_cents, 0)
   const storedCount = items.filter((item) => item.cards.some((card) => card.card_type === "stored")).length
   const annualCount = items.filter((item) => item.cards.some((card) => card.card_type === "annual")).length
+  const bothCardCount = items.filter((item) => item.cards.some((card) => card.card_type === "stored") && item.cards.some((card) => card.card_type === "annual")).length
   const staffChar = staffName.slice(0, 1) || "店"
+
+  function viewSegmentMembers(key: string | null) {
+    setSegmentKey(key)
+    setOpenSegment(null)
+    window.setTimeout(() => memberListRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80)
+  }
 
   return (
     <>
@@ -134,7 +142,7 @@ export function LiveMembers({
               <h2 className="text-[30px] font-semibold leading-[1.16] tracking-[-0.03em]">{directory?.total ?? "—"} 位<span className="text-[#F4D8A5]"> 会员</span></h2>
               {segmentList.length ? <span className="mb-0.5 inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-[11px] font-semibold text-white/90"><Layers3 className="size-3.5 text-[#F4D8A5]" /> {segmentList.length} 个分层</span> : null}
             </div>
-            <p className="mt-2 max-w-[310px] text-[11.5px] leading-[1.8] text-white/80">年卡 {annualCount} 位 · 储值卡 {storedCount} 位 · 先看本周该联系谁，再看每位会员的完整档案。</p>
+            <p className="mt-2 max-w-[310px] text-[11.5px] leading-[1.8] text-white/80">年卡 {annualCount} 位 · 储值卡 {storedCount} 位{bothCardCount ? `（${bothCardCount} 位双卡）` : ""} · 先看本周该联系谁，再看每位会员的完整档案。</p>
             {segmentList.length ? (
               <div className="mt-4 grid grid-cols-3 gap-2">
                 {[
@@ -283,7 +291,7 @@ export function LiveMembers({
                             ))}
                           </div>
                           <div className="flex gap-2">
-                            <button type="button" onClick={() => { setSegmentKey(segmentKey === segment.key ? null : segment.key); setOpenSegment(null) }} className={`h-9 flex-1 rounded-full px-3 text-[11px] font-semibold ${segmentKey === segment.key ? "bg-[#0F5132] text-white" : "bg-white text-[#197A3B] ring-1 ring-[#DCE8DF]"}`}>{segmentKey === segment.key ? "取消只看本层" : `只看这 ${segment.count} 位会员`}</button>
+                            <button type="button" onClick={() => viewSegmentMembers(segmentKey === segment.key ? null : segment.key)} className={`h-9 flex-1 rounded-full px-3 text-[11px] font-semibold ${segmentKey === segment.key ? "bg-[#0F5132] text-white" : "bg-white text-[#197A3B] ring-1 ring-[#DCE8DF]"}`}>{segmentKey === segment.key ? "取消只看本层" : `只看这 ${segment.count} 位会员`}</button>
                           </div>
                         </div>
                       ) : null}
@@ -309,6 +317,7 @@ export function LiveMembers({
           ) : null}
         </section>
 
+        <div ref={memberListRef} className="scroll-mt-4">
         <CSection title="会员列表" hint={`${shown.length} / ${items.length} 位`}>
           <div className="relative">
             <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#587063]" />
@@ -356,7 +365,7 @@ export function LiveMembers({
                           {seg ? <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-semibold" style={{ background: `${seg.color}12`, color: seg.color }}><span className="size-1.5 rounded-full" style={{ background: seg.color }} />{seg.name}</span> : <span className={`rounded-full bg-[#F7F5EF] px-2.5 py-1 text-[10.5px] text-[#6B7A70]`}>待分层</span>}
                           <span className={`text-[11px] ${muted}`}>到店 {item.visit_days} 天 · 最近 {item.latest || "暂无消费记录"}</span>
                         </span>
-                        <span className={`mt-1 block text-[10.5px] ${smallMuted}`}>编号 {item.id} · {item.phone_masked} · 规则阶段 {item.stage_label}</span>
+                        <span className={`mt-1 block text-[10.5px] ${smallMuted}`}>编号 {item.id} · {item.phone_masked} · 生命周期 {item.stage_label}</span>
                       </span>
                       <ChevronRight className="size-5 shrink-0 text-[#7C8A7E]" />
                     </div>
@@ -376,6 +385,7 @@ export function LiveMembers({
             {showLegacy ? <LegacyLink compact label="旧版会员与券" /> : null}
           </div>
         </CSection>
+        </div>
 
         <div className="rounded-[24px] border border-[#D7E7DC] bg-[#F6FBF7] px-4 py-3.5 text-[11.5px] leading-relaxed text-[#34513F]">
           <p className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5 text-[#197A3B]" /> 数据授权</p>

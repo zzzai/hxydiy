@@ -10,8 +10,8 @@ type BusinessTab = "revenue" | "wellness" | "goods" | "staff"
 type GoodsTab = "shelf" | "orders" | "stock"
 
 export const orderStatus: Record<string, string> = {
-  PENDING: "待确认",
-  CONFIRMED: "已确认",
+  PENDING: "待供货方确认",
+  CONFIRMED: "供货方已确认",
   PARTIALLY_SHIPPED: "部分发货",
   SHIPPED: "已发货",
   RECEIVED: "已收货",
@@ -138,14 +138,15 @@ export function LiveBusiness({
           label="经营视图"
         />
         {tab === "revenue" ? (
-          <RevenueTab
-            revenue={revenue}
-            loading={revenueLoading}
-            error={revenueError}
-            onRetry={() => setReloadKey((key) => key + 1)}
-            workbench={workbench}
-            signals={signals}
-          />
+<RevenueTab
+  revenue={revenue}
+  loading={revenueLoading}
+  error={revenueError}
+  onRetry={() => setReloadKey((key) => key + 1)}
+  workbench={workbench}
+  signals={signals}
+  storeId={today?.store_id}
+/>
         ) : null}
         {tab === "wellness" ? (
           <WellnessTab
@@ -174,6 +175,7 @@ function RevenueTab({
   onRetry,
   workbench,
   signals,
+  storeId,
 }: {
   revenue: ApiRevenueOverview | null
   loading: boolean
@@ -181,8 +183,17 @@ function RevenueTab({
   onRetry: () => void
   workbench?: ApiWorkbench
   signals?: ApiSignals
+  storeId?: number | string
 }) {
-  const [advice, setAdvice] = useState<ApiAiStoreAdvice | null>(null)
+  const adviceStorageKey = `hxy.manager.v9.advice.v1.${storeId ?? "store"}`
+  const [advice, setAdvice] = useState<ApiAiStoreAdvice | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem(adviceStorageKey)
+      return raw ? JSON.parse(raw) as ApiAiStoreAdvice : null
+    } catch {
+      return null
+    }
+  })
   const [adviceError, setAdviceError] = useState("")
   const [adviceLoading, setAdviceLoading] = useState(false)
 
@@ -191,7 +202,13 @@ function RevenueTab({
     setAdviceLoading(true)
     setAdviceError("")
     try {
-      setAdvice(await managerApi.aiStoreAdvice(signals, false))
+      const data = await managerApi.aiStoreAdvice(signals, Boolean(advice))
+      setAdvice(data)
+      try {
+        window.sessionStorage.setItem(adviceStorageKey, JSON.stringify(data))
+      } catch {
+        // session persistence is optional; in-memory advice still works
+      }
     } catch (err) {
       setAdviceError(err instanceof Error ? err.message : "经营建议暂时不可用")
     } finally {
@@ -513,6 +530,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
   }, [sub, cart.purchase?.request_id, cart.purchase?.status])
   const priceByCode = useMemo(() => new Map((priceList?.quote?.lines ?? []).map((line) => [line.code, line])), [priceList])
   const priceWarnings = priceList?.quote?.warnings ?? []
+  const priceStale = Boolean(priceList?.stale)
   const productNameCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const product of products) counts.set(product.name, (counts.get(product.name) ?? 0) + 1)
@@ -529,6 +547,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
   const productByCode = new Map(products.map((product) => [product.code, product]))
   const rows = inventory?.rows ?? []
   const lowCount = rows.filter((row) => row.state === "low" || row.state === "at_threshold").length
+  const needsRuleCount = rows.filter((row) => row.state === "needs_rule").length
   const pendingCount = inventory?.rows?.filter((row) => (row.in_transit_packs ?? 0) > 0).length ?? 0
 
   return (
@@ -558,10 +577,10 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
               <p className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.16em] text-[#F4D8A5]"><ShoppingBag className="size-3.5" /> 采购货架 · 本店供货目录</p>
               <h2 className="mt-2 text-[30px] font-semibold leading-[1.15] tracking-[-0.03em]">{products.length} 款<span className="text-[#F4D8A5]"> 可采商品</span></h2>
               <p className="mt-2 max-w-[290px] text-[12px] leading-[1.8] text-white/80">
-                {Math.max(0, categories.length - 1)} 个分类 · 真实商品图与规格 · 目录更新于 {timeOf(shelf?.as_of)} · 采购单 {orderList.length} 张{pendingCount ? ` · 在途/待核 ${pendingCount} 个货号` : ""}
+                {Math.max(0, categories.length - 1)} 个分类 · 真实商品图与规格 · 目录更新于 {timeOf(shelf?.as_of)} · 供货原单 {orderList.length} 张{localOrders.length ? ` · 本店已提交 ${localOrders.length} 张` : ""}{pendingCount ? ` · 在途/待核 ${pendingCount} 个货号` : ""}
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-2 text-[10.5px]">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-white/85"><Sparkles className="size-3.5 text-[#F4D8A5]" /> 参考价实时询价 · 加入采购车 · 确认下单</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-white/85"><Sparkles className="size-3.5 text-[#F4D8A5]" /> {priceStale ? "实时报价暂不可用 · 展示上次参考价" : "参考价实时询价 · 加入采购车 · 确认下单"}</span>
                 {shelf?.stale ? <Pill tone="gold">供货资料更新延迟</Pill> : null}
               </div>
             </div>
@@ -603,7 +622,11 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
               ) : priceError && !priceList ? (
                 <>货架参考价暂未取到：{priceError}。不影响加入采购车，采购车会实时报价。</>
               ) : priceList?.quote ? (
-                <>真实供货参考价（按 <b>1 单位</b> 实时询价）· {priceList.cached ? "缓存" : "刚刚"} {timeOf(priceList.generated_at)} 更新{priceWarnings.length ? ` · ${priceWarnings.length} 款供货仓库存不足` : ""} · 最终以采购车报价为准</>
+                priceStale ? (
+                  <>上次成功参考价（按 <b>1 单位</b>）· {timeOf(priceList.quote_updated_at || priceList.generated_at)} · 供货方实时询价暂不可用，仅供参照 · 最终以采购车报价为准</>
+                ) : (
+                  <>真实供货参考价（按 <b>1 单位</b> 实时询价）· {priceList.cached ? "缓存" : "刚刚"} {timeOf(priceList.generated_at)} 更新{priceWarnings.length ? ` · ${priceWarnings.length} 款供货仓库存不足` : ""} · 最终以采购车报价为准</>
+                )
               ) : (
                 <>{priceList?.message || "货架参考价暂未取到；价格以采购车实时报价为准。"}</>
               )}
@@ -614,7 +637,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
           </div>
           {priceWarnings.length ? (
             <details className="rounded-[20px] border border-[#F0E4D0] bg-[#FFFCF6] px-3.5 py-2.5 text-[10.5px] leading-relaxed text-[#7B5B2B]">
-              <summary className="cursor-pointer font-semibold text-[#8A5A1E]">查看供货方 {priceWarnings.length} 条库存提示（以实时报价为准）</summary>
+              <summary className="cursor-pointer font-semibold text-[#8A5A1E]">查看供货方 {priceWarnings.length} 条库存提示（{priceStale ? "来自上次成功报价，以采购车实时报价为准" : "以实时报价为准"}）</summary>
               <ul className="mt-2 space-y-1">
                 {priceWarnings.map((warning, index) => <li key={index}>· {warning}</li>)}
               </ul>
@@ -670,7 +693,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                               {priceLine ? (
                                 <>
                                   <span className="text-[16px] font-semibold leading-none tabular-nums text-[#B4511F]">{milliMoney(priceLine.unit_price_milli)}</span>
-                                  <span className="text-[9px] text-[#8A765A]">/{priceLine.unit || product.unit} · 参考</span>
+                <span className="text-[9px] text-[#8A765A]">/{priceLine.unit || product.unit} · {priceStale ? "上次参考" : "参考"}</span>
                                 </>
                               ) : priceLoading ? (
                                 <span className="text-[9.5px] text-[#8A765A]">询价中…</span>
@@ -776,7 +799,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
               <p className="text-[11px] font-semibold tracking-[0.14em] text-[#197A3B]">库存盘点</p>
               <h2 className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em]">{rows.length} 个货号</h2>
               <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>
-                截至 {timeOf(inventory?.as_of)} · 需补货/到预警 {lowCount} 项 · 在途 {pendingCount} 项
+                截至 {timeOf(inventory?.as_of)} · 需补货/到预警 {lowCount} 项 · 在途 {pendingCount} 项{needsRuleCount ? ` · 未设补货规则 ${needsRuleCount} 项` : ""}
               </p>
             </div>
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#E6F1E9] text-[#197A3B]"><Boxes className="size-[20px]" /></span>
@@ -790,7 +813,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#F4F6F2] text-[#587063]"><Boxes className="size-[16px]" /></span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[12.5px] font-semibold">{product?.name ?? row.code}</p>
-                      <p className={`mt-0.5 text-[10.5px] ${smallMuted}`}>{row.code} · 估余 {quantity(row)} {row.estimate ? (product?.unit ?? "") : ""} · 建议 {row.recommended_packs ?? 0} 包{row.in_transit_packs ? ` · 在途 ${row.in_transit_packs}` : ""}</p>
+                      <p className={`mt-0.5 text-[10.5px] ${smallMuted}`}>{row.code} · 估余 {quantity(row)} {row.estimate ? (product?.unit ?? "") : ""}{row.state === "needs_rule" ? " · 未设规则，暂不能计算补货建议" : ` · 建议 ${row.recommended_packs ?? 0} 包`}{row.in_transit_packs ? ` · 在途 ${row.in_transit_packs}` : ""}</p>
                     </div>
                     <Pill tone={stateTone(row.state)}>{stockState[row.state] ?? row.state ?? "待核对"}</Pill>
                   </div>
@@ -801,7 +824,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
             <EmptyState icon={<Receipt className="size-5" />} title="暂无库存数据" description="库存接口没有返回本店货号。" />
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className={`max-w-[270px] text-[11px] leading-relaxed ${smallMuted}`}>估余、建议补货量与在途以接口为准；本期不提供手动盘点写入。</p>
+            <p className={`max-w-[270px] text-[11px] leading-relaxed ${smallMuted}`}>估余、建议补货量与在途以接口为准；未设规则的货号暂不计算补货预警，请到旧版盘点设置规则；本期不提供手动盘点写入。</p>
             <LegacyLink label="去旧版盘点 / 设规则" />
           </div>
         </>
@@ -832,10 +855,21 @@ function StaffTab({ team, daily }: { team?: ApiTeam; daily?: ApiDaily }) {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-[14px] font-semibold">{person.name}</p>
-                  <Pill tone={person.overdue ? "coral" : person.complete ? "green" : "gold"}>{person.overdue ? "逾期" : person.complete ? "已完成" : "进行中"}</Pill>
+                  {(() => {
+                    const hasLearning = person.learning != null || person.assessment != null || Boolean(person.due_at)
+                    return (
+                      <>
+                        {hasLearning ? <Pill tone={person.overdue ? "coral" : person.complete ? "green" : "gold"}>{person.overdue ? "逾期" : person.complete ? "已完成" : "进行中"}</Pill> : <Pill tone="neutral">暂无任务</Pill>}
+                      </>
+                    )
+                  })()}
                   {person.role === "manager" ? <Pill tone="neutral">店长</Pill> : null}
                 </div>
-                <p className={`mt-1 text-[11px] ${smallMuted}`}>今日进度 {person.progress ?? 0}%{person.due_at ? ` · 截止 ${timeOf(person.due_at)}` : ""}</p>
+                <p className={`mt-1 text-[11px] ${smallMuted}`}>
+                  {person.learning != null || person.assessment != null || person.due_at
+                    ? `今日进度 ${person.progress ?? 0}%${person.due_at ? ` · 截止 ${timeOf(person.due_at)}` : ""}`
+                    : "日报未返回学习任务或进度"}
+                </p>
               </div>
               <ChevronRight className="size-5 shrink-0 text-[#7C8A7E]" />
             </div>

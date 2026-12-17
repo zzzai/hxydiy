@@ -59,9 +59,9 @@ export function LiveDaily({
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold tracking-[0.12em] text-[#197A3B]">今日巡检与晨会</p>
             <h2 className="mt-1.5 text-[21px] font-semibold tracking-[-0.02em]">
-              {remaining ? `还有 ${remaining} 个区域` : "12 个区域已完成"}
+              {remaining ? `还有 ${remaining} 个区域` : `${total} 个区域已完成`}
             </h2>
-            <p className={`mt-1 text-[12px] leading-relaxed ${muted}`}>{next ? `下一处 · ${next.label}` : "所有区域都已拍照；待审/复核由照片复核结果决定。"}</p>
+            <p className={`mt-1 text-[12px] leading-relaxed ${muted}`}>{next ? `下一处 · ${next.label}` : issues.length ? `所有区域都已拍照；${issues.length} 项待整改/补拍见下方` : "所有区域都已拍照；暂无待处理复核问题。"}</p>
             <button
               type="button"
               onClick={() => (next ? onOpenInspection(next.key) : areas[0] && onOpenInspection(areas[0].key))}
