@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, LoaderCircle, ShieldCheck, Sparkles, X } from "lucide-react"
+import { ArrowUp, LoaderCircle, MessageCircle, ShieldCheck, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { managerApi, type ApiAiAsk, type ApiSignals } from "./api"
@@ -39,24 +39,24 @@ export function LiveAskSheet({
     try {
       setResult(await managerApi.aiAsk(trimmed, signals))
     } catch (err) {
-      setError(err instanceof Error ? err.message : "AI 分析暂时不可用，请稍后重试")
+      setError(err instanceof Error ? err.message : "门店分析暂时不可用，请稍后重试")
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 z-[160] flex items-end justify-center bg-[#0A1914]/45 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="问 AI">
+    <div className="fixed inset-0 z-[160] flex items-end justify-center bg-[#0A1914]/45 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="门店问答">
       <button type="button" aria-label="关闭" className="absolute inset-0 cursor-default" onClick={onClose} />
       <div className="relative flex max-h-[91dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-[28px] bg-[#FAF6EE] shadow-[0_-18px_50px_rgba(15,40,28,0.24)]">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#ECE6D8] bg-white/70 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <span className="grid size-10 place-items-center rounded-full bg-[#0F5132] text-white shadow-[0_8px_18px_rgba(15,81,50,0.24)]">
-              <Sparkles className="size-[18px]" />
+              <MessageCircle className="size-[18px]" />
             </span>
             <div>
-              <h2 className="text-[16px] font-semibold tracking-[-0.01em]">问 AI · 门店分析助手</h2>
-              <p className="mt-0.5 text-[11px] text-[#6B7A70]">基于本店实时数据 · DeepSeek 生成 · 请核对后使用</p>
+              <h2 className="text-[16px] font-semibold tracking-[-0.01em]">门店问答</h2>
+              <p className="mt-0.5 text-[11px] text-[#6B7A70]">基于本店实时数据整理 · 请核对后使用</p>
             </div>
           </div>
           <button type="button" aria-label="关闭" onClick={onClose} className="grid size-10 place-items-center rounded-full bg-white text-[#26352C] shadow-[0_4px_14px_rgba(24,55,38,0.08)]">
@@ -84,7 +84,7 @@ export function LiveAskSheet({
               <LoaderCircle className="size-5 animate-spin text-[#197A3B]" />
               <div>
                 <p className="text-[13px] font-semibold">正在读取本店数据并分析…</p>
-                <p className="mt-0.5 text-[11px] text-[#6B7A70]">真实 AI 生成通常需要几秒；请勿重复提交。</p>
+                <p className="mt-0.5 text-[11px] text-[#6B7A70]">正在读取本店数据，通常需要几秒；请勿重复提交。</p>
               </div>
             </div>
           ) : null}
@@ -100,7 +100,7 @@ export function LiveAskSheet({
           {result ? (
             <article className="overflow-hidden rounded-[24px] bg-white shadow-[0_12px_30px_rgba(24,45,32,0.075)]">
               <div className="border-b border-[#F1EEE6] px-4 py-3.5">
-                <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-[#197A3B]"><Bot className="size-4" /> AI 回答</p>
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-[#197A3B]"><MessageCircle className="size-4" /> 回答</p>
                 <p className="mt-2 text-[13px] leading-[1.85] text-[#26352C]">{result.answer}</p>
               </div>
               {result.sources?.length ? (
@@ -117,16 +117,15 @@ export function LiveAskSheet({
                   {result.data_gaps?.map((line) => <p key={line}>· 数据缺口：{line}</p>)}
                 </div>
               ) : null}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F1EEE6] px-4 py-2.5">
-                <span className="text-[10px] text-[#6B7A70]">{result.disclaimer}</span>
-                <span className="shrink-0 text-[10px] text-[#6B7A70]">{result.provider}{result.cached ? " · 缓存" : ""}</span>
+              <div className="border-t border-[#F1EEE6] px-4 py-2.5">
+                <span className="text-[10px] leading-relaxed text-[#6B7A70]">{result.disclaimer}</span>
               </div>
             </article>
           ) : null}
 
           {!result && !loading && !error ? (
             <div className="rounded-[22px] bg-white/70 px-4 py-3.5 text-[11.5px] leading-relaxed text-[#5F6B61]">
-              <p className="flex items-center gap-1.5 font-semibold text-[#26352C]"><ShieldCheck className="size-4 text-[#197A3B]" /> AI 能做什么</p>
+              <p className="flex items-center gap-1.5 font-semibold text-[#26352C]"><ShieldCheck className="size-4 text-[#197A3B]" /> 可以问什么</p>
               <p className="mt-1.5">读取本店实时会员、消费、会员卡余额、体质检测（9 项体质倾向 + 按报告 13/14 项风险 + 生命体征）、巡检、货品与员工数据，给出经营/服务参考；不会编造数据，不做医疗诊断，也不自动执行任何操作。</p>
             </div>
           ) : null}
@@ -159,7 +158,7 @@ export function LiveAskSheet({
               {loading ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
             </button>
           </div>
-          <p className="mt-2 text-center text-[10px] leading-relaxed text-[#6B7A70]">AI 基于本店数据生成，仅供经营/服务参考；不是医疗诊断，不自动外发或写库。</p>
+          <p className="mt-2 text-center text-[10px] leading-relaxed text-[#6B7A70]">基于本店数据整理，仅供经营/服务参考；不是医疗诊断，不自动外发或写库。</p>
         </div>
       </div>
     </div>

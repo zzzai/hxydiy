@@ -61,7 +61,7 @@ export function LiveDaily({
             <h2 className="mt-1.5 text-[21px] font-semibold tracking-[-0.02em]">
               {remaining ? `还有 ${remaining} 个区域` : "12 个区域已完成"}
             </h2>
-            <p className={`mt-1 text-[12px] leading-relaxed ${muted}`}>{next ? `下一处 · ${next.label}` : "所有区域都已拍照；待审/复核由 AI 审核结果决定。"}</p>
+            <p className={`mt-1 text-[12px] leading-relaxed ${muted}`}>{next ? `下一处 · ${next.label}` : "所有区域都已拍照；待审/复核由照片复核结果决定。"}</p>
             <button
               type="button"
               onClick={() => (next ? onOpenInspection(next.key) : areas[0] && onOpenInspection(areas[0].key))}
@@ -106,8 +106,8 @@ export function LiveDaily({
               <Sparkles className="mt-0.5 size-3.5 shrink-0 text-[#197A3B]" />
               <span>
                 {daily?.inspection_ai_enabled
-                  ? `每处 1–${daily.max_photos_per_area || 3} 张现拍照片；拍完自动送 AI 审核（通过 / 需整改 / 需补拍），店长可复核。`
-                  : "今日 AI 审核开关未开启；当前仅记录巡检照片与整改结果。"}
+                  ? `每处 1–${daily.max_photos_per_area || 3} 张现拍照片；拍完自动提交照片复核（通过 / 需整改 / 需补拍），店长可复核。`
+                  : "今日照片复核未开启；当前仅记录巡检照片与整改结果。"}
               </span>
             </div>
 
@@ -153,7 +153,7 @@ export function LiveDaily({
             ) : null}
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <p className={`text-[11px] leading-relaxed ${smallMuted}`}>巡检清单与照片、AI 审核状态均来自本店今日接口。</p>
+              <p className={`text-[11px] leading-relaxed ${smallMuted}`}>巡检清单、照片与复核状态均来自本店今日接口。</p>
               <LegacyLink compact label="去旧版拍照/复核" />
             </div>
           </div>
@@ -188,7 +188,7 @@ export function LiveDaily({
               </p>
             </div>
             <div className="relative mt-3.5 flex items-center justify-between">
-              <span className="text-[12px] text-[#5A4525]">店长与授权人可查看 · AI 摘要需店长确认</span>
+              <span className="text-[12px] text-[#5A4525]">店长与授权人可查看 · 会议摘要需店长确认</span>
               <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[#0F5132]">
                 查看记录 <ArrowRight className="size-3.5" />
               </span>
@@ -206,7 +206,7 @@ export function LiveDaily({
             一个小闭环
           </span>
           <br />
-          巡检发现问题 → 晨会形成决议 → 决议转任务 → 责任人处理 → 复核关闭。AI 审核只是发现，店长确认后才进入整改。
+          巡检发现问题 → 晨会形成决议 → 决议转任务 → 责任人处理 → 复核关闭。照片复核只标记可见问题，店长确认后才进入整改。
         </SoftNote>
 
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#6B7A70]">

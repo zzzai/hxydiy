@@ -45,10 +45,10 @@ export function LiveInspection({
             </div>
             <p className={`mt-1.5 text-[12px] leading-relaxed ${muted}`}>
               {issues.length
-                ? "以下为 AI 审核发现与整改建议，需店长确认；处理完成后回到旧版巡检测试拍照复核。"
+                ? "以下为照片复核发现与整改建议，需店长确认；处理完成后回到旧版巡检拍照复核。"
                 : done
                   ? "该区域今日已拍照；如审核后有整改或补拍问题，会出现在待处理列表。"
-                  : "该区域今天尚未拍照。请使用旧版巡检拍照并送 AI 审核。"}
+                  : "该区域今天尚未拍照。请使用旧版巡检拍照并提交复核。"}
             </p>
             {dailyArea && Array.isArray(dailyArea.photos) ? (
               <p className={`mt-2 text-[11px] ${smallMuted}`}>今日照片 {dailyArea.photos.length} / {daily?.max_photos_per_area ?? 3} 张</p>
@@ -83,7 +83,7 @@ export function LiveInspection({
                     ) : null}
                     {(issue.evidence || issue.original?.evidence) ? (
                       <div>
-                        <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#6B7A70]">AI 审核发现</p>
+                        <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#6B7A70]">复核发现</p>
                         <p className="mt-1 text-[12.5px] leading-relaxed text-[#26352C]">{issue.evidence || issue.original?.evidence}</p>
                       </div>
                     ) : null}
@@ -128,7 +128,7 @@ export function LiveInspection({
             <ShieldCheck className="size-3.5" /> 审核边界
           </span>
           <br />
-          AI 审核只依据照片中可见问题给出建议，不是医学/卫生检测结论；店长可复核/人工改判，整改与补拍以旧版完整流程为准。
+          照片复核只依据照片中可见问题给出建议，不是医学/卫生检测结论；店长可复核/人工改判，整改与补拍以旧版完整流程为准。
         </SoftNote>
 
         <div className="flex flex-wrap items-center justify-between gap-2">

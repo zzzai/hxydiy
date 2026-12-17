@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, FileHeart, GraduationCap, HeartPulse, LoaderCircle, Package, Plus, Receipt, RefreshCw, Search, ShieldAlert, ShoppingBag, Sparkles, Truck, Users } from "lucide-react"
+import { Activity, ArrowRight, BarChart3, Lightbulb, Boxes, ChevronRight, Clock3, FileHeart, GraduationCap, HeartPulse, LoaderCircle, Package, Plus, Receipt, RefreshCw, Search, ShieldAlert, ShoppingBag, Sparkles, Truck, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import { CPageHeader, CSection, CTabs, Pill } from "@/components/manager/c/CShell"
@@ -193,7 +193,7 @@ function RevenueTab({
     try {
       setAdvice(await managerApi.aiStoreAdvice(signals, false))
     } catch (err) {
-      setAdviceError(err instanceof Error ? err.message : "AI 经营建议暂时不可用")
+      setAdviceError(err instanceof Error ? err.message : "经营建议暂时不可用")
     } finally {
       setAdviceLoading(false)
     }
@@ -313,30 +313,30 @@ function RevenueTab({
         </div>
       </section>
 
-      <CSection title="AI 经营建议" hint="DeepSeek · 基于本店真实数据">
+      <CSection title="经营建议" hint="基于本店真实数据">
         <div className={`${panel} space-y-3`}>
           <div className="flex items-start gap-3">
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#0F5132] text-white"><Sparkles className="size-[19px]" /></span>
             <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-semibold">把会员、消费、会员卡余额、体质检测、巡检、货品与员工数据交给 AI 分析</p>
-              <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>输出今日重点、数据发现与可执行动作；不编造，不诊断，不自动改数据。生成写审计。</p>
+              <p className="text-[14px] font-semibold">结合会员、消费、会员卡余额、体质检测、巡检、货品与员工数据，整理重点与可执行动作</p>
+              <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>基于本店真实数据，输出重点发现与可执行动作；不编造、不诊断、不自动改数据，结果留审计。</p>
             </div>
           </div>
           <button type="button" onClick={() => void generateAdvice()} disabled={adviceLoading} className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[#0F5132] px-5 text-[12.5px] font-semibold text-white shadow-[0_10px_22px_rgba(15,81,50,0.2)] disabled:opacity-55">
-            {adviceLoading ? <LoaderCircle className="size-4 animate-spin" /> : advice ? <RefreshCw className="size-4" /> : <Bot className="size-4" />}
-            {adviceLoading ? "AI 正在分析本店经营数据…" : advice ? "重新生成 AI 经营建议" : "生成 AI 经营建议"}
+            {adviceLoading ? <LoaderCircle className="size-4 animate-spin" /> : advice ? <RefreshCw className="size-4" /> : <Lightbulb className="size-4" />}
+            {adviceLoading ? "正在整理本店经营数据…" : advice ? "重新整理经营建议" : "整理经营建议"}
           </button>
-          {adviceError ? <div className="rounded-2xl border border-[#F1D7C9] bg-[#FFF7F2] px-3.5 py-3 text-[12px] text-[#7A4A3B]"><p className="font-semibold text-[#A9482F]">AI 分析没有成功</p><p className="mt-1">{adviceError}</p><button type="button" onClick={() => void generateAdvice()} className="mt-2 font-semibold text-[#197A3B]">重试</button></div> : null}
+          {adviceError ? <div className="rounded-2xl border border-[#F1D7C9] bg-[#FFF7F2] px-3.5 py-3 text-[12px] text-[#7A4A3B]"><p className="font-semibold text-[#A9482F]">经营建议未完成</p><p className="mt-1">{adviceError}</p><button type="button" onClick={() => void generateAdvice()} className="mt-2 font-semibold text-[#197A3B]">重试</button></div> : null}
           {advice ? (
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2"><p className="text-[16px] font-semibold leading-snug">{advice.headline}</p><span className={`shrink-0 text-[10px] ${smallMuted}`}>{advice.provider}{advice.cached ? " · 缓存" : ""}</span></div>
+              <div className="flex items-center justify-between gap-2"><p className="text-[16px] font-semibold leading-snug">{advice.headline}</p><span className={`shrink-0 text-[10px] ${smallMuted}`}>{timeOf(advice.generated_at)} 更新</span></div>
               <p className="text-[12.5px] leading-[1.8] text-[#26352C]">{advice.summary}</p>
               {advice.findings?.length ? <div><p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#6B7A70]">数据发现</p><ul className="mt-1.5 space-y-1 text-[12px] leading-relaxed text-[#3F5147]">{advice.findings.map((line) => <li key={line}>· {line}</li>)}</ul></div> : null}
               {advice.actions?.length ? <div className="rounded-2xl bg-[#F4F8F3] px-3.5 py-3"><p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#197A3B]">建议动作</p><ol className="mt-1.5 space-y-1.5 text-[12px] leading-relaxed text-[#26352C]">{advice.actions.map((line, index) => <li key={line}>{index + 1}. {line}</li>)}</ol></div> : null}
               {advice.cautions?.length || advice.data_gaps?.length ? <div className="space-y-1 rounded-2xl bg-[#FCFAF5] px-3.5 py-3 text-[11px] leading-relaxed text-[#6B5A3D]">{advice.cautions?.map((line) => <p key={line}>· {line}</p>)}{advice.data_gaps?.map((line) => <p key={line}>· 数据缺口：{line}</p>)}</div> : null}
               <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>{advice.disclaimer}</p>
             </div>
-          ) : (!adviceLoading ? <div className="rounded-2xl bg-[#F7F5EF] px-3.5 py-3 text-[11.5px] leading-relaxed text-[#5F6B61]">点击生成后，AI 会读取本店真实经营与会员数据；结果仅作经营参考，不会自动改价、发券、外发或写库。</div> : null)}
+          ) : (!adviceLoading ? <div className="rounded-2xl bg-[#F7F5EF] px-3.5 py-3 text-[11.5px] leading-relaxed text-[#5F6B61]">点击整理后，会结合本店真实经营与会员数据给出重点与动作；结果仅作经营参考，不会自动改价、发券、外发或写库。</div> : null)}
         </div>
       </CSection>
     </>
@@ -603,7 +603,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
               ) : priceError && !priceList ? (
                 <>货架参考价暂未取到：{priceError}。不影响加入采购车，采购车会实时报价。</>
               ) : priceList?.quote ? (
-                <>真实供货参考价（按 <b>1 单位</b> 实时询价）· {priceList.cached ? "缓存" : "刚刚"} {timeOf(priceList.generated_at)} 生成{priceWarnings.length ? ` · ${priceWarnings.length} 款供货仓库存不足` : ""} · 最终以采购车报价为准</>
+                <>真实供货参考价（按 <b>1 单位</b> 实时询价）· {priceList.cached ? "缓存" : "刚刚"} {timeOf(priceList.generated_at)} 更新{priceWarnings.length ? ` · ${priceWarnings.length} 款供货仓库存不足` : ""} · 最终以采购车报价为准</>
               ) : (
                 <>{priceList?.message || "货架参考价暂未取到；价格以采购车实时报价为准。"}</>
               )}

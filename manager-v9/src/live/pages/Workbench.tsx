@@ -10,7 +10,7 @@ function issueTitle(today: ApiToday | undefined): { label: string; title: string
     return {
       label: issue.label,
       title: `先处理${issue.label}的问题`,
-      body: issue.action || issue.evidence || issue.location || "打开巡检详情查看 AI 审核建议，处理后再拍照复核。",
+      body: issue.action || issue.evidence || issue.location || "打开巡检详情查看复核建议，处理后再拍照复核。",
       area: issue.area,
     }
   }
@@ -92,7 +92,7 @@ export function LiveWorkbench({
               {top
                 ? top.body
                 : remaining > 0
-                  ? `下一个区域：${nextArea?.label ?? "区域巡检"}。拍完照会自动送 AI 审核，店长复核后进入整改。`
+                  ? `下一个区域：${nextArea?.label ?? "区域巡检"}。拍完照会自动提交照片复核，店长确认后进入整改。`
                   : "今日巡检与主要待办已完成；可在下方查看经营概览。"}
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -116,7 +116,7 @@ export function LiveWorkbench({
               <span>已巡检 {done}/{total}</span>
               <span>待复核 {issues.length} 项</span>
               <span>今日待跟进 {followupCount} 件</span>
-              {daily?.inspection_ai_enabled ? <span>AI 审核已开启</span> : null}
+              {daily?.inspection_ai_enabled ? <span>照片复核已开启</span> : null}
             </div>
           </div>
         </section>
@@ -234,7 +234,7 @@ export function LiveWorkbench({
                         <Pill tone="gold">{issue.status === "retake" ? "需补拍" : issue.status === "fix" ? "需整改" : "待复核"}</Pill>
                       </span>
                       <span className={`mt-0.5 block text-[11.5px] leading-relaxed ${mutedSafe()}`}>
-                        {issue.action || issue.evidence || issue.location || "查看 AI 审核结果并复核"}
+                        {issue.action || issue.evidence || issue.location || "查看复核结果并复核"}
                       </span>
                     </span>
                     <ChevronRight className="size-5 shrink-0 text-[#7C8A7E]" />
@@ -249,7 +249,7 @@ export function LiveWorkbench({
               </span>
               <div>
                 <p className="text-[13.5px] font-semibold">当前没有待复核的巡检事项</p>
-                <p className={`mt-0.5 ${smallMuted}`}>AI 审核发现会先到这里，店长确认后再进入整改。</p>
+                <p className={`mt-0.5 ${smallMuted}`}>照片复核发现会先到这里，店长确认后再进入整改。</p>
               </div>
             </div>
           )}

@@ -1,7 +1,7 @@
 import {
   Activity,
   ArrowUpRight,
-  Bot,
+  ClipboardList,
   ChevronRight,
   Clock3,
   CreditCard,
@@ -35,7 +35,7 @@ import { cardLabel } from "./Members"
 
 const TABS: { key: MemberSection; label: string }[] = [
   { key: "business", label: "会员与消费" },
-  { key: "followup", label: "跟进与 AI" },
+  { key: "followup", label: "跟进与策略" },
   { key: "report", label: "体质报告" },
 ]
 
@@ -140,7 +140,7 @@ export function LiveMemberDetail({
       setAi(await managerApi.aiMember(memberId, true))
       setCopied(false)
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : "AI 会员分析暂时不可用")
+      setAiError(err instanceof Error ? err.message : "会员分析暂时不可用")
     } finally {
       setAiLoading(false)
     }
@@ -403,7 +403,7 @@ export function LiveMemberDetail({
             {member.do_not_contact ? (
               <section className="rounded-[24px] border border-[#F1D7C9] bg-[#FFF7F2] px-4 py-4 text-[12px] leading-relaxed text-[#7A4A3B]">
                 <p className="inline-flex items-center gap-1.5 font-semibold text-[#A9482F]"><ShieldCheck className="size-4" /> 顾客已要求不再联系</p>
-                <p className="mt-1.5">禁止电话/到店回访，AI 也不生成回访话术；仅保留内部服务记录查看。若需恢复联系，必须由顾客主动重新授权。</p>
+                <p className="mt-1.5">禁止电话/到店回访，也不生成回访话术；仅保留内部服务记录查看。若需恢复联系，必须由顾客主动重新授权。</p>
               </section>
             ) : null}
 
@@ -420,16 +420,16 @@ export function LiveMemberDetail({
                     </div>
                   ))}
                 </div>
-              ) : <div className={`${panel} text-[12px] leading-relaxed ${muted}`}>本店当前没有该会员的回访任务。仍可生成本页 AI 服务分析作为参考；实际触达需先有有效回访授权与任务。</div>}
+              ) : <div className={`${panel} text-[12px] leading-relaxed ${muted}`}>本店当前没有该会员的回访任务。仍可查看本页会员分析作为参考；实际触达需先有有效回访授权与任务。</div>}
             </CSection>
 
-            <CSection title="AI 会员分析" hint="DeepSeek · 实时生成">
+            <CSection title="会员分析" hint="基于本店真实数据">
               <div className={`${panel} space-y-3`}>
                 <div className="flex items-start gap-3">
                   <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#0F5132] text-white"><Sparkles className="size-[19px]" /></span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-semibold">基于会员卡/余额、消费、偏好、反馈、9 项体质倾向与 13/14 项风险的 AI 分析</p>
-                    <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>服务参考，不做医疗诊断；不会向模型发送手机号或姓名，会员以“会员{record.member.id}”称呼。生成会写入审计。</p>
+                    <p className="text-[14px] font-semibold">结合会员卡/余额、消费、偏好、反馈、9 项体质倾向与 13/14 项风险做综合分析</p>
+                    <p className={`mt-1 text-[11.5px] leading-relaxed ${muted}`}>服务参考，不做医疗诊断；不展示手机号或姓名，仅以“会员{record.member.id}”称呼；分析记录写入审计。</p>
                   </div>
                 </div>
                 <button
@@ -438,12 +438,12 @@ export function LiveMemberDetail({
                   disabled={aiLoading}
                   className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[#0F5132] px-5 text-[12.5px] font-semibold text-white shadow-[0_10px_22px_rgba(15,81,50,0.2)] disabled:opacity-55"
                 >
-                  {aiLoading ? <LoaderCircle className="size-4 animate-spin" /> : ai ? <RefreshCw className="size-4" /> : <Bot className="size-4" />}
-                  {aiLoading ? "AI 正在分析会员数据…" : ai ? "重新生成 AI 分析" : "生成 AI 会员分析"}
+                  {aiLoading ? <LoaderCircle className="size-4 animate-spin" /> : ai ? <RefreshCw className="size-4" /> : <ClipboardList className="size-4" />}
+                  {aiLoading ? "正在分析会员数据…" : ai ? "重新分析" : "开始会员分析"}
                 </button>
                 {aiError ? (
                   <div className="rounded-2xl border border-[#F1D7C9] bg-[#FFF7F2] px-3.5 py-3 text-[12px] text-[#7A4A3B]">
-                    <p className="font-semibold text-[#A9482F]">AI 分析没有成功</p><p className="mt-1">{aiError}</p>
+                    <p className="font-semibold text-[#A9482F]">会员分析未完成</p><p className="mt-1">{aiError}</p>
                     <button type="button" onClick={() => void generateAnalysis()} className="mt-2 text-[12px] font-semibold text-[#197A3B]">重试</button>
                   </div>
                 ) : null}
@@ -451,8 +451,8 @@ export function LiveMemberDetail({
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Pill tone={ai.priority === "high" ? "coral" : ai.priority === "medium" ? "gold" : "green"}>{ai.priority_label}</Pill>
-                      {ai.segment ? <Pill tone="dark">AI 分层 · {ai.segment}</Pill> : null}
-                      <span className={`text-[10.5px] ${smallMuted}`}>{timeOf(ai.generated_at)} 生成 · {ai.provider}{ai.cached ? " · 缓存" : ""}</span>
+                      {ai.segment ? <Pill tone="dark">会员分层 · {ai.segment}</Pill> : null}
+                      <span className={`text-[10.5px] ${smallMuted}`}>{timeOf(ai.generated_at)} 更新</span>
                     </div>
                     <p className="text-[13px] leading-[1.8] text-[#26352C]">{ai.summary}</p>
                     {ai.reasons?.length ? (
@@ -470,7 +470,7 @@ export function LiveMemberDetail({
                     {ai.follow_up ? (
                       <div className="rounded-2xl bg-[#FFF9EE] px-3.5 py-3">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#8A5A1E]">AI 跟进策略</p>
+                          <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#8A5A1E]">跟进策略</p>
                           <Pill tone={ai.follow_up.should_follow_up === "建议跟进" ? "gold" : ai.follow_up.should_follow_up === "先观察" ? "green" : "neutral"}>{ai.follow_up.should_follow_up || "先观察"}</Pill>
                         </div>
                         <dl className="mt-2.5 space-y-2 text-[12px] leading-relaxed">
@@ -486,7 +486,7 @@ export function LiveMemberDetail({
                             </div>
                           ))}
                         </dl>
-                        <p className="mt-2 text-[10px] leading-relaxed text-[#8A6E42]">由 AI 基于本店真实数据生成；是否跟进先看到店间隔、余额/权益、会员阶段与联系授权，报告只作到店服务参考，不决定是否跟进。</p>
+                        <p className="mt-2 text-[10px] leading-relaxed text-[#8A6E42]">结合本店真实数据整理；是否跟进先看到店间隔、余额/权益、会员阶段与联系授权，体质报告只作到店服务参考，不决定是否跟进。</p>
                       </div>
                     ) : null}
                     {ai.suggested_services?.length ? (
@@ -498,7 +498,7 @@ export function LiveMemberDetail({
                     {script ? (
                       <div className="rounded-2xl border border-[#DCE8DF] bg-white px-3.5 py-3">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#197A3B]">AI 回访参考话术（需服务人员核对后使用）</p>
+                          <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#197A3B]">回访参考话术（需服务人员核对后使用）</p>
                           <button type="button" onClick={() => void copyScript()} className="shrink-0 text-[11px] font-semibold text-[#197A3B]">{copied ? "已复制" : "复制"}</button>
                         </div>
                         <p className="mt-2 text-[12.5px] leading-relaxed text-[#26352C]">{script}</p>
@@ -514,7 +514,7 @@ export function LiveMemberDetail({
                   </div>
                 ) : (!aiLoading ? (
                   <div className="rounded-2xl bg-[#F7F5EF] px-3.5 py-3 text-[11.5px] leading-relaxed text-[#5F6B61]">
-                    点击生成后，AI 会基于本页真实数据分析；结果仅供服务参考，不会自动发送、不会创建任务或修改会员数据。
+                    点击开始分析后，会结合本页真实数据整理；结果仅供服务参考，不会自动发送、不会创建任务或修改会员数据。
                   </div>
                 ) : null)}
               </div>
@@ -645,14 +645,14 @@ export function LiveMemberDetail({
                 ) : null}
               </>
             )}
-            <div className="flex justify-end"><button type="button" onClick={() => setSection("followup")} className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white px-5 text-[12px] font-semibold text-[#197A3B] shadow-[0_8px_22px_rgba(24,45,32,0.06)]">用 AI 解读这份报告 <Bot className="size-4" /></button></div>
+            <div className="flex justify-end"><button type="button" onClick={() => setSection("followup")} className="inline-flex h-11 items-center gap-1.5 rounded-full bg-white px-5 text-[12px] font-semibold text-[#197A3B] shadow-[0_8px_22px_rgba(24,45,32,0.06)]">用会员分析解读这份报告 <ClipboardList className="size-4" /></button></div>
           </>
         ) : null}
 
         <SoftNote tone="gold">
           <span className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5" /> 数据授权与边界</span>
           <br />
-          本页读取范围仅限当前登录员工所属门店的会员；已获顾客同意，本店店长及店员（仅限本店、为服务目的）可查看手机号、完整档案、体质报告与 AI 服务参考，读取与 AI 使用均写审计。AI 结果为服务参考，不是诊断；不得用于营销骚扰、差别定价、推送或转给无关人员。
+          本页读取范围仅限当前登录员工所属门店的会员；已获顾客同意，本店店长及店员（仅限本店、为服务目的）可查看手机号、完整档案、体质报告与会员分析；读取与分析使用均写审计。分析结果为服务参考，不是诊断；不得用于营销骚扰、差别定价、推送或转给无关人员。
         </SoftNote>
 
         <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B7A70]">

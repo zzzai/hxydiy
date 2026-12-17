@@ -145,15 +145,11 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
         prompt = messages[-1]["content"]
         if "question" in prompt:
             return '{"answer":"今日先处理巡检问题，优先跟进高价值会员。","sources":["工作台"],"cautions":[],"data_gaps":[]}', {}
-        if "stage_hint" in prompt:
-            return ('{"headline":"先唤醒高余额会员","summary":"会员分层覆盖全店","segments":['
-                    '{"key":"high_balance","name":"高余额待激活","description":"有储值余额但到店少","member_ids":[1],"priority":"high",'
-                    '"follow_up":{"should_follow_up":"建议跟进","timing":"本周内","channel":"电话或到店","approach":"先问候并了解需求","avoid":"不推高客单、不承诺疗效"},'
-                    '"evidence":"会员1余额27400分、消费5900分"},'
-                    '{"key":"stable","name":"稳定到店","description":"近期到店","member_ids":[],"priority":"medium",'
-                    '"follow_up":{"should_follow_up":"先观察","timing":"下次到店","channel":"到店","approach":"轻问候","avoid":"不打扰"},'
-                    '"evidence":"无"}],'
-                    '"cautions":["仅作参考"],"data_gaps":[],"next_focus":"先看高余额会员"}', {})
+        if '"segments"' in prompt and '"totals"' in prompt:
+            return ('{"headline":"先回访首访高潜会员","summary":"规则分层覆盖全店","segments":['
+                    '{"key":"first_visit_recent","description":"首访后近期回访，确认体验与下次时间","follow_up":{"should_follow_up":"暂不联系","timing":"本周内","channel":"电话或企微","approach":"先问体验再约下次","avoid":"不推高客单"}},'
+                    '{"key":"high_balance_dormant","description":"高余额未到店优先激活","follow_up":{"timing":"本周内","channel":"电话","approach":"核实卡权益","avoid":"不推新卡"}}],'
+                    '"cautions":["仅作参考"],"data_gaps":[],"next_focus":"先回访首访高潜会员"}', {})
         if "tcm_latest" in prompt:
             return '{"segment":"高余额待激活","summary":"会员有储值余额并到店消费，可做轻回访。","priority":"medium","reasons":["有余额","近期有消费"],"next_action":"本周电话回访","suggested_services":["草本泡"],"followup_script":"您好，想了解下上次体验如何？","follow_up":{"should_follow_up":"建议跟进","timing":"本周内","channel":"电话","approach":"先问体验再约下次","avoid":"不推高客单"},"cautions":["非诊断"],"data_gaps":[]}', {}
         return '{"headline":"先跟进高余额会员","summary":"门店会员余额充足","findings":["有储值余额"],"actions":["安排轻回访"],"cautions":["不推高客单"],"data_gaps":[]}', {}
@@ -163,7 +159,7 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
     assert analysis.status_code == 200, analysis.text
     assert analysis.json()["priority_label"] == "可安排跟进"
     assert analysis.json()["followup_script"]
-    assert analysis.json()["segment"] == "高余额待激活"
+    assert analysis.json()["segment"] == "首访高潜"
     assert analysis.json()["follow_up"]["should_follow_up"] == "建议跟进" and analysis.json()["follow_up"]["timing"] == "本周内"
     assert "138" not in json_text(analysis) and "合成会员" not in json_text(analysis)
     advice = client.post(BASE + "/ai/store-advice", headers=header(1), json={"signals": {"issues": 2}})
@@ -174,8 +170,11 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
     assert segments.status_code == 200, segments.text
     seg = segments.json()
     assert seg["total_members"] == 1 and seg["assigned_count"] == 1 and seg["coverage_complete"] is True
-    assert seg["segments"][0]["name"] == "高余额待激活" and seg["segments"][0]["count"] == 1
+    assert seg["segments"][0]["key"] == "first_visit_recent" and seg["segments"][0]["name"] == "首访高潜" and seg["segments"][0]["count"] == 1
+    # Rules decide who/whether to follow up; wording service cannot change that.
     assert seg["segments"][0]["follow_up"]["should_follow_up"] == "建议跟进"
+    assert seg["segments"][0]["follow_up"]["timing"] == "本周内"
+    assert seg["segments"][0]["description"] == "首访后近期回访，确认体验与下次时间" and seg["strategy_enhanced"] is True
     assert client.post(BASE + "/ai/member-segments", headers=header(21), json={}).status_code == 200
     ask = client.post(BASE + "/ai/ask", headers=header(1), json={"question": "今天先做什么？", "signals": {"issues": 2}})
     assert ask.status_code == 200 and ask.json()["answer"]

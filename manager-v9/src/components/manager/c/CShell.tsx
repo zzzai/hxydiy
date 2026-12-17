@@ -5,7 +5,7 @@ import {
   CalendarCheck2,
   LayoutDashboard,
   Leaf,
-  Sparkles,
+  MessageCircle,
   Store,
   Users,
 } from "lucide-react"
@@ -65,10 +65,10 @@ export function CPageHeader({
             <button
               type="button"
               onClick={onAI}
-              aria-label="问 AI"
+        aria-label="门店问答"
               className="grid size-10 place-items-center rounded-full bg-white text-[#0F5132] shadow-[0_4px_14px_rgba(24,55,38,0.08)] transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#197A3B]"
             >
-              <Sparkles className="size-[18px]" />
+          <MessageCircle className="size-[18px]" />
             </button>
           ) : null}
           <button
@@ -118,10 +118,10 @@ export function CDetailHeader({
           <button
             type="button"
             onClick={onAI}
-            aria-label="问 AI"
+        aria-label="门店问答"
             className="grid size-10 place-items-center rounded-full bg-white text-[#0F5132] shadow-[0_4px_14px_rgba(24,55,38,0.08)] transition-transform active:scale-95"
           >
-            <Sparkles className="size-[18px]" />
+          <MessageCircle className="size-[18px]" />
           </button>
         ) : <span className="size-10" aria-hidden="true" />}
       </div>
