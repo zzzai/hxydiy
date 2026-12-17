@@ -60,6 +60,13 @@ export function LiveApp() {
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    try {
+      // Consume the one-shot flag set by the legacy shell before its handoff.
+      // Later departures must keep the existing WeCom session cleanup behaviour.
+      window.sessionStorage.removeItem("hxy_manager_v9_handoff")
+    } catch {
+      // ignore storage access errors
+    }
     if (!isManagerSession()) {
       redirectToLogin()
       setLoading(false)

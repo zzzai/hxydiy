@@ -5,7 +5,7 @@ import { Navigate, BrowserRouter, Routes, Route, useLocation, useNavigate } from
 import { getStaff, getToken } from '../api';
 import { clearStaffSession, getSessionEpoch, isWecomEntryPending, clearDepartingWecomSession, wecomSessionPath, subscribeSessionEpoch } from '../wecomSession';
 import ManagerP0Page from './ManagerP0Page';
-import ManagerV9Entry from './ManagerV9Entry';
+import ManagerV9Entry, { MANAGER_V9_HANDOFF_KEY } from './ManagerV9Entry';
 import { useWorkbenchAccess } from './workbenchAccess';
 import WorkbenchModule from './WorkbenchModule';
 import ManagerRecordingsPage from './ManagerRecordingsPage';
@@ -48,6 +48,13 @@ function TechnicianSessionRoutes() {
   const logout = () => clearStaffSession();
   useEffect(() => {
     const hide = () => {
+      // Internal handoff to the v9 manager app must keep the verified WeCom
+      // session. Without this, pagehide clears it and the new app lands on login.
+      try {
+        if (sessionStorage.getItem(MANAGER_V9_HANDOFF_KEY) === '1') return;
+      } catch {
+        // fall through to the existing departure cleanup
+      }
       restorePath.current = wecomSessionPath();
       flushSync(() => {
         if (!clearDepartingWecomSession(intentionalDesktop.current)) return;
