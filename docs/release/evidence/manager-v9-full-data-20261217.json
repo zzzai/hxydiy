@@ -1,9 +1,9 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-a949991a46fa-1797521619",
-  "source_sha": "a949991a46fa78845dd0d52dea4048d384a0aa24",
-  "previous_release": "server-d6993d21d103-1797521323",
+  "release_id": "server-0405775a3ab1-1797523777",
+  "source_sha": "0405775a3ab1864b49239734674900960ebbe64d",
+  "previous_release": "server-73f8ea9532e8-1797523509",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
@@ -27,7 +27,10 @@
     "server-da3a677766d8-1797498502",
     "server-305ea83d229c-1797521084",
     "server-d6993d21d103-1797521323",
-    "server-a949991a46fa-1797521619"
+    "server-a949991a46fa-1797521619",
+    "server-92bd620bd1ef-1797523244",
+    "server-73f8ea9532e8-1797523509",
+    "server-0405775a3ab1-1797523777"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -554,5 +557,45 @@
     "provider_cached_hidden": true,
     "backend_error_disclaimer_provider_cleaned": true,
     "actual_member_analysis_output_no_ai_words": true
+  },
+  "page_by_page_review": {
+    "report": "output/manager-v9-review-20261217/REVIEW.md",
+    "p0": 0,
+    "console_errors": 0,
+    "ai_words_visible": 0,
+    "p1_fixed": 4,
+    "p2_p3_improved": 10,
+    "external_p1": "supplier gateway unavailable since 2026-12-17 ~14:17 CST; stale reference quote 48 lines/2,883,300 milli/14:17; cart preview/confirm unavailable; real order HXY20261217-2605 PENDING shipments 0",
+    "fixed": [
+      "REV-01..REV-14"
+    ],
+    "tests": "19 passed",
+    "r30_bundle_backup_failed": true
+  },
+  "wecom_in_app_verification": {
+    "at": "2026-12-18 00:18-00:31 CST",
+    "method": "CUA window-level accessibility invoke on logged-in WXWork 1513234 (1280x760); systemInput false; no clipboard/foreground; no writes",
+    "identity": "张震/店长/华富世家店",
+    "pages": [
+      "工作台",
+      "会员",
+      "经营营收",
+      "体质检测",
+      "货品货架",
+      "采购单",
+      "真实采购单详情",
+      "更新供货进度(只读lookup)",
+      "库存盘点",
+      "员工",
+      "我的",
+      "门店问答浮层(未提问)",
+      "日常",
+      "现场",
+      "返回工作台"
+    ],
+    "result": "pass; no blank/crash; supplier outage honestly shown stale reference / PENDING; no duplicate order",
+    "screenshots_dir": "output/wecom-hxydiy-verify-20261218",
+    "report": "WECOM-VERIFY.md",
+    "cua_note": "accessibility tree >1500 elements timed out once on stock/members; page itself fine"
   }
 }

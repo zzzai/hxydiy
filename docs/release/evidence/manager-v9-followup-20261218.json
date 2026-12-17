@@ -1,0 +1,152 @@
+{
+  "schema": "manager-v9-followup-release-evidence@1",
+  "date": "2026-12-18",
+  "release_id": "server-bb4304394649-1797536764",
+  "source_sha": "bb43043946495239bbeec62755c777bc0aca739a",
+  "previous_release": "server-d22a6d067523-1797527741",
+  "release_chain": [
+    "server-d22a6d067523-1797527741",
+    "server-bb4304394649-1797536764"
+  ],
+  "status": "deployed_and_verified",
+  "commits": [
+    {
+      "sha": "d22a6d067523682e450578576f44dfb29b995ac9",
+      "summary": "fix(wecom): preserve verified session when embedded legacy workspace unloads"
+    },
+    {
+      "sha": "716db691e6070a4c81bb27351ca5288bac4ab03b",
+      "summary": "fix(manager-v9): close AI time, legacy link, cart and audit gaps"
+    },
+    {
+      "sha": "bb43043946495239bbeec62755c777bc0aca739a",
+      "summary": "fix(supply): rebase purchase adapter after supplier source update"
+    }
+  ],
+  "changes": {
+    "ai_beijing_time": "manager_ai quota day/prompts/as_of/generated_at use Asia/Shanghai (+08:00); test_ai_quota_uses_beijing_day covers UTC 2026-12-17 23:30 -> Beijing 2026-12-18 07:30",
+    "legacy_workspace_links": "workbench/daily recordings open embedded /technician/store/recordings?legacy=1; new-window uses same path; embedded recordings legacy=1 back returns to /technician/store?legacy=1; default legacy workspace remains /technician/store?legacy=1",
+    "purchase_cart": "only valid quantities counted; blank quantity draft keeps bar with 0 kinds and 请填写采购数量 instead of 待预览价格; removal hides empty bar",
+    "read_audits": "manager_view_today/member_insights/member_profile and followup_view_grant/options/tasks/notice/detail audit with normalized role and store scope; no phone/member name/raw keyword leaked",
+    "supply_adapter_rebase": "cherry-picked eec985b as bb43043: source hashes, regenerated orders/fulfillment patches, runtime dependency check, existing-receipt backup check, atomic update/rollback"
+  },
+  "verification": {
+    "server_tests": {
+      "command": "cd /root/hxy-diy-development/manager-v9-followup-20261218/hxy-server && .venv/bin/python -m pytest tests/test_manager_*.py tests/test_member_followup*.py tests/test_tcm_*.py tests/test_wecom_store_manager*.py -q",
+      "passed": 179,
+      "skipped": 4,
+      "duration_seconds": 24.35,
+      "started_at": "2026-12-17T19:45:17Z",
+      "finished_at": "2026-12-17T19:45:45Z"
+    },
+    "admin_react_tests": {
+      "command": "npx -y node@22 --experimental-strip-types --test tests/*.test.ts",
+      "passed": 344,
+      "failed": 0,
+      "started_at": "2026-12-17T19:45:49Z",
+      "finished_at": "2026-12-17T19:45:55Z"
+    },
+    "supply_py_compile": "passed (backup-check.py, prepare-source.py, release-source.py)",
+    "source_review": "git diff --check and diff d22a6d0..bb43043 reviewed; clean worktree at exact SHA; no unresolved P0/P1",
+    "frontend_build": {
+      "release_workspace": "/root/hxy-diy-20260811/workspaces/server-bb4304394649-1797536764",
+      "node": "v20.19.5",
+      "npm": "11.7.0",
+      "steps": "diy-web and admin-react serial npm ci + build exit 0",
+      "total_seconds": 67.82,
+      "manifest_sha256": "705c6bff40cc0be1894baf5e6be04e051503c7aa78cb3f909004ef958634df26",
+      "build_report_sha256": "1643d1b9c5e32b235ce881d60d93c1f3eb2de48d589d69844abcc46c60dfead2",
+      "source_archive_sha256": "797f892222a49ff877a7d31b11bc941b10e960bbecd9bfbbbfd2a5b92b5ea33a"
+    },
+    "synthetic_browser_check": {
+      "tool": "Playwright + system Chrome, route-mocked APIs, built manager-v9 bundle",
+      "production_calls": false,
+      "checks_passed": 18,
+      "checks_total": 18,
+      "console_errors": 0,
+      "unknown_api_requests": 0,
+      "note": "covers workbench/daily recordings legacy iframe/new-window targets, return to v9, default legacy workspace, cart valid/blank quantity and removal"
+    },
+    "publication": {
+      "acceptance_path": "/root/hxy-diy-20260811/operations/acceptance-server-bb4304394649-1797536764.json",
+      "acceptance_sha256": "7a11c488237ce7d0133d30f3715c70e27eb36b5c81e1dc784345de9ed7473f51",
+      "attempt_receipt": "/root/hxy-diy-20260811/release-records/attempt-server-bb4304394649-1797536764.json",
+      "dispatched_at": "2026-12-17T19:48:21Z",
+      "finished_at": "2026-12-17T19:48:36Z",
+      "pre_deploy_backup": "/root/hxy-diy-20260811/backups/pre-server-bb4304394649-1797536764-20261217T194821Z.dump",
+      "pre_deploy_backup_sha256": "b940b1f7cc2c1ebe2386aec4d4b14c42a3db8523456e1951c2aa15dd8d47473b",
+      "pre_deploy_backup_bytes": 1190110,
+      "installed_manifest_sha256": "4fb24c8514219b25f304a91e4f00dc96c376db331000d236bdfb3a905f5e6a2f",
+      "image_sha256": "c6ec111bfc8f6ef597cdd165d2464ae960471b33ed188c09860a88ab3dbd8b03"
+    },
+    "production": {
+      "health": {
+        "status": 200,
+        "body_has_status_ok": true,
+        "service": "hxy-customer-api",
+        "environment": "production"
+      },
+      "containers": {
+        "api": "Up, diy-api",
+        "db": "Up weeks, healthy, postgres:16-alpine"
+      },
+      "entry_pages": [
+        "/",
+        "/admin/",
+        "/technician/",
+        "/admin/manager-v9/index.html"
+      ],
+      "entry_pages_http_200": true,
+      "entry_cache_control": "no-store, no-cache, must-revalidate",
+      "security_headers_present": true,
+      "public_static_hashes_match_workspace": true,
+      "static_hash_prefixes": {
+        "manager-v9/index.html": "aaff9bdc",
+        "manager-v9/js": "58f5861a",
+        "manager-v9/css": "f529eaa0",
+        "admin/index.html": "5688ec23",
+        "admin/js": "0371a582",
+        "admin/css": "ff0544b1",
+        "customer/index.html": "c78b27a5"
+      },
+      "anonymous_manager_apis": {
+        "checked": 8,
+        "all_status_401": true,
+        "error_code": "AUTHENTICATION_REQUIRED",
+        "body_bytes": 70,
+        "pii_found": false
+      }
+    },
+    "database_fingerprint": {
+      "method": "PostgreSQL REPEATABLE READ READ ONLY per-table to_jsonb row hashes, column metadata hashes, alembic_version; no raw rows exported",
+      "before_release": "server-d22a6d067523-1797527741",
+      "after_release": "server-bb4304394649-1797536764",
+      "tables": 96,
+      "revision_before": "20261204_store_returns",
+      "revision_after": "20261204_store_returns",
+      "before_sha256": "9459887104d1150d0073296c044cdc534837818666bcdd99e2e2cad7babc57e0",
+      "after_sha256": "441b911acd544989339c55e86df330efc88a2a35470d0aa45636457eabdca560",
+      "comparison_passed": true,
+      "changed_old_tables": [],
+      "changed_old_columns": [],
+      "added_tables": [],
+      "removed_tables": [],
+      "raw_customer_records_exported": false
+    },
+    "github_backup": {
+      "code_ref": "refs/heads/codex/backup-release-manager-v9-bb43043-20261218",
+      "code_sha": "bb43043946495239bbeec62755c777bc0aca739a",
+      "docs_ref": "refs/heads/codex/backup-manager-v9-bb43043-20261218",
+      "receipt": "/root/hxy-diy-development/.qa-v9-followup-20261218/github-backup.json",
+      "pending_record": "/root/hxy-diy-20260811/release-records/pending-github-backup-server-bb4304394649-1797536764.json",
+      "non_force": true,
+      "note": "local GCM used from coordinator host; credentials not copied to server; pending record updated to verified only after remote refs and bundles are checked"
+    }
+  },
+  "unchanged_boundaries": [
+    "no real WeCom or phone store on-site acceptance in this round; synthetic browser and HTTP checks do not replace it",
+    "supplier gateway external state unchanged; real purchase order HXY20261217-2605 remains PENDING with no shipments and no duplicate order",
+    "procurement receiving/returns and inspection write flows remain in the legacy full workspace",
+    "finance branch codex/finance-ledger-20261218 and its migrations were not merged or deployed"
+  ]
+}

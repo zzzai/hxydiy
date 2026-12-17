@@ -1,5 +1,27 @@
 # hxy-diy 工作状态
 
+## 2026-12-18 03:48 店长端 v9 遗留修复 + 供应链适配器重基
+
+- 发布：`server-bb4304394649-1797536764`（源 `bb43043946495239bbeec62755c777bc0aca739a`；链 `d22a6d0` 企微内嵌旧版卸载保会话 → `716db69` v9 遗留修复 → `bb43043` supply adapter rebase；前序 `server-d22a6d067523-1797527741`）；health ok；部署前备份 dump + attempt/acceptance/release workspace 保留。
+- v9 修复：AI 北京时间口径（配额日/提示词/as_of/generated_at +08:00，测试含 UTC 12-17 23:30 -> 北京 12-18 07:30）；录音入口在 v9 内嵌 `/technician/store/recordings?legacy=1` 且可返回 v9（新窗口同目标，旧版录音页 `legacy=1` 返回旧版工作台）；采购车有效数量计数、空数量提示“请填写采购数量”不显示“待预览价格”、移除隐藏；today/member-insights/member-profile 与 followup grant/options/tasks/notice/detail 读取审计（不写手机号/会员名/原始关键词）。
+- 供应链：`bb43043` 重基 `deploy/supply/checkout/`（源哈希、补丁重生成、运行时依赖检查、既有回执备份、原子更新/回滚），仅本机校验 `py_compile`/diff review，未触供应商实时接口、未重复下单；真实单 `HXY20261217-2605` 仍 PENDING。
+- 验证：后端 179 passed/4 skipped；admin-react 344 passed；隔离构建成功；合成 Playwright 18/18；发布单次成功；生产 health/容器/入口 no-store/公网静态哈希一致；匿名 8 manager API 全 401；只读 DB 指纹 96 表与 revision 不变。GitHub 备份分支 `codex/backup-release-manager-v9-bb43043-20261218`（code）和 `codex/backup-manager-v9-bb43043-20261218`（docs），回执见 `.qa-v9-followup-20261218/github-backup.json`。边界：合成/HTTP 验证不能替代真实企微/手机门店验收；采购收货/退货/巡检等写操作仍走旧版完整入口；证据 [manager-v9-followup-20261218.json](release/evidence/manager-v9-followup-20261218.json)。
+
+## 2026-12-18 00:31 企微内 hxydiy 验证（CUA）
+
+- 直接操控已登录企业微信窗口（WXWork，1280×760；窗口级 invoke，无系统键鼠/剪贴板；未激活/未改窗口）。企微工作台内嵌 `hxydiy`（荷小悦店长工作台）可用，身份张震/店长/华富世家店。
+- 实测：工作台、会员分层（33=8/2/6/8/5/4，29/4/0，1位双卡）、经营四页、货品三子页、真实采购单 HXY20261217-2605（待供货方确认，无到货批次，更新回执=上次回执）、日常、现场（空闲9/已保留4）、我的、门店问答浮层（未提问）全部打开/操作正常；已返回工作台。
+- 未做写操作（未打开全部写操作、未确认采购/收货/退货、未保存跟进、未提问）；供应商外部不可用如常显示上次参考价/回执暂未更新。
+- 工具侧：大页面无障碍树 >1500 元素读取会超时（会员/库存）；≤1500 正常；页面本身正常。报告 `output/wecom-hxydiy-verify-20261218/WECOM-VERIFY.md` + 17 张企微截图。
+
+## 2026-12-18 00:20 逐页逐功能评审修复
+
+- 版本：`server-92bd620bd1ef-1797523244`（主修复）→ `server-73f8ea9532e8-1797523509`（旧版入口可返回）→ `server-0405775a3ab1-1797523777`（审计+精确文案）；源 `0405775`；health ok。
+- P1 修复：账号→旧版遮挡；问答信号（12项总数+规则分层，重问验证正确）；经营建议持久化+refresh；会员重新分析 refresh + 目录/营收/体质概览审计 + actor_role。
+- P2/P3 修复：工作台真实状态、订单“待供货方确认”、库存48未设规则、会员双卡/滚动、员工null学习、评价持久化回调、旧版入口可返回、采购草稿保护、日常动态total、现场已保留、货架单数。
+- 外部 P1：供应商网关自12/17~14:17不可用；stale参考价48行¥2,883.30；实时购物车不可用；真实单HXY20261217-2605仍PENDING；不能实收/退货；勿重复下单。
+- 验证：19 passed；构建通过；生产逐页 0 error/0 AI 字样；会员33=8/2/6/8/5/4；612核心复购；营收¥1479/19/13；体质12/33；问答正确；审计 `manager_view_member_directory|manager`。截图/报告 `output/manager-v9-review-20261217/`。r30 bundle/GitHub备份失败（deploy成功）；边界见REVIEW.md。
+
 ## 2026-12-17 会员分层重设计 + 全站去 AI 字样
 
 - 发布链：`server-305ea83d229c-1797521084`（规则引擎+新会员页+去AI字样）→ `server-d6993d21d103-1797521323`（去模型润色调用，规则策略即时）→ `server-a949991a46fa-1797521619`（分层卡片嵌套 button 修正）；最新源 `a949991a46fa78845dd0d52dea4048d384a0aa24`，production health ok。
