@@ -1,9 +1,9 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-35a6da881667-1797482462",
-  "source_sha": "35a6da881667228332ccd932da42d0b0a4369ec6",
-  "previous_release": "server-94072be91c9a-1797482240",
+  "release_id": "server-9be6f34dc526-1797483962",
+  "source_sha": "9be6f34dc526d0013afdce2dcb4a61f2c46a9e32",
+  "previous_release": "server-45fb3e385a59-1797483722",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
@@ -14,7 +14,11 @@
     "server-dc220df4edf2-1797479892",
     "server-88d34f4f6278-1797481956",
     "server-94072be91c9a-1797482240",
-    "server-35a6da881667-1797482462"
+    "server-35a6da881667-1797482462",
+    "server-bfd605ab4bf2-1797483066",
+    "server-d0f38f992a65-1797483447",
+    "server-45fb3e385a59-1797483722",
+    "server-9be6f34dc526-1797483962"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -286,6 +290,91 @@
         "external_original_report",
         "store_staff_service_review"
       ]
+    }
+  },
+  "ai_member_segments": {
+    "endpoint": "POST /admin/v2/manager/ai/member-segments",
+    "generation": "DeepSeek over PII-free 33-member portfolio; 4–6 mutually exclusive segments",
+    "server_validation": [
+      "valid same-store member ids only",
+      "no duplicate member ids",
+      "missing members -> 待人工确认",
+      "DNC -> 暂不联系",
+      "counts computed from validated ids",
+      "coverage_complete flag"
+    ],
+    "follow_up_fields": [
+      "should_follow_up",
+      "timing",
+      "channel",
+      "approach",
+      "avoid"
+    ],
+    "production_sample": {
+      "status": 200,
+      "seconds": 21.34,
+      "segments": 6,
+      "assigned": 33,
+      "total": 33,
+      "coverage_complete": true,
+      "names": [
+        [
+          "高余额未到店",
+          8
+        ],
+        [
+          "首次到店·近期可转化",
+          6
+        ],
+        [
+          "高活跃回头客",
+          2
+        ],
+        [
+          "首次到店·待唤醒复访",
+          5
+        ],
+        [
+          "年卡未激活·零消费",
+          8
+        ],
+        [
+          "小额余额未到店",
+          4
+        ]
+      ]
+    },
+    "safety": [
+      "no phone/name sent",
+      "no member label write",
+      "no auto-contact",
+      "DNC non-contact",
+      "audit manager_ai_member_segments"
+    ],
+    "reliability": "reasoning tokens counted in max_tokens; 8000 budget + timeout 120s + one JSON retry after empty/truncated content at 2200–2600 budgets",
+    "ui": {
+      "auto_load": true,
+      "regenerate": true,
+      "filter_by_segment": true,
+      "screenshots": [
+        "20_AI智能分层.png",
+        "21_AI智能分层_筛选.png"
+      ]
+    }
+  },
+  "ai_member_followup_strategy": {
+    "member_612": {
+      "status": 200,
+      "seconds": 8.21,
+      "segment": "复购维护",
+      "should_follow_up": "建议跟进",
+      "timing": "最近到店后7-14天内，避开顾客休息时段",
+      "channel": "门店顾问电话或微信，先确认是否方便联系"
+    },
+    "ui": {
+      "ai_segment_pill": true,
+      "four_strategy_rows": true,
+      "screenshot": "22_AI跟进策略_会员详情.png"
     }
   }
 }

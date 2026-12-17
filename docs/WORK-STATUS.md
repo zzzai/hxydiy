@@ -1,5 +1,14 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 会员 AI 智能分层与 AI 跟进策略
+
+- 发布 `server-bfd605ab4bf2-1797483066`（AI 分层/跟进策略首发）→ `d0f38f9` → `45fb3e3` → `server-9be6f34dc526-1797483962`（源 `9be6f34dc526d0013afdce2dcb4a61f2c46a9e32`）；最新生产 health=ok。
+- 后端：`manager_ai.member_segments`（4–6 互斥分层、成员编号、优先级、证据、每层 follow_up 四策略、next_focus/cautions/gaps）；服务端校验：仅有效本店编号、去重、未覆盖→待人工确认、DNC→暂不联系、人数服务端计算、coverage_complete；无 PII、无标签写入、无自动触达；audit `manager_ai_member_segments`；staff 只读 AI 白名单包含该 POST；空门店安全返回。`member_analysis` 新增 `segment` + `follow_up{should_follow_up,timing,channel,approach,avoid}`（DNC 强制暂不联系、话术为空）。
+- 可靠性：生产排查到 provider `finish_reason=length`、content 仅 249 字（reasoning 5036、completion 2200）与分层 content_len=0（reasoning~6000、completion 2600）；均已改 max_tokens=8000、timeout=120s（`_provider` 对 >=6000 选长超时）、malformed JSON 重试一次。分层实测 200/21.34s、6 层 33/33 完整；612 会员分析 200/8.21s、复购维护 + 建议跟进 + 时机/渠道/做法/不要做完整。
+- 前端：Members 自动加载 AI 分层（缓存 10min）与「重新生成」；分层卡片成员可点入详情、只看本层/分层筛选；MemberDetail 展示 AI 分层 pill + AI 跟进策略四行；部署验证 segments UI、筛选、612 AI 策略，0 console error。截图 `20_AI智能分层.png`、`21_AI智能分层_筛选.png`、`22_AI跟进策略_会员详情.png`；样本 `ai-member-segments-sample.json`。
+- 测试：pytest tests/test_manager_all_data.py + test_tcm_reports_api.py = 19 passed；manager-v9 build 通过。说明：AI 分层名称/组合每次生成可能略有不同，均真实 DeepSeek 输出；规则阶段筛选保留作辅助，不再冒充 AI 分层。
+- 既有边界不变：企微桌面 tile 真机点击受限；GitHub 备份 pending；staff 2/3 过期临时账号，真实技师/店长已验。
+
 ## 2026-12-17 向本店店员开放数据/报告与顾客同意 v3
 
 - 发布 `server-768ab357c220-1797481726` → `88d34f4f6278-1797481956` → `94072be91c9a-1797482240` → `server-35a6da881667-1797482462`（源 `35a6da881667228332ccd932da42d0b0a4369ec6`）。最新 release 包含本店店员数据开放、staff 只读白名单、v9 店员数据视图、技师会话槽入口。

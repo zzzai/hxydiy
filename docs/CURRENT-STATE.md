@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 会员 AI 智能分层与 AI 跟进策略（当前生产）
+
+当前生产 `server-9be6f34dc526-1797483962`（源 `9be6f34dc526d0013afdce2dcb4a61f2c46a9e32`；前序 `bfd605a` 首发 → `d0f38f9` 提示词压缩/解析重试 → `45fb3e3` 分层 8000 预算 → `9be6f34` 会员分析 8000 预算）。新增 `POST /admin/v2/manager/ai/member-segments`：对本店 33 位会员真实组合由 DeepSeek 生成 4–6 个互斥 AI 分层（每层成员编号、优先级、依据、是否跟进/时机/渠道/做法/不要做）；服务端校验覆盖/去重、DNC 强制暂不联系、未覆盖进待人工确认、人数按真实编号计算、不写标签/不自动联系/无手机号姓名。v9 会员页新增「AI 智能分层与 AI 跟进策略」（自动加载+重新生成+只看本层/AI 分层筛选）；会员详情 AI 分析新增 `segment` 与 `follow_up` 四行策略。生产实测分层 200/21.3s、6 层覆盖 33/33（高余额未到店 8、首访近期可转化 6、高活跃回头客 2、首访待唤醒 5、年卡未激活 8、小额余额未到店 4）；612 会员分析 200/8.2s、segment=复购维护、建议跟进 + 完整四行；UI 0 console error。模型 reasoning 计入 max_tokens，之前 2600/2200 导致 finish_reason=length 空/截断，已升 8000+timeout120+JSON 重试一次修正。staff 白名单包含 member-segments，店员视图同样可用；无管理写权限。测试 manager/TCM 19 passed；截图 `20_AI智能分层.png`、`21_AI智能分层_筛选.png`、`22_AI跟进策略_会员详情.png`；样本 `ai-member-segments-sample.json`。[证据](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 店长端数据/报告向本店全体店员开放（当前生产）
 
 按用户“顾客都同意。向店员开放”：当前生产 `server-35a6da881667-1797482462`（源 `35a6da881667228332ccd932da42d0b0a4369ec6`，前序 `94072be` 技师会话入口）。`manager_records` 全量数据/AI 路由改为本店 manager/staff/technician 均可访问（`_require_store_data_reader`；store_id 只取会话、跨店 404）；staff 角色只读白名单增加 member-data/revenue/wellness GET 与 AI 参考 POST，管理写端点仍拒绝。v9 对技师/店员只呈现会员目录、会员档案、TCM 13/14 风险与 AI 会员/问 AI，无管理页与写工作台；技师手机端「我的」新增“会员档案与检测报告（已获顾客同意）” → `/technician/members` → StaffV9Entry 会话交接；桌面中台顶栏新增“会员档案”。生产实测：真实 technician 4（store1）directory 200、跨店 612 404、daily 403；manager 5 directory 200、daily 200；技师会话槽→v9 实测成功（612 全档案/手机号/¥274/13 项风险/账户“技师”/无写操作，0 console error）。staff 2/3 为过期临时账号，staff 角色由合成+白名单测试覆盖。顾客 TCM 同意文案升至 `tcm-report-access-v3-store-staff`（含店长/店员服务目的查看+AI 参考+审计），兼容 v2/v3，现有 22 条 active v2 继续有效、未批量改写；按用户确认顾客都同意。[证据](release/evidence/manager-v9-full-data-20261217.json)。
