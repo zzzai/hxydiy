@@ -315,6 +315,17 @@ export type ApiPurchase = {
   can_retry?: boolean
   local_receiving?: Record<string, unknown>
 }
+export type ApiPurchasePrices = {
+  store_id: number
+  as_of?: string | null
+  generated_at: string
+  cached: boolean
+  reference_qty: number
+  quote: { total_milli: number; lines: ApiPurchasePriceLine[]; warnings: string[] } | null
+  message?: string | null
+  unavailable?: boolean
+  note?: string
+}
 export type ApiInventoryRow = {
   code: string
   rule?: unknown
@@ -710,6 +721,7 @@ export const managerApi = {
     apiPost<ApiPurchase>("/admin/v2/manager/supply/purchases/preview", payload),
   purchaseConfirm: (requestId: string, payload: { store_id: number; confirmed: true; quote_id: string }) =>
     apiPost<ApiPurchase>(`/admin/v2/manager/supply/purchases/${encodeURIComponent(requestId)}/confirm`, payload),
+  purchasePrices: () => apiGet<ApiPurchasePrices>("/admin/v2/manager/supply/purchases/price-list"),
   positions: () => apiGet<ApiPositionMap>("/admin/live-service-position-map"),
   feedback: () => apiGet<ApiFeedback>("/admin/v2/feedback", { limit: 10 }),
   profile: (memberId: string | number) => apiGet<ApiMemberProfile>(`/admin/v2/manager/member-profile/${encodeURIComponent(String(memberId))}`),

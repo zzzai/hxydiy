@@ -2,8 +2,8 @@ import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, File
 import { useEffect, useMemo, useState } from "react"
 
 import { CPageHeader, CSection, CTabs, Pill } from "@/components/manager/c/CShell"
-import { managerApi, type ApiAiStoreAdvice, type ApiDaily, type ApiInsights, type ApiInventory, type ApiInventoryRow, type ApiRevenueOverview, type ApiShelf, type ApiSignals, type ApiSupplyOrder, type ApiTeam, type ApiToday, type ApiWellnessOverview, type ApiWorkbench } from "../api"
-import { PurchaseCartBar, PurchaseCartSheet, usePurchaseCart } from "../PurchaseCart"
+import { managerApi, type ApiAiStoreAdvice, type ApiDaily, type ApiInsights, type ApiInventory, type ApiInventoryRow, type ApiPurchasePrices, type ApiRevenueOverview, type ApiShelf, type ApiSignals, type ApiSupplyOrder, type ApiTeam, type ApiToday, type ApiWellnessOverview, type ApiWorkbench } from "../api"
+import { milliMoney, PurchaseCartBar, PurchaseCartSheet, usePurchaseCart } from "../PurchaseCart"
 import { cnDate, dayOf, EmptyState, ErrorState, LegacyLink, money, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
 
 type BusinessTab = "revenue" | "wellness" | "goods" | "staff"
@@ -472,7 +472,31 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
   const [sub, setSub] = useState<GoodsTab>("shelf")
   const [category, setCategory] = useState("全部")
   const [productQuery, setProductQuery] = useState("")
+  const [priceList, setPriceList] = useState<ApiPurchasePrices | null>(null)
+  const [priceLoading, setPriceLoading] = useState(false)
+  const [priceError, setPriceError] = useState("")
+  const [priceRefreshKey, setPriceRefreshKey] = useState(0)
+  useEffect(() => {
+    let alive = true
+    setPriceLoading(true)
+    setPriceError("")
+    managerApi.purchasePrices()
+      .then((data) => {
+        if (alive) setPriceList(data)
+      })
+      .catch((error: unknown) => {
+        if (alive) setPriceError(error instanceof Error ? error.message : "货架参考价暂未取到")
+      })
+      .finally(() => {
+        if (alive) setPriceLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [priceRefreshKey])
   const products = shelf?.products ?? []
+  const priceByCode = useMemo(() => new Map((priceList?.quote?.lines ?? []).map((line) => [line.code, line])), [priceList])
+  const priceWarnings = priceList?.quote?.warnings ?? []
   const categories = useMemo(() => ["全部", ...Array.from(new Set(products.map((product) => product.category || "未分类")))], [products])
   const normalizedProductQuery = productQuery.trim().toLowerCase()
   const matchedProducts = normalizedProductQuery
@@ -517,7 +541,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                 {Math.max(0, categories.length - 1)} 个分类 · 真实商品图与规格 · 目录更新于 {timeOf(shelf?.as_of)} · 采购单 {orderList.length} 张{pendingCount ? ` · 在途/待核 ${pendingCount} 个货号` : ""}
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-2 text-[10.5px]">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-white/85"><Sparkles className="size-3.5 text-[#F4D8A5]" /> 按货架挑选 · 加入采购车 · 预览后确认下单</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-white/85"><Sparkles className="size-3.5 text-[#F4D8A5]" /> 参考价实时询价 · 加入采购车 · 确认下单</span>
                 {shelf?.stale ? <Pill tone="gold">供货资料更新延迟</Pill> : null}
               </div>
             </div>
@@ -552,6 +576,23 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#EFE2CB] bg-[#FFF9EE] px-3.5 py-2.5 text-[10.5px] leading-relaxed text-[#7B5B2B]">
+            <span className="min-w-0 flex-1">
+              {priceLoading && !priceList ? (
+                <span className="inline-flex items-center gap-1.5"><LoaderCircle className="size-3.5 animate-spin text-[#8A5A1E]" /> 正在向供货方实时询价 {products.length} 款商品…</span>
+              ) : priceError && !priceList ? (
+                <>货架参考价暂未取到：{priceError}。不影响加入采购车，采购车会实时报价。</>
+              ) : priceList?.quote ? (
+                <>真实供货参考价（按 <b>1 单位</b> 实时询价）· {priceList.cached ? "缓存" : "刚刚"} {timeOf(priceList.generated_at)} 生成{priceWarnings.length ? ` · ${priceWarnings.length} 款供货仓库存不足` : ""} · 最终以采购车报价为准</>
+              ) : (
+                <>{priceList?.message || "货架参考价暂未取到；价格以采购车实时报价为准。"}</>
+              )}
+            </span>
+            <button type="button" disabled={priceLoading} onClick={() => setPriceRefreshKey((key) => key + 1)} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-white px-3 text-[10.5px] font-semibold text-[#197A3B] shadow-[0_4px_12px_rgba(24,45,32,0.06)] disabled:opacity-55">
+              {priceLoading ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} 刷新价格
+            </button>
+          </div>
+
           {shownProducts.length ? (
             <div className="space-y-4">
               {shelfCategories.map((cat) => {
@@ -572,7 +613,10 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                       <span className="shrink-0 rounded-full bg-white/70 px-2.5 py-1 text-[9.5px] font-semibold tracking-[0.08em] text-[#8A5A1E]">货架</span>
                     </div>
                     <div className="relative grid grid-cols-2 gap-x-2.5 gap-y-3 min-[460px]:grid-cols-3">
-                      {shelfProducts.map((product) => (
+                      {shelfProducts.map((product) => {
+                        const priceLine = priceByCode.get(product.code)
+                        const stockWarning = priceWarnings.find((warning) => warning.startsWith(product.name))
+                        return (
                         <article key={product.code} className="group flex min-w-0 flex-col overflow-hidden rounded-[22px] bg-white shadow-[0_9px_20px_rgba(74,54,25,0.10)] ring-1 ring-[#F0E6D4] transition-transform duration-200 active:scale-[0.985]">
                           <div className="relative m-1.5 mb-0 aspect-square overflow-hidden rounded-[17px] bg-gradient-to-br from-[#FAF7F0] via-[#F5EFE4] to-[#EEE5D5]">
                             {product.image ? (
@@ -581,6 +625,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                               <span className="absolute inset-0 grid place-items-center text-[#B6A588]"><Package className="size-9" strokeWidth={1.2} /></span>
                             )}
                             <span className="absolute left-2 top-2 rounded-full bg-white/85 px-2 py-0.5 text-[9px] font-medium text-[#7B5B2B] shadow-[0_2px_6px_rgba(80,55,20,0.10)] backdrop-blur">{product.unit}</span>
+                            {stockWarning ? <span className="absolute bottom-2 left-2 rounded-full bg-[#FFF3D6] px-1.5 py-0.5 text-[8.5px] font-semibold text-[#8A5A1E] shadow-[0_2px_6px_rgba(80,55,20,0.10)]">库存不足</span> : null}
                             {Number(cart.quantities[product.code] || 0) > 0 ? (
                               <span className="absolute right-2 top-2 grid h-5 min-w-5 place-items-center rounded-full bg-[#0F5132] px-1.5 text-[9.5px] font-bold text-white shadow-[0_3px_8px_rgba(15,81,50,0.28)]">×{cart.quantities[product.code]}</span>
                             ) : null}
@@ -589,6 +634,18 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                           <div className="flex flex-1 flex-col px-3 pb-3 pt-2.5">
                             <h3 className="line-clamp-2 min-h-[35px] text-[12.5px] font-semibold leading-[1.38] text-[#243027]">{product.name}</h3>
                             <p className="mt-1 truncate text-[10px] text-[#7A6A52]" title={product.spec || undefined}>{product.spec || "规格以包装为准"}</p>
+                            <div className="mt-1.5 flex items-baseline gap-1">
+                              {priceLine ? (
+                                <>
+                                  <span className="text-[16px] font-semibold leading-none tabular-nums text-[#B4511F]">{milliMoney(priceLine.unit_price_milli)}</span>
+                                  <span className="text-[9px] text-[#8A765A]">/{priceLine.unit || product.unit} · 参考</span>
+                                </>
+                              ) : priceLoading ? (
+                                <span className="text-[9.5px] text-[#8A765A]">询价中…</span>
+                              ) : (
+                                <span className="text-[9.5px] text-[#8A765A]">价格以实时报价为准</span>
+                              )}
+                            </div>
                             <div className="mt-auto flex items-center justify-between gap-1 border-t border-[#F4EDE0] pt-2 text-[9px] text-[#8A7D68]">
                               <span className="truncate">{product.code}</span><span className="shrink-0">{product.unit}</span>
                             </div>
@@ -602,7 +659,8 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                             </button>
                           </div>
                         </article>
-                      ))}
+                        )
+                      })}
                     </div>
                     <div className="pointer-events-none relative mt-4 h-2.5 rounded-full bg-gradient-to-r from-[#C9A06A] via-[#F0D8B0] to-[#C89E68] shadow-[0_5px_9px_rgba(90,63,28,0.22)]">
                       <span className="absolute -top-1 left-6 h-1 w-16 rounded-full bg-white/50 blur-[1px]" />

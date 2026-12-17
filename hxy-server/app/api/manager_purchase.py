@@ -1,6 +1,7 @@
 """Store-manager purchase carts, explicit confirmation and recovery by original request ID."""
 from datetime import UTC, datetime
-from uuid import UUID
+from time import monotonic
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy import select
@@ -13,6 +14,9 @@ from app.models import Store
 from app.models.manager_purchase import ManagerPurchaseRequest as Purchase
 from app.services import manager_purchase as supply
 from app.services.manager_supply_snapshot import STORE_MAP
+
+_PRICE_CACHE: dict[int, tuple[float, dict]] = {}
+_PRICE_TTL = 600
 
 
 def scope(request: Request, response: Response, authorization: str | None = Header(None), db: Session = Depends(get_db)):
@@ -141,6 +145,70 @@ def by_order(order_no: str, actor=Depends(scope), db: Session = Depends(get_db))
     row = db.scalar(select(Purchase).where(Purchase.store_id == actor[1], Purchase.status == "ordered",
                     Purchase.receipt["order_no"].as_string() == order_no).with_for_update())
     return {"purchase": with_receiving(db, lookup(db, row, actor)) if row else None}
+
+
+@router.get("/price-list")
+def price_list(actor=Depends(scope), db: Session = Depends(get_db)):
+    """Real supplier unit prices for the current shelf (1 sales unit per SKU).
+
+    The supplier protocol has no bulk catalogue-price action; a bulk preview is
+    the only real price source. We back it with a per-store 10-minute cache and
+    a deterministic request id (per staff + hour + catalogue) so normal page
+    loads do not create endless quotes. This is a reference only — the cart's
+    own preview quote remains the amount that is confirmed.
+    """
+    from app.api.manager_supply import shelf_for_store
+
+    store_id = actor[1]
+    cached = _PRICE_CACHE.get(store_id)
+    if cached and monotonic() - cached[0] < _PRICE_TTL:
+        return {**cached[1], "cached": True}
+    store = db.get(Store, store_id)
+    if store is None:
+        raise HTTPException(404, "门店不存在")
+    shelf = shelf_for_store(store)
+    products = shelf.get("products") or []
+    if not shelf.get("available") or not products:
+        raise HTTPException(503, "供货目录暂不可用，无法获取实时报价")
+    codes = sorted(product["code"] for product in products)
+    slot = datetime.now(UTC).strftime("%Y%m%d%H")
+    request_id = uuid5(NAMESPACE_URL, f"hxy/price-list/{actor[2]}/{actor[0]}/{slot}/" + ",".join(codes))
+    try:
+        body = supply.Preview(
+            store_id=store_id,
+            request_id=request_id,
+            items=[supply.Item(code=product["code"], qty=1) for product in products],
+        )
+        result = preview(body, actor, db)
+    except HTTPException as error:
+        if error.status_code == 409:
+            # Catalogue changed within the same hour: do not reuse the old quote row.
+            request_id = uuid5(NAMESPACE_URL, f"hxy/price-list/{actor[2]}/{actor[0]}/{slot}/" + ",".join(codes) + "/retry")
+            body = supply.Preview(
+                store_id=store_id, request_id=request_id,
+                items=[supply.Item(code=product["code"], qty=1) for product in products],
+            )
+            result = preview(body, actor, db)
+        else:
+            raise
+    quote = result.get("quote")
+    public_quote = None
+    if isinstance(quote, dict):
+        public_quote = {key: value for key, value in quote.items() if key != "id"}
+    data = {
+        "store_id": store_id,
+        "as_of": shelf.get("as_of"),
+        "generated_at": datetime.now(UTC).isoformat(),
+        "cached": False,
+        "reference_qty": 1,
+        "quote": public_quote,
+        "message": result.get("message"),
+        "unavailable": public_quote is None,
+        "note": "按每款 1 个销售单位向供货方实时询价，仅作货架参考；最终单价、起订、库存与合计以采购车实时报价和供货回执为准。",
+    }
+    if public_quote is not None:
+        _PRICE_CACHE[store_id] = (monotonic(), data)
+    return data
 
 
 @router.get("/{request_id}")
