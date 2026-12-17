@@ -225,8 +225,20 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
         )},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
     ]
-    content, usage = _call(messages, max_tokens=2200)
-    data = _parse_json(content)
+    data: dict | None = None
+    usage: dict = {}
+    for attempt in range(2):
+        # Provider reasoning tokens count toward max_tokens; with the strategy
+        # fields added, 2200 truncated after ~5000 reasoning tokens (empty/short
+        # content, finish_reason=length). 8000 covers reasoning + full JSON.
+        content, usage = _call(messages, max_tokens=8000)
+        try:
+            data = _parse_json(content)
+            break
+        except ManagerAIError:
+            if attempt == 1:
+                raise
+    assert data is not None
     priority = data.get("priority") if data.get("priority") in ("high", "medium", "low") else "medium"
     result = {
         "member_id": member_id,
