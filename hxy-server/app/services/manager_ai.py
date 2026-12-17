@@ -43,7 +43,11 @@ class ManagerAIError(RuntimeError):
 def _provider(max_tokens: int = 1400) -> LearningAIProvider:
     if not settings.learning_ai_ready:
         raise ManagerAIError("MANAGER_AI_DISABLED", "门店 AI 分析暂未启用", 503)
-    return LearningAIProvider(max_tokens=max_tokens, timeout=45.0)
+    # Segmentation over the full member portfolio needs a larger reasoning +
+    # output budget; the provider counts reasoning tokens in max_tokens, so the
+    # default 2600 produced finish_reason=length with empty content in testing.
+    timeout = 120.0 if max_tokens >= 6000 else 45.0
+    return LearningAIProvider(max_tokens=max_tokens, timeout=timeout)
 
 
 def _check_quota(staff_id: int) -> None:
@@ -322,7 +326,7 @@ def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> 
     data: dict | None = None
     usage: dict = {}
     for attempt in range(2):
-        content, usage = _call(messages, max_tokens=2600)
+        content, usage = _call(messages, max_tokens=8000)
         try:
             data = _parse_json(content)
             break
