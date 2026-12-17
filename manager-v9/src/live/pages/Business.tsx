@@ -1,8 +1,9 @@
-import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, FileHeart, GraduationCap, HeartPulse, LoaderCircle, Package, Receipt, RefreshCw, Search, ShieldAlert, ShoppingBag, Sparkles, Truck, Users } from "lucide-react"
+import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, FileHeart, GraduationCap, HeartPulse, LoaderCircle, Package, Plus, Receipt, RefreshCw, Search, ShieldAlert, ShoppingBag, Sparkles, Truck, Users } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
 import { CPageHeader, CSection, CTabs, Pill } from "@/components/manager/c/CShell"
 import { managerApi, type ApiAiStoreAdvice, type ApiDaily, type ApiInsights, type ApiInventory, type ApiInventoryRow, type ApiRevenueOverview, type ApiShelf, type ApiSignals, type ApiSupplyOrder, type ApiTeam, type ApiToday, type ApiWellnessOverview, type ApiWorkbench } from "../api"
+import { PurchaseCartBar, PurchaseCartSheet, usePurchaseCart } from "../PurchaseCart"
 import { cnDate, dayOf, EmptyState, ErrorState, LegacyLink, money, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
 
 type BusinessTab = "revenue" | "wellness" | "goods" | "staff"
@@ -155,7 +156,7 @@ export function LiveBusiness({
             onOpenMember={onOpenMember}
           />
         ) : null}
-        {tab === "goods" ? <GoodsTab shelf={shelf} inventory={inventory} orders={orders} /> : null}
+        {tab === "goods" ? <GoodsTab shelf={shelf} inventory={inventory} orders={orders} storeId={today?.store_id} storeName={today?.store_name} /> : null}
         {tab === "staff" ? <StaffTab team={team} daily={daily} /> : null}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#6B7A70]">
           <span className="inline-flex items-center gap-1.5"><Clock3 className="size-3.5" /> 数据截至 {timeOf(today?.as_of, false)} · 本店实时接口</span>
@@ -466,7 +467,8 @@ function WellnessTab({
   )
 }
 
-function GoodsTab({ shelf, inventory, orders, }: { shelf?: ApiShelf; inventory?: ApiInventory; orders?: ApiSupplyOrder[] }) {
+function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: ApiShelf; inventory?: ApiInventory; orders?: ApiSupplyOrder[]; storeId?: number | string; storeName?: string }) {
+  const cart = usePurchaseCart(storeId)
   const [sub, setSub] = useState<GoodsTab>("shelf")
   const [category, setCategory] = useState("全部")
   const [productQuery, setProductQuery] = useState("")
@@ -515,7 +517,7 @@ function GoodsTab({ shelf, inventory, orders, }: { shelf?: ApiShelf; inventory?:
                 {Math.max(0, categories.length - 1)} 个分类 · 真实商品图与规格 · 目录更新于 {timeOf(shelf?.as_of)} · 采购单 {orderList.length} 张{pendingCount ? ` · 在途/待核 ${pendingCount} 个货号` : ""}
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-2 text-[10.5px]">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-white/85"><Sparkles className="size-3.5 text-[#F4D8A5]" /> 按货架挑选 · 图片/规格来自接口</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-3 py-1.5 text-white/85"><Sparkles className="size-3.5 text-[#F4D8A5]" /> 按货架挑选 · 加入采购车 · 预览后确认下单</span>
                 {shelf?.stale ? <Pill tone="gold">供货资料更新延迟</Pill> : null}
               </div>
             </div>
@@ -579,6 +581,9 @@ function GoodsTab({ shelf, inventory, orders, }: { shelf?: ApiShelf; inventory?:
                               <span className="absolute inset-0 grid place-items-center text-[#B6A588]"><Package className="size-9" strokeWidth={1.2} /></span>
                             )}
                             <span className="absolute left-2 top-2 rounded-full bg-white/85 px-2 py-0.5 text-[9px] font-medium text-[#7B5B2B] shadow-[0_2px_6px_rgba(80,55,20,0.10)] backdrop-blur">{product.unit}</span>
+                            {Number(cart.quantities[product.code] || 0) > 0 ? (
+                              <span className="absolute right-2 top-2 grid h-5 min-w-5 place-items-center rounded-full bg-[#0F5132] px-1.5 text-[9.5px] font-bold text-white shadow-[0_3px_8px_rgba(15,81,50,0.28)]">×{cart.quantities[product.code]}</span>
+                            ) : null}
                             <span className="absolute bottom-2 right-2 rounded-full bg-white/80 px-1.5 py-0.5 text-[8.5px] tabular-nums text-[#8A765A] backdrop-blur">{product.code.replace(/^HXY-/, "")}</span>
                           </div>
                           <div className="flex flex-1 flex-col px-3 pb-3 pt-2.5">
@@ -587,6 +592,14 @@ function GoodsTab({ shelf, inventory, orders, }: { shelf?: ApiShelf; inventory?:
                             <div className="mt-auto flex items-center justify-between gap-1 border-t border-[#F4EDE0] pt-2 text-[9px] text-[#8A7D68]">
                               <span className="truncate">{product.code}</span><span className="shrink-0">{product.unit}</span>
                             </div>
+                            <button
+                              type="button"
+                              disabled={cart.locked || cart.busy}
+                              onClick={() => cart.add(product.code)}
+                              className="mt-2 inline-flex h-8 w-full items-center justify-center gap-1 rounded-full bg-[#0F5132] px-2 text-[10.5px] font-semibold text-white shadow-[0_6px_14px_rgba(15,81,50,0.18)] transition-transform active:scale-[0.97] disabled:bg-[#B8C5BC] disabled:shadow-none"
+                            >
+                              <Plus className="size-3.5" /> {cart.locked ? "采购单处理中" : Number(cart.quantities[product.code] || 0) > 0 ? `已加 ${cart.quantities[product.code]} · 再加` : "加入采购车"}
+                            </button>
                           </div>
                         </article>
                       ))}
@@ -603,9 +616,11 @@ function GoodsTab({ shelf, inventory, orders, }: { shelf?: ApiShelf; inventory?:
             <EmptyState icon={<Package className="size-5" />} title={normalizedProductQuery ? "货架上没有匹配的商品" : "当前分类暂无商品"} description={normalizedProductQuery ? "换一个名称、编号或规格搜索，或清空搜索查看全部货架。" : "切换分类查看本店供货目录。"} />
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className={`max-w-[280px] text-[11px] leading-relaxed ${smallMuted}`}>货架展示真实商品图/名称/规格/单位；价格、起订量、采购车与下单请从旧版采购货架完成，不在新 UI 虚构价格。</p>
-            <LegacyLink label="去旧版采购 / 下单" />
+            <p className={`max-w-[280px] text-[11px] leading-relaxed ${smallMuted}`}>点击商品「加入采购车」→ 在采购车预览实时供货价 → 明确确认下单；金额以实时报价为准，不虚构价格。收货/退货仍在旧版采购单完成。</p>
+            <LegacyLink label="去旧版采购单 / 收货" />
           </div>
+          <PurchaseCartBar cart={cart} />
+          <PurchaseCartSheet cart={cart} products={products} storeName={storeName} />
         </>
       ) : null}
 

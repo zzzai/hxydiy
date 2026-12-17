@@ -292,6 +292,29 @@ export type ApiShelf = {
   orders: ApiSupplyOrder[]
   warehouse_returns?: unknown
 }
+export type ApiPurchaseItem = { code: string; qty: number }
+export type ApiPurchasePriceLine = ApiPurchaseItem & { name: string; unit: string; unit_price_milli: number; amount_milli: number }
+export type ApiPurchaseQuote = { id: string; total_milli: number; lines: ApiPurchasePriceLine[]; warnings: string[] }
+export type ApiPurchaseReceipt = {
+  order_no?: string
+  total_milli?: number
+  message?: string
+  source_status?: string
+  source_updated_at?: string
+  shipments?: unknown[]
+  [key: string]: unknown
+}
+export type ApiPurchase = {
+  store_id: number
+  request_id: string
+  status: "draft" | "quoted" | "pending" | "ordered" | "rejected" | string
+  items: ApiPurchaseItem[]
+  quote: ApiPurchaseQuote | null
+  receipt: ApiPurchaseReceipt | null
+  message?: string | null
+  can_retry?: boolean
+  local_receiving?: Record<string, unknown>
+}
 export type ApiInventoryRow = {
   code: string
   rule?: unknown
@@ -681,6 +704,12 @@ export const managerApi = {
   shelf: () => apiGet<ApiShelf>("/admin/v2/manager/supply/shelf"),
   inventory: () => apiGet<ApiInventory>("/admin/v2/manager/supply/inventory"),
   orders: () => apiGet<{ orders: ApiSupplyOrder[]; more?: boolean }>("/admin/v2/manager/supply/purchases/orders"),
+  purchaseCurrent: () => apiGet<{ purchase: ApiPurchase | null }>("/admin/v2/manager/supply/purchases/current"),
+  purchaseReceipt: (requestId: string) => apiGet<ApiPurchase>(`/admin/v2/manager/supply/purchases/${encodeURIComponent(requestId)}`),
+  purchasePreview: (payload: { store_id: number; request_id: string; items: Array<{ code: string; qty: number }> }) =>
+    apiPost<ApiPurchase>("/admin/v2/manager/supply/purchases/preview", payload),
+  purchaseConfirm: (requestId: string, payload: { store_id: number; confirmed: true; quote_id: string }) =>
+    apiPost<ApiPurchase>(`/admin/v2/manager/supply/purchases/${encodeURIComponent(requestId)}/confirm`, payload),
   positions: () => apiGet<ApiPositionMap>("/admin/live-service-position-map"),
   feedback: () => apiGet<ApiFeedback>("/admin/v2/feedback", { limit: 10 }),
   profile: (memberId: string | number) => apiGet<ApiMemberProfile>(`/admin/v2/manager/member-profile/${encodeURIComponent(String(memberId))}`),
