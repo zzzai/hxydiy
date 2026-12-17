@@ -6,6 +6,7 @@ import { getStaff, getToken } from '../api';
 import { clearStaffSession, getSessionEpoch, isWecomEntryPending, clearDepartingWecomSession, wecomSessionPath, subscribeSessionEpoch } from '../wecomSession';
 import ManagerP0Page from './ManagerP0Page';
 import ManagerV9Entry, { MANAGER_V9_HANDOFF_KEY } from './ManagerV9Entry';
+import StaffV9Entry from './StaffV9Entry';
 import { useWorkbenchAccess } from './workbenchAccess';
 import WorkbenchModule from './WorkbenchModule';
 import ManagerRecordingsPage from './ManagerRecordingsPage';
@@ -41,7 +42,6 @@ function TechnicianSessionRoutes() {
   const technicianId = staff?.technician_id;
   const hasTechnician = Number.isInteger(technicianId) && Number(technicianId) > 0;
   const manager = isMobileManager(staff);
-  const storeDataAllowed = manager || staff?.role === 'technician';
   const loggedIn = !!getToken() && (staff?.role === 'technician' || manager);
   const workbenchAccess = useWorkbenchAccess(loggedIn && !suspended && !isWecomEntryPending() ? staff?.id : undefined, staff?.store_id, epoch);
   const managerPath = location.pathname === '/store' || location.pathname.startsWith('/store/');
@@ -107,9 +107,7 @@ function TechnicianSessionRoutes() {
           <Routes>
             <Route path="store" element={manager ? (legacyManagerEntry
               ? <ManagerP0Page workbenchAccess={workbenchAccess} learningEnabled={learningEnabled} />
-              : <ManagerV9Entry />) : storeDataAllowed ? (legacyManagerEntry
-                ? <Navigate to="/today" replace />
-                : <ManagerV9Entry />) : <Navigate to="/store/login" replace />} />
+              : <ManagerV9Entry />) : <Navigate to="/store/login" replace />} />
             <Route path="store/recordings" element={manager ? <ManagerRecordingsPage /> : <Navigate to="/store/login" replace />} />
             {manager && <>
               {learningEnabled && <Route path="store/learning" element={<LearningLive trainingEnabled={workbenchAccess.value?.training} />} />}
@@ -118,6 +116,7 @@ function TechnicianSessionRoutes() {
               <Route path="store/followups" element={<WorkbenchModule manager feature="followups" access={workbenchAccess}/>} />
             </>}
             {(!manager || hasTechnician) && <>
+              <Route path="members" element={<StaffV9Entry />} />
               <Route path="today" element={<TechnicianWorkbenchToday learningEnabled={learningEnabled} access={workbenchAccess} />} />
               <Route path="customers" element={<WorkbenchModule feature="feedback" access={workbenchAccess}/>} />
               <Route path="followups" element={<WorkbenchModule feature="followups" access={workbenchAccess}/>} />

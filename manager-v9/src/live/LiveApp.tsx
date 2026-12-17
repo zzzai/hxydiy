@@ -325,10 +325,15 @@ export function LiveApp() {
                     window.localStorage.removeItem("hxy_admin_token")
                     window.localStorage.removeItem("hxy_admin_staff")
                     window.localStorage.removeItem("hxy_staff_auth_method")
+                    if (staff?.role === "technician") {
+                      window.localStorage.removeItem("hxy_technician_token")
+                      window.localStorage.removeItem("hxy_technician_staff")
+                      window.localStorage.removeItem("hxy_technician_auth_method")
+                    }
                   } catch {
                     // ignore
                   }
-                  window.location.replace("/technician/store/login")
+                  window.location.replace(staff?.role === "technician" ? "/technician/login" : staff?.role === "staff" ? "/admin/#/login" : "/technician/store/login")
                 }}
                 className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-white text-[13px] font-medium text-[#A9482F]"
               >
