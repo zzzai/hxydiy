@@ -272,7 +272,7 @@ export function LiveApp() {
             <div className="mt-4 rounded-[22px] bg-white p-4">
               <p className="text-[15px] font-semibold">{staffName} · 店长</p>
               <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B7A70]">
-                {shortStoreName(boot.today?.store_name)} · 会员端与顾客报告不作为店长权限复用。
+                {shortStoreName(boot.today?.store_name)} · 本店全量数据与报告已按店长授权开放；读取与 AI 使用留审计。
               </p>
             </div>
             <div className="mt-4 space-y-2.5">
@@ -299,7 +299,7 @@ export function LiveApp() {
             </div>
             <p className="mt-4 flex items-start gap-1.5 px-1 text-[10.5px] leading-relaxed text-[#6B7A70]">
               <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-              新版店长端展示本店实时接口；财务、健康报告与 AI 判断在本期未开放的页面不展示演示数据。
+              新版已开放本店全量数据、体质检测报告与 AI 分析；巡检拍照/复核、回访提交、采购/盘点等写操作请使用「旧版完整功能」。
             </p>
           </div>
         </div>
