@@ -59,6 +59,7 @@ export type PurchaseCart = {
   preview: () => Promise<void>
   confirm: () => Promise<void>
   lookup: () => Promise<void>
+  openOrder: (requestId: string) => Promise<void>
   retryRejected: () => Promise<void>
   resetCart: () => void
 }
@@ -288,6 +289,22 @@ export function usePurchaseCart(storeId: number | string | undefined): PurchaseC
     await runPreview(rid, quantities)
   }
 
+  async function openOrder(id: string) {
+    if (busy || !id) return
+    setBusy(true)
+    setMessage("")
+    try {
+      const data = await managerApi.purchaseReceipt(id)
+      if (!mounted.current) return
+      adopt(data)
+      setCartOpen(true)
+    } catch (error) {
+      if (mounted.current) setMessage(messageOf(error, "采购单读取失败，请稍后重试"))
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+
   function resetCart() {
     if (busy) return
     setQuantities({})
@@ -304,7 +321,7 @@ export function usePurchaseCart(storeId: number | string | undefined): PurchaseC
 
   return {
     ready, quantities, purchase, requestId, cartOpen, setCartOpen, confirmOpen, setConfirmOpen,
-    busy, message, locked, count, add, setQty, remove, preview, confirm, lookup, retryRejected, resetCart,
+    busy, message, locked, count, add, setQty, remove, preview, confirm, lookup, openOrder, retryRejected, resetCart,
   }
 }
 
@@ -378,6 +395,25 @@ export function PurchaseCartSheet({ cart, products, storeName }: { cart: Purchas
                 <p className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold"><CircleAlert className="size-4" /> 已记录本次确认，供货回执待查询</p>
                 <p className="mt-1 break-all text-[10.5px] leading-relaxed">原请求号：{cart.requestId}</p>
                 <p className="mt-1 text-[11px] leading-relaxed">请保留原请求号；可点“查询原请求回执”，或稍后用原请求号再次确认。不会重复创建一个新订单。</p>
+              </div>
+            ) : null}
+            {purchase?.status === "ordered" ? (
+              <div className="rounded-[22px] border border-[#E5E9E3] bg-white px-4 py-3.5">
+                <p className="text-[11.5px] font-semibold text-[#26352C]">到货批次 {purchase.receipt?.shipments?.length ? `· ${purchase.receipt.shipments.length} 批` : ""}</p>
+                {purchase.receipt?.shipments?.length ? (
+                  <div className="mt-2 space-y-2.5">
+                    {purchase.receipt.shipments.map((shipment) => (
+                      <div key={shipment.shipment_id} className="rounded-2xl bg-[#F7F5EF] px-3 py-2.5 text-[10.5px] leading-relaxed text-[#3F5147]">
+                        <p className="font-semibold text-[#26352C]">{shipment.shipment_no} · {shipment.status === "RECEIVED" ? "供货方已记收货" : "已发货"}</p>
+                        <p className={`mt-0.5 text-[9.5px] ${smallMuted}`}>发货 {shipment.shipped_at ? new Date(shipment.shipped_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) : "—"}{shipment.received_at ? ` · 原单收货 ${new Date(shipment.received_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}` : ""}{shipment.all_lines_visible === false ? " · 含其他仓商品，需在原商城核对整批签收" : ""}</p>
+                        <ul className="mt-1.5 space-y-0.5">{shipment.lines.map((line) => <li key={line.line_id}>· {line.name}（{line.code}）实发 {line.shipped_qty} {line.unit}</li>)}</ul>
+                      </div>
+                    ))}
+                    <p className="text-[10px] leading-relaxed text-[#6B7A70]">实收到货后请在旧版采购单「采购下单 → 到货批次」逐项填写实收数量并确认入库（沿用生产收货/退货流程）；本页展示真实供货回执，不会替你确认实物收货。</p>
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-[#6B7A70]">供货方尚未返回发货批次；发货后点「更新供货进度」刷新。</p>
+                )}
               </div>
             ) : null}
             {purchase?.status === "rejected" ? (

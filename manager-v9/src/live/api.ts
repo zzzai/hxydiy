@@ -301,8 +301,19 @@ export type ApiPurchaseReceipt = {
   message?: string
   source_status?: string
   source_updated_at?: string
-  shipments?: unknown[]
+  shipments?: ApiShipment[]
   [key: string]: unknown
+}
+export type ApiPurchaseOrderSummary = { request_id: string; order_no: string; source_status: string }
+export type ApiShipmentLine = { line_id: string; order_item_id: string; code: string; name: string; unit: string; shipped_qty: number }
+export type ApiShipment = {
+  shipment_id: string
+  shipment_no: string
+  status: "SHIPPED" | "RECEIVED" | string
+  shipped_at: string
+  received_at: string | null
+  all_lines_visible: boolean
+  lines: ApiShipmentLine[]
 }
 export type ApiPurchase = {
   store_id: number
@@ -714,7 +725,7 @@ export const managerApi = {
   followups: () => apiGet<ApiFollowups>("/admin/v2/manager/member-followups"),
   shelf: () => apiGet<ApiShelf>("/admin/v2/manager/supply/shelf"),
   inventory: () => apiGet<ApiInventory>("/admin/v2/manager/supply/inventory"),
-  orders: () => apiGet<{ orders: ApiSupplyOrder[]; more?: boolean }>("/admin/v2/manager/supply/purchases/orders"),
+  orders: () => apiGet<{ orders: ApiPurchaseOrderSummary[]; more?: boolean }>("/admin/v2/manager/supply/purchases/orders"),
   purchaseCurrent: () => apiGet<{ purchase: ApiPurchase | null }>("/admin/v2/manager/supply/purchases/current"),
   purchaseReceipt: (requestId: string) => apiGet<ApiPurchase>(`/admin/v2/manager/supply/purchases/${encodeURIComponent(requestId)}`),
   purchasePreview: (payload: { store_id: number; request_id: string; items: Array<{ code: string; qty: number }> }) =>

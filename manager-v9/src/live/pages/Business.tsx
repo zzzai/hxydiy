@@ -2,7 +2,7 @@ import { Activity, ArrowRight, BarChart3, Bot, Boxes, ChevronRight, Clock3, File
 import { useEffect, useMemo, useState } from "react"
 
 import { CPageHeader, CSection, CTabs, Pill } from "@/components/manager/c/CShell"
-import { managerApi, type ApiAiStoreAdvice, type ApiDaily, type ApiInsights, type ApiInventory, type ApiInventoryRow, type ApiPurchasePrices, type ApiRevenueOverview, type ApiShelf, type ApiSignals, type ApiSupplyOrder, type ApiTeam, type ApiToday, type ApiWellnessOverview, type ApiWorkbench } from "../api"
+import { managerApi, type ApiAiStoreAdvice, type ApiDaily, type ApiInsights, type ApiInventory, type ApiInventoryRow, type ApiPurchaseOrderSummary, type ApiPurchasePrices, type ApiRevenueOverview, type ApiShelf, type ApiSignals, type ApiSupplyOrder, type ApiTeam, type ApiToday, type ApiWellnessOverview, type ApiWorkbench } from "../api"
 import { milliMoney, PurchaseCartBar, PurchaseCartSheet, usePurchaseCart } from "../PurchaseCart"
 import { cnDate, dayOf, EmptyState, ErrorState, LegacyLink, money, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
 
@@ -70,7 +70,7 @@ export function LiveBusiness({
   insights?: ApiInsights
   shelf?: ApiShelf
   inventory?: ApiInventory
-  orders?: ApiSupplyOrder[]
+  orders?: ApiPurchaseOrderSummary[]
   team?: ApiTeam
   daily?: ApiDaily
   staffName: string
@@ -467,7 +467,7 @@ function WellnessTab({
   )
 }
 
-function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: ApiShelf; inventory?: ApiInventory; orders?: ApiSupplyOrder[]; storeId?: number | string; storeName?: string }) {
+function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: ApiShelf; inventory?: ApiInventory; orders?: ApiPurchaseOrderSummary[]; storeId?: number | string; storeName?: string }) {
   const cart = usePurchaseCart(storeId)
   const [sub, setSub] = useState<GoodsTab>("shelf")
   const [category, setCategory] = useState("全部")
@@ -476,6 +476,7 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
   const [priceLoading, setPriceLoading] = useState(false)
   const [priceError, setPriceError] = useState("")
   const [priceRefreshKey, setPriceRefreshKey] = useState(0)
+  const [localOrders, setLocalOrders] = useState<ApiPurchaseOrderSummary[]>(orders ?? [])
   useEffect(() => {
     let alive = true
     setPriceLoading(true)
@@ -495,8 +496,28 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
     }
   }, [priceRefreshKey])
   const products = shelf?.products ?? []
+  useEffect(() => {
+    setLocalOrders(orders ?? [])
+  }, [orders])
+  useEffect(() => {
+    if (sub !== "orders") return
+    let alive = true
+    managerApi.orders()
+      .then((data) => {
+        if (alive) setLocalOrders(data.orders ?? [])
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [sub, cart.purchase?.request_id, cart.purchase?.status])
   const priceByCode = useMemo(() => new Map((priceList?.quote?.lines ?? []).map((line) => [line.code, line])), [priceList])
   const priceWarnings = priceList?.quote?.warnings ?? []
+  const productNameCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const product of products) counts.set(product.name, (counts.get(product.name) ?? 0) + 1)
+    return counts
+  }, [products])
   const categories = useMemo(() => ["全部", ...Array.from(new Set(products.map((product) => product.category || "未分类")))], [products])
   const normalizedProductQuery = productQuery.trim().toLowerCase()
   const matchedProducts = normalizedProductQuery
@@ -505,7 +526,6 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
   const shownProducts = category === "全部" ? matchedProducts : matchedProducts.filter((product) => (product.category || "未分类") === category)
   const shelfCategories = (category === "全部" ? categories.filter((item) => item !== "全部") : [category]).filter((item) => shownProducts.some((product) => (product.category || "未分类") === item))
   const orderList = [...(shelf?.orders ?? [])]
-  for (const order of orders ?? []) if (!orderList.some((item) => item.number === order.number)) orderList.push(order)
   const productByCode = new Map(products.map((product) => [product.code, product]))
   const rows = inventory?.rows ?? []
   const lowCount = rows.filter((row) => row.state === "low" || row.state === "at_threshold").length
@@ -592,6 +612,15 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
               {priceLoading ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} 刷新价格
             </button>
           </div>
+          {priceWarnings.length ? (
+            <details className="rounded-[20px] border border-[#F0E4D0] bg-[#FFFCF6] px-3.5 py-2.5 text-[10.5px] leading-relaxed text-[#7B5B2B]">
+              <summary className="cursor-pointer font-semibold text-[#8A5A1E]">查看供货方 {priceWarnings.length} 条库存提示（以实时报价为准）</summary>
+              <ul className="mt-2 space-y-1">
+                {priceWarnings.map((warning, index) => <li key={index}>· {warning}</li>)}
+              </ul>
+              <p className="mt-2 text-[9.5px] text-[#8A765A]">同名商品（如小袋与整箱）无法从文字提示唯一对应到具体货号，因此不在卡片上随意标注；请以下单时的采购车报价与供货回执为准。</p>
+            </details>
+          ) : null}
 
           {shownProducts.length ? (
             <div className="space-y-4">
@@ -615,7 +644,10 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                     <div className="relative grid grid-cols-2 gap-x-2.5 gap-y-3 min-[460px]:grid-cols-3">
                       {shelfProducts.map((product) => {
                         const priceLine = priceByCode.get(product.code)
-                        const stockWarning = priceWarnings.find((warning) => warning.startsWith(product.name))
+                        // Warning text has no SKU code. Only badge a product when its
+                        // exact name is unique on the shelf; ambiguous duplicate names
+                        // stay in the warning list instead of risking a wrong badge.
+                        const stockWarning = productNameCounts.get(product.name) === 1 ? priceWarnings.find((warning) => warning.startsWith(`${product.name}供货仓`)) : undefined
                         return (
                         <article key={product.code} className="group flex min-w-0 flex-col overflow-hidden rounded-[22px] bg-white shadow-[0_9px_20px_rgba(74,54,25,0.10)] ring-1 ring-[#F0E6D4] transition-transform duration-200 active:scale-[0.985]">
                           <div className="relative m-1.5 mb-0 aspect-square overflow-hidden rounded-[17px] bg-gradient-to-br from-[#FAF7F0] via-[#F5EFE4] to-[#EEE5D5]">
@@ -684,7 +716,28 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
 
       {sub === "orders" ? (
         <>
-          <CSection title="本店采购单" hint={`${orderList.length} 张`}>
+          <CSection title="本店已提交采购单" hint={`${localOrders.length} 张`}>
+            {localOrders.length ? (
+              <div className="space-y-3">
+                {localOrders.map((row) => (
+                  <article key={row.request_id} className={`${panel} space-y-3`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold">#{row.order_no}</p>
+                        <p className={`mt-0.5 break-all text-[10px] ${smallMuted}`}>采购请求 {row.request_id}</p>
+                      </div>
+                      <Pill tone={["PENDING", "CONFIRMED"].includes(row.source_status) ? "gold" : ["RECEIVED", "COMPLETED"].includes(row.source_status) ? "green" : "neutral"}>{orderStatus[row.source_status] ?? row.source_status ?? "待核对"}</Pill>
+                    </div>
+                    <p className={`text-[11px] leading-relaxed ${muted}`}>可查看本单的真实报价、供货回执、到货批次与收货进度；已提交采购单不会重复下单。</p>
+                    <button type="button" onClick={() => void cart.openOrder(row.request_id)} className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-[#0F5132] px-4 text-[11.5px] font-semibold text-white shadow-[0_8px_18px_rgba(15,81,50,0.16)]">查看采购单 / 到货批次</button>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <EmptyState icon={<Truck className="size-5" />} title="还没有本店采购车提交的采购单" description="在采购货架加购并确认下单后，会出现在这里；可查看回执、到货批次与收货进度。" />
+            )}
+          </CSection>
+          <CSection title="供货原单（供货方资料）" hint={`${orderList.length} 张`}>
             {orderList.length ? (
               <div className="space-y-3">
                 {orderList.map((order) => (
@@ -707,10 +760,13 @@ function GoodsTab({ shelf, inventory, orders, storeId, storeName }: { shelf?: Ap
                 ))}
               </div>
             ) : (
-              <EmptyState icon={<Truck className="size-5" />} title="暂无采购单" description="当前接口没有返回本店采购/采购中订单。" />
+              <EmptyState icon={<Truck className="size-5" />} title="供货资料暂无原单" description="供货方资料快照没有返回本店供货原单。" />
             )}
           </CSection>
-          <div className="flex justify-end"><LegacyLink label="去旧版收货 / 退货" /></div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={`max-w-[280px] text-[11px] leading-relaxed ${smallMuted}`}>「本店已提交采购单」来自采购车真实下单记录；「供货原单」来自供货方资料快照。到货批次与收货在采购单详情内处理；退货/交接可在旧版采购单完成。</p>
+            <LegacyLink label="去旧版收货 / 退货" />
+          </div>
         </>
       ) : null}
 

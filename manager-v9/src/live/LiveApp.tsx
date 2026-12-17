@@ -16,6 +16,7 @@ import {
   type ApiInventory,
   type ApiMemberDirectory,
   type ApiPositionMap,
+  type ApiPurchaseOrderSummary,
   type ApiShelf,
   type ApiSignals,
   type ApiSupplyOrder,
@@ -44,7 +45,7 @@ type Boot = {
   followups?: ApiFollowups
   shelf?: ApiShelf
   inventory?: ApiInventory
-  orders?: ApiSupplyOrder[]
+  orders?: ApiPurchaseOrderSummary[]
   positions?: ApiPositionMap
   feedback?: ApiFeedback
 }
