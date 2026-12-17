@@ -1,5 +1,12 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 店长端真实 13/14 项风险补齐
+
+- 发布 `server-a200f1ddeadd-1797479303`（源 `a200f1ddeadddf58aa03d9923c352556432a563d`，前一版 `server-336d571`），生产 health=ok/production；备份/回执保留。
+- TCM 只读服务 `/opt/tcm-ingest/readonly_reports.py` 扩展（修改前备份至 `/root/hxy-diy-private-operations/manager-all-data-20261217/readonly_reports.py.before`）：返回真实 `finger_pulse_report.risk_estimate`（13/14 项）、`physical_therapy_index`（2 项）、`meridian_bar_chart`（8 项），不暴露 vendor link_url；服务 active。仅 manager 适配器 `include_risks=True`；customer `/me` 仍 ReportDetail 窄 schema（37 项相关测试通过）。
+- 风险值原值：正常/轻风险/中风险/重风险；女性 14 项含“女性[妇科炎症]”，男性/无妇科项 13 项，不补造缺失第 14 项。生产实测：612 报告 13 项（2 轻 + 1 中，10 正常）；796 报告 14 项含妇科；wellness 14 项分布（免疫力异常 10/12、疲劳/压力 8/12、胃动力不足 7/12）；会员报告与经营·体质检测 UI 展示通过、0 console error。
+- 仍未完成：v9 内的写操作（巡检/回访/采购/库存等）仍走旧版完整入口；顾客同意文案需更新；企微桌面 tile 未真机点击；GitHub 备份 pending。证据 [manager-v9-full-data-20261217.json](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 店长端全量数据 + AI 分析上线
 
 - 发布 `server-336d5712851e-1797478960`（源 `336d5712851eab285b7618a2237ddc526a516055`，仅账户文案同步；数据/AI 版本 `server-92616904ecba-1797478722` / 源 `92616904ecbabdd2410df35934a673ba7ac7cd3a`；链 `49590a1` 全量数据/AI 首发 → `a312243` 输出预算 3200 → `9261690` 上游 5xx 单次重试 → `336d571` 文案），生产 health=ok/production；备份/回执保留。

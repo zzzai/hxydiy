@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 店长端真实 13/14 项风险补齐（当前生产）
+
+当前生产 `server-a200f1ddeadd-1797479303`（源 `a200f1ddeadddf58aa03d9923c352556432a563d`，前一版 `server-336d5712851e-1797478960`）。发现检测方原始报告 `finger_pulse_report.risk_estimate` 早已存有真实风险，只是 TCM 只读适配层未返回；已备份并扩展 `/opt/tcm-ingest/readonly_reports.py`（白名单返回 risk_estimate/physical_therapy_index/meridian_bar_chart，不返回 vendor link_url），重启 tcm-webhook 成功；仅店长适配器 include_risks=True，顾客 /me 仍窄 schema。真实数据：女性 14 项（含妇科）、男性/无妇科项 13 项；值 正常/轻/中/重风险。生产验证：会员 612 为 13 项（疲劳/压力、胃动力不足轻风险，肾功能不足中风险）；会员 796 为 14 项含妇科；wellness 风险分布 14 项（免疫力异常 10/12、疲劳/压力 8/12、胃动力不足 7/12）；会员报告/经营体质检测 UI 均显示、0 console error。数据边界：13 项报告不补造第 14 项；仍不做诊断；顾客同意文案“不向店员开放”需对客前更新；写入流程仍在旧版完整入口。[验收](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 店长端全量数据 + AI 分析上线（本店店长授权）
 
 按用户明确指示，店长可查看本店全部会员数据并接真实 AI：当前生产 `server-336d5712851e-1797478960`（源 `336d5712851eab285b7618a2237ddc526a516055`，仅账户文案同步；数据/AI 版本为 `server-92616904ecba-1797478722` / 源 `92616904ecbabdd2410df35934a673ba7ac7cd3a`，前序 `server-49590a1` → `server-a312243`）。新增/打通 `manager/member-directory`、`member-records/{id}`（手机号、会员卡/余额/快照、权益、消费逐笔与支付拆分、充值、偏好/画像、服务记录、反馈、回访任务、DNC）、`tcm-reports`（检测方真实 9 项体质倾向+生命体征+原站链接）、`revenue-overview`（真实会员消费实收）、`wellness-overview`（12/33 报告、9 项分布）及 `ai/member-analysis`、`ai/store-advice`、`ai/ask`（生产 DeepSeek，真实生成）。仅本店范围（store_id 只取会话）、不跨店；敏感读取/AI 写 `audit_logs`。生产验收：会员 33 / 余额 ¥21,030 / 消费 ¥1,479；612 卡余额 ¥274、报告 1 份；营收 30 天 ¥1,479/19 笔/13 人；体检 12/33；AI 会员分析、经营建议、问 AI 均 200 并有完整结果。**边界**：检测方没有 14 项风险字段，未伪造；写操作仍走旧版完整流程（新 UI 每页有入口）；顾客端现有同意文案写“不向店员开放”，对客发布前需同步更新隐私/同意文案；企微桌面 tile 仍受 Computer Use 授权超时限制（同账号生产 URL 已验收）。[验收](release/evidence/manager-v9-full-data-20261217.json)。

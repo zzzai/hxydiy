@@ -15,7 +15,7 @@
 - 只读调用同源 `/api/v1/admin/v2/manager/*` 真实接口；不写业务数据。写操作通过页面上的旧版入口回到现有生产流程。
 - 本店实时数据：today / workbench / daily / daily/team / member-insights / member-followups / supply/shelf / supply/inventory / supply/purchases/orders / live-service-position-map / feedback / member-profile。
 - **2026-12-17 全量数据 + AI 扩展**（店长本店授权）：member-directory / member-records/{id}（完整手机号、会员卡/余额/快照、权益、逐笔消费与支付拆分、充值、偏好/画像、服务记录、反馈、回访任务、DNC）/ tcm-reports（检测方真实 9 项体质倾向+生命体征+原站链接）/ revenue-overview（真实会员消费实收）/ wellness-overview（12/33 报告、9 项分布）/ ai/member-analysis、ai/store-advice、ai/ask（生产 DeepSeek）。读取档案、报告与 AI 写审计；仅本店范围。
-- **数据边界**：检测方接口只有 9 项体质倾向与生命体征，没有 14 项风险字段——页面按真实 9 项展示并说明，不伪造 14 项。AI 不做诊断、不自动写库/外发；不向模型发送手机号/姓名。
+- **真实 13/14 项风险**：TCM 只读适配层已扩展返回 `finger_pulse_report.risk_estimate`（女性 14 项含妇科；男性/无妇科项 13 项，不补造）、`physical_therapy_index`（2 项）、`meridian_bar_chart`（8 项）；会员报告与经营体质检测均展示实际返回项。另有 9 项体质倾向 + 心率/血氧/湿气 + 原站链接。AI 不做诊断、不自动写库/外发；不向模型发送手机号/姓名。
 - 写操作（巡检拍照/复核、晨会录音、回访提交、采购、库存、员工考核等）仍走旧版 `?legacy=1` 的完整流程；新 UI 所有相关页面提供入口。
 - 真实 API 有分页上限：`member-insights` 每页最多 30，本应用已合并两页取全。
 

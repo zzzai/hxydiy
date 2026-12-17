@@ -1,10 +1,16 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-92616904ecba-1797478722",
-  "source_sha": "92616904ecbabdd2410df35934a673ba7ac7cd3a",
-  "previous_release": "server-a31224382522-1797478527",
-  "release_chain": ["server-49590a17512a-1797478269", "server-a31224382522-1797478527", "server-92616904ecba-1797478722"],
+  "release_id": "server-a200f1ddeadd-1797479303",
+  "source_sha": "a200f1ddeadddf58aa03d9923c352556432a563d",
+  "previous_release": "server-336d5712851e-1797478960",
+  "release_chain": [
+    "server-49590a17512a-1797478269",
+    "server-a31224382522-1797478527",
+    "server-92616904ecba-1797478722",
+    "server-336d5712851e-1797478960",
+    "server-a200f1ddeadd-1797479303"
+  ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
   "scope": "本店（current store from manager session only; no cross-store)",
@@ -29,16 +35,112 @@
     "全站 问 AI：4 个预置问题+自由输入，带数据来源/边界/缺口"
   ],
   "production_verification": {
-    "member_directory": {"total": 33, "annual": 16, "stored": 18, "balance_cents": 2103000, "consumption_cents": 147900},
-    "member_612": {"balance_cents": 27400, "consumption_cents": 10800, "bills": 2, "tcm_reports": 1, "tcm_physiques": 9, "heart_rate": 59, "blood_oxygen": 98, "moisture": 0, "original_link": true},
-    "revenue_30d": {"settled_cents": 147900, "bills": 19, "members": 13, "avg_cents": 7784, "projects": 7, "days_with_bills": 12},
-    "wellness": {"members_with_reports": 12, "members_total": 33, "reports_total": 12, "physiques": 9, "heart_rate_avg": 76.2, "blood_oxygen_avg": 95.4, "moisture_avg": 4.7},
-    "ai_member_analysis": {"member_id": 612, "status": 200, "seconds": 5.61, "priority_label": "可安排跟进", "complete": true},
-    "ai_store_advice": {"status": 200, "seconds": 8.2, "complete": true, "transient_retry": true, "findings": ["20 名仅持卡 0 消费、余额沉淀", "30 天消费 ¥1,479、精选草本泡占 56%", "5 项巡检待整改"]},
-    "ai_ask": {"status": 200, "seconds": 6.82, "complete": true, "question": "哪些会员最值得优先跟进？", "sources_present": true, "data_gaps_present": true},
+    "member_directory": {
+      "total": 33,
+      "annual": 16,
+      "stored": 18,
+      "balance_cents": 2103000,
+      "consumption_cents": 147900
+    },
+    "member_612": {
+      "balance_cents": 27400,
+      "consumption_cents": 10800,
+      "bills": 2,
+      "tcm_reports": 1,
+      "tcm_physiques": 9,
+      "heart_rate": 59,
+      "blood_oxygen": 98,
+      "moisture": 0,
+      "original_link": true
+    },
+    "revenue_30d": {
+      "settled_cents": 147900,
+      "bills": 19,
+      "members": 13,
+      "avg_cents": 7784,
+      "projects": 7,
+      "days_with_bills": 12
+    },
+    "wellness": {
+      "members_with_reports": 12,
+      "members_total": 33,
+      "reports_total": 12,
+      "physiques": 9,
+      "heart_rate_avg": 76.2,
+      "blood_oxygen_avg": 95.4,
+      "moisture_avg": 4.7
+    },
+    "ai_member_analysis": {
+      "member_id": 612,
+      "status": 200,
+      "seconds": 5.61,
+      "priority_label": "可安排跟进",
+      "complete": true
+    },
+    "ai_store_advice": {
+      "status": 200,
+      "seconds": 8.2,
+      "complete": true,
+      "transient_retry": true,
+      "findings": [
+        "20 名仅持卡 0 消费、余额沉淀",
+        "30 天消费 ¥1,479、精选草本泡占 56%",
+        "5 项巡检待整改"
+      ]
+    },
+    "ai_ask": {
+      "status": 200,
+      "seconds": 6.82,
+      "complete": true,
+      "question": "哪些会员最值得优先跟进？",
+      "sources_present": true,
+      "data_gaps_present": true
+    },
     "ui_console_errors": 0,
     "legacy_fallback": "passed",
-    "audit_logs_present": ["manager_view_member_record", "manager_view_member_tcm_list", "manager_view_member_tcm_report", "manager_ai_member_analysis", "manager_ai_store_advice", "manager_ai_ask"]
+    "audit_logs_present": [
+      "manager_view_member_record",
+      "manager_view_member_tcm_list",
+      "manager_view_member_tcm_report",
+      "manager_ai_member_analysis",
+      "manager_ai_store_advice",
+      "manager_ai_ask"
+    ],
+    "tcm_risks": {
+      "tcm_source": "finger_pulse_report.risk_estimate in TCM readonly service",
+      "counts": "female 14 (incl 女性[妇科炎症]), male/no-gynecology 13; no fabricated missing item",
+      "values": [
+        "正常",
+        "轻风险",
+        "中风险",
+        "重风险"
+      ],
+      "member_612": {
+        "count": 13,
+        "abnormal": 3,
+        "items": [
+          "疲劳/压力 轻风险",
+          "胃动力不足 轻风险",
+          "肾功能不足 中风险"
+        ]
+      },
+      "member_796": {
+        "count": 14,
+        "includes_gynecology": true
+      },
+      "wellness": {
+        "items": 14,
+        "immunity_abnormal": 10,
+        "fatigue_stress_abnormal": 8,
+        "gastrodymosis_abnormal": 7
+      },
+      "readonly_change": {
+        "file": "/opt/tcm-ingest/readonly_reports.py",
+        "backup": "/root/hxy-diy-private-operations/manager-all-data-20261217/readonly_reports.py.before",
+        "service": "tcm-webhook restarted active",
+        "customer_schema": "ReportDetail remains narrow; manager adapter include_risks=True"
+      }
+    }
   },
   "tests": {
     "new": "tests/test_manager_all_data.py 3 passed (directory/record scope, TCM/revenue/wellness, AI contract with mocked provider, audit, store scope, 422 guards)",
@@ -47,15 +149,50 @@
     "frontend_builds": "manager-v9 + admin-react + diy-web exit 0"
   },
   "data_limits": [
-    "检测方只读接口只返回 9 项体质倾向（physiques）+ 心率/血氧/湿气 + 原站链接；没有 14 项风险字段；未伪造 14 项",
     "本店权益记录、已确认画像、服务选单、会员反馈为 0 条时明确为空；不推算、不用演示值填充",
     "营收口径为会员消费流水（会员卡/储值结算）实收，不含未接入的外部收银；已按账单号去重",
-    "AI 为服务/经营参考，非医疗诊断、非处方/疗效承诺；不自动写库、发券、发消息或调价"
+    "AI 为服务/经营参考，非医疗诊断、非处方/疗效承诺；不自动写库、发券、发消息或调价",
+    "TCM risk_estimate: 13 rows for male/no-gynecology reports, 14 for female; original values normal/light/medium/heavy; missing 14th not fabricated"
   ],
   "remaining": [
     "写操作（巡检拍照/复核提交、晨会录音、回访结果提交、采购下单/收货/退货、库存盘点、员工考核）仍走旧版完整流程；新 UI 有入口，未在 v9 重做",
     "顾客端现有 TCM 报告同意文案写有“不向店员开放”；本次按老板明确指示开放店长查看，对客发布前须更新隐私/同意文案（未擅自改）",
     "企微桌面 hxydiy tile 真实点击受 Computer Use 授权超时限制；同账号生产 URL 已验收",
     "GitHub 异步备份 pending（网络受限）；服务器 release bundle、发布前备份齐全"
-  ]
+  ],
+  "risks_real": {
+    "tcm_source": "finger_pulse_report.risk_estimate in TCM readonly service",
+    "counts": "female 14 (incl 女性[妇科炎症]), male/no-gynecology 13; no fabricated missing item",
+    "values": [
+      "正常",
+      "轻风险",
+      "中风险",
+      "重风险"
+    ],
+    "member_612": {
+      "count": 13,
+      "abnormal": 3,
+      "items": [
+        "疲劳/压力 轻风险",
+        "胃动力不足 轻风险",
+        "肾功能不足 中风险"
+      ]
+    },
+    "member_796": {
+      "count": 14,
+      "includes_gynecology": true
+    },
+    "wellness": {
+      "items": 14,
+      "immunity_abnormal": 10,
+      "fatigue_stress_abnormal": 8,
+      "gastrodymosis_abnormal": 7
+    },
+    "readonly_change": {
+      "file": "/opt/tcm-ingest/readonly_reports.py",
+      "backup": "/root/hxy-diy-private-operations/manager-all-data-20261217/readonly_reports.py.before",
+      "service": "tcm-webhook restarted active",
+      "customer_schema": "ReportDetail remains narrow; manager adapter include_risks=True"
+    }
+  }
 }
