@@ -1,4 +1,5 @@
 import { ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react"
+import { useEffect } from "react"
 
 /**
  * Full write workspace inside v9. It embeds the existing production manager
@@ -7,6 +8,27 @@ import { ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react"
  * store scope and audit as before. Closing returns to the refreshed v9 data.
  */
 export function LegacyWorkspaceSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useEffect(() => {
+    if (!open) return
+    // The embedded legacy page also has a WeCom-session departure cleanup on
+    // pagehide. Mark this as an internal v9 <-> legacy handoff while the
+    // iframe is open, and only drop the marker after the iframe has unloaded.
+    try {
+      window.sessionStorage.setItem("hxy_manager_v9_handoff", "1")
+    } catch {
+      // sessionStorage unavailable: the embedded-window guard in the legacy
+      // shell still preserves the verified WeCom session.
+    }
+    return () => {
+      window.setTimeout(() => {
+        try {
+          window.sessionStorage.removeItem("hxy_manager_v9_handoff")
+        } catch {
+          // ignore storage access errors
+        }
+      }, 1200)
+    }
+  }, [open])
   if (!open) return null
   return (
     <div className="fixed inset-0 z-[90] flex flex-col bg-[#F6F3EC]" role="dialog" aria-modal="true" aria-label="全部写操作工作台">

@@ -49,6 +49,10 @@ function TechnicianSessionRoutes() {
   const logout = () => clearStaffSession();
   useEffect(() => {
     const hide = () => {
+      // This shell can be embedded as the v9 "全部写操作" iframe. Unmounting
+      // that iframe must not clear the verified WeCom session of the parent
+      // manager app; only a real top-level departure should run cleanup.
+      if (window.self !== window.top) return
       // Internal handoff to the v9 manager app must keep the verified WeCom
       // session. Without this, pagehide clears it and the new app lands on login.
       try {
