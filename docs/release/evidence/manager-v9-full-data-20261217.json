@@ -1,9 +1,9 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-9be6f34dc526-1797483962",
-  "source_sha": "9be6f34dc526d0013afdce2dcb4a61f2c46a9e32",
-  "previous_release": "server-45fb3e385a59-1797483722",
+  "release_id": "server-6ed6343e8b22-1797484605",
+  "source_sha": "6ed6343e8b2245e13e7a0266368b6ea7a801c505",
+  "previous_release": "server-9be6f34dc526-1797483962",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
@@ -18,7 +18,8 @@
     "server-bfd605ab4bf2-1797483066",
     "server-d0f38f992a65-1797483447",
     "server-45fb3e385a59-1797483722",
-    "server-9be6f34dc526-1797483962"
+    "server-9be6f34dc526-1797483962",
+    "server-6ed6343e8b22-1797484605"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -376,5 +377,26 @@
       "four_strategy_rows": true,
       "screenshot": "22_AI跟进策略_会员详情.png"
     }
+  },
+  "goods_shelf_ui": {
+    "change": "row list -> category shelf sections + product card grid",
+    "totals": {
+      "products": 48,
+      "with_image": 47,
+      "销售类": 27,
+      "耗材类": 20,
+      "未分类": 1
+    },
+    "layout": "2 cols (3 cols >=460px), warm cream shelf + wood ledge, object-contain real images, unit badge, code badge, name/spec/code/unit",
+    "search": "global name/code/spec/unit/category; 足浴 -> 21天草本足浴液",
+    "no_fake_price": true,
+    "legacy_order_link": true,
+    "screenshots": [
+      "29_生产_采购货架_top.png",
+      "30_生产_采购货架_商品.png",
+      "31_生产_采购货架_耗材.png",
+      "32_生产_采购货架_搜索.png"
+    ],
+    "console_errors": 0
   }
 }
