@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 店长端全量数据 + AI 分析上线（本店店长授权）
+
+按用户明确指示，店长可查看本店全部会员数据并接真实 AI：当前生产 `server-92616904ecba-1797478722`（源 `92616904ecbabdd2410df35934a673ba7ac7cd3a`，前序 `server-49590a1` → `server-a312243`）。新增/打通 `manager/member-directory`、`member-records/{id}`（手机号、会员卡/余额/快照、权益、消费逐笔与支付拆分、充值、偏好/画像、服务记录、反馈、回访任务、DNC）、`tcm-reports`（检测方真实 9 项体质倾向+生命体征+原站链接）、`revenue-overview`（真实会员消费实收）、`wellness-overview`（12/33 报告、9 项分布）及 `ai/member-analysis`、`ai/store-advice`、`ai/ask`（生产 DeepSeek，真实生成）。仅本店范围（store_id 只取会话）、不跨店；敏感读取/AI 写 `audit_logs`。生产验收：会员 33 / 余额 ¥21,030 / 消费 ¥1,479；612 卡余额 ¥274、报告 1 份；营收 30 天 ¥1,479/19 笔/13 人；体检 12/33；AI 会员分析、经营建议、问 AI 均 200 并有完整结果。**边界**：检测方没有 14 项风险字段，未伪造；写操作仍走旧版完整流程（新 UI 每页有入口）；顾客端现有同意文案写“不向店员开放”，对客发布前需同步更新隐私/同意文案；企微桌面 tile 仍受 Computer Use 授权超时限制（同账号生产 URL 已验收）。[验收](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 店长端 v9 企微自动登录修复（当前生产）
 
 用户反馈企微内无法自动登录后，生产日志定位：WeCom `exchange` 成功、`/admin/manager-v9/index.html` 已加载，随后立即被重定向 `/technician/store/login`。根因是旧壳 `pagehide` 为离开企微去桌面端而清理 WeCom 会话，新 UI 的内部跳转也触发了清理。已发布 `server-1f04efb91e7c-1797474761`（源 `1f04efb91e7c0aeac6b0de24681e914a5806e867`，前一版 `server-8d759555c78b-1797445168`）：交接前写一次性 `hxy_manager_v9_handoff` 标记，旧壳 `pagehide` 见到标记跳过清理，新 UI 启动消费标记；旧版离开时的清理行为仍保持。生产用 `auth_method=wecom` 会话模拟验证 token/staff 保留、进入真实工作台、标记已消费、旧清理仍生效；完整五页验收在新版本重跑通过。企微桌面 tile 的 Computer Use 授权仍超时，未做真机点击；请用户在企微再点 hxydiy 复核。[修复验收](release/evidence/manager-v9-20261217-r2.json)。

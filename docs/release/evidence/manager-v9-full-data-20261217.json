@@ -1,0 +1,61 @@
+{
+  "schema": "manager-v9-full-data-release-evidence@1",
+  "date": "2026-12-17",
+  "release_id": "server-92616904ecba-1797478722",
+  "source_sha": "92616904ecbabdd2410df35934a673ba7ac7cd3a",
+  "previous_release": "server-a31224382522-1797478527",
+  "release_chain": ["server-49590a17512a-1797478269", "server-a31224382522-1797478527", "server-92616904ecba-1797478722"],
+  "status": "deployed_and_verified",
+  "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
+  "scope": "本店（current store from manager session only; no cross-store)",
+  "new_backend_endpoints": [
+    "GET /admin/v2/manager/member-directory",
+    "GET /admin/v2/manager/member-records/{member_id}",
+    "GET /admin/v2/manager/member-records/{member_id}/tcm-reports",
+    "GET /admin/v2/manager/member-records/{member_id}/tcm-reports/{report_id}",
+    "GET /admin/v2/manager/revenue-overview",
+    "GET /admin/v2/manager/wellness-overview",
+    "POST /admin/v2/manager/ai/member-analysis",
+    "POST /admin/v2/manager/ai/store-advice",
+    "POST /admin/v2/manager/ai/ask"
+  ],
+  "new_ui": [
+    "会员全量目录：33 位、完整手机号/脱敏、会员卡/余额、消费合计、阶段/DNC",
+    "会员全量档案：完整手机号、卡/余额快照、权益、逐笔消费+支付拆分、充值、偏好/画像、服务记录、反馈、回访任务",
+    "会员体质报告：检测方 9 项体质倾向、心率/血氧/湿气、原站完整报告链接",
+    "会员 AI 分析：DeepSeek 生成摘要/优先级/依据/下一步/服务参考/回访话术/边界/缺口，可复制话术",
+    "经营营收：30 天真实会员消费实收 ¥1,479 / 19 笔 / 13 人 / 笔均 ¥77.84、7 项项目结构、每日趋势、最近消费",
+    "经营体质检测：12/33 位有报告、12 份、9 项分布、生命体征均值、可点入会员报告",
+    "全站 问 AI：4 个预置问题+自由输入，带数据来源/边界/缺口"
+  ],
+  "production_verification": {
+    "member_directory": {"total": 33, "annual": 16, "stored": 18, "balance_cents": 2103000, "consumption_cents": 147900},
+    "member_612": {"balance_cents": 27400, "consumption_cents": 10800, "bills": 2, "tcm_reports": 1, "tcm_physiques": 9, "heart_rate": 59, "blood_oxygen": 98, "moisture": 0, "original_link": true},
+    "revenue_30d": {"settled_cents": 147900, "bills": 19, "members": 13, "avg_cents": 7784, "projects": 7, "days_with_bills": 12},
+    "wellness": {"members_with_reports": 12, "members_total": 33, "reports_total": 12, "physiques": 9, "heart_rate_avg": 76.2, "blood_oxygen_avg": 95.4, "moisture_avg": 4.7},
+    "ai_member_analysis": {"member_id": 612, "status": 200, "seconds": 5.61, "priority_label": "可安排跟进", "complete": true},
+    "ai_store_advice": {"status": 200, "seconds": 8.2, "complete": true, "transient_retry": true, "findings": ["20 名仅持卡 0 消费、余额沉淀", "30 天消费 ¥1,479、精选草本泡占 56%", "5 项巡检待整改"]},
+    "ai_ask": {"status": 200, "seconds": 6.82, "complete": true, "question": "哪些会员最值得优先跟进？", "sources_present": true, "data_gaps_present": true},
+    "ui_console_errors": 0,
+    "legacy_fallback": "passed",
+    "audit_logs_present": ["manager_view_member_record", "manager_view_member_tcm_list", "manager_view_member_tcm_report", "manager_ai_member_analysis", "manager_ai_store_advice", "manager_ai_ask"]
+  },
+  "tests": {
+    "new": "tests/test_manager_all_data.py 3 passed (directory/record scope, TCM/revenue/wellness, AI contract with mocked provider, audit, store scope, 422 guards)",
+    "related": "tests/test_manager_all_data.py + test_manager_today.py + test_tcm_reports_api.py = 24 passed",
+    "admin_react": "344 passed / 0 failed",
+    "frontend_builds": "manager-v9 + admin-react + diy-web exit 0"
+  },
+  "data_limits": [
+    "检测方只读接口只返回 9 项体质倾向（physiques）+ 心率/血氧/湿气 + 原站链接；没有 14 项风险字段；未伪造 14 项",
+    "本店权益记录、已确认画像、服务选单、会员反馈为 0 条时明确为空；不推算、不用演示值填充",
+    "营收口径为会员消费流水（会员卡/储值结算）实收，不含未接入的外部收银；已按账单号去重",
+    "AI 为服务/经营参考，非医疗诊断、非处方/疗效承诺；不自动写库、发券、发消息或调价"
+  ],
+  "remaining": [
+    "写操作（巡检拍照/复核提交、晨会录音、回访结果提交、采购下单/收货/退货、库存盘点、员工考核）仍走旧版完整流程；新 UI 有入口，未在 v9 重做",
+    "顾客端现有 TCM 报告同意文案写有“不向店员开放”；本次按老板明确指示开放店长查看，对客发布前须更新隐私/同意文案（未擅自改）",
+    "企微桌面 hxydiy tile 真实点击受 Computer Use 授权超时限制；同账号生产 URL 已验收",
+    "GitHub 异步备份 pending（网络受限）；服务器 release bundle、发布前备份齐全"
+  ]
+}

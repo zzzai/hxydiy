@@ -14,7 +14,9 @@
 - 登录/会话复用现有 admin manager 槽：`hxy_admin_token` / `hxy_admin_staff`；不新增登录，不另存 token。
 - 只读调用同源 `/api/v1/admin/v2/manager/*` 真实接口；不写业务数据。写操作通过页面上的旧版入口回到现有生产流程。
 - 本店实时数据：today / workbench / daily / daily/team / member-insights / member-followups / supply/shelf / supply/inventory / supply/purchases/orders / live-service-position-map / feedback / member-profile。
-- 本期**不伪造**的数据：营收财务口径、体质检测聚合、会员 14 项报告/原文、AI 会员判断/经营建议/问数、会员卡余额权益（接口未返回）。相关页面显示"暂未开放/未接入"或明确说明，不使用 v9 演示值。
+- **2026-12-17 全量数据 + AI 扩展**（店长本店授权）：member-directory / member-records/{id}（完整手机号、会员卡/余额/快照、权益、逐笔消费与支付拆分、充值、偏好/画像、服务记录、反馈、回访任务、DNC）/ tcm-reports（检测方真实 9 项体质倾向+生命体征+原站链接）/ revenue-overview（真实会员消费实收）/ wellness-overview（12/33 报告、9 项分布）/ ai/member-analysis、ai/store-advice、ai/ask（生产 DeepSeek）。读取档案、报告与 AI 写审计；仅本店范围。
+- **数据边界**：检测方接口只有 9 项体质倾向与生命体征，没有 14 项风险字段——页面按真实 9 项展示并说明，不伪造 14 项。AI 不做诊断、不自动写库/外发；不向模型发送手机号/姓名。
+- 写操作（巡检拍照/复核、晨会录音、回访提交、采购、库存、员工考核等）仍走旧版 `?legacy=1` 的完整流程；新 UI 所有相关页面提供入口。
 - 真实 API 有分页上限：`member-insights` 每页最多 30，本应用已合并两页取全。
 
 ## 开发 / 构建
