@@ -1,5 +1,13 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 采购货架原生采购车/报价/下单
+
+- 发布 `server-0626721ac85b-1797485695`（源 `0626721ac85b1f4e9730a78716020e2d2b22f48e`，前序 `6ed6343`）；health=ok/production。
+- 新增 `PurchaseCart.tsx`：`usePurchaseCart`（request_id 持久化、localStorage + /current + /{rid} 恢复、preview/confirm/lookup/retryRejected/reset、数量校验、409 换新请求号）；`PurchaseCartBar` sticky 采购车条；`PurchaseCartSheet` 底部弹层 + 二次确认弹窗 + pending/ordered/rejected 回执状态；`Business.tsx` 商品卡加入采购车按钮、已加角标、storeId/storeName 传入。
+- API：`purchaseCurrent/purchaseReceipt/purchasePreview/purchaseConfirm` 复用现有 manager-only `/admin/v2/manager/supply/purchases/*`，未改后端；confirm body `{store_id, confirmed:true, quote_id}`。
+- 验证：本地+生产真实 preview HXY-1001 1小袋 → quoted / 5000 milli（¥5）；刷新恢复报价；确认弹窗；confirm 请求体 store_id=2/confirmed=true/quote_id(64) 被捕获；拦截回执模拟 ordered（HXYTEST-PROD01）→ UI 显示已下单/供货单号/新建采购车；0 console error。**未真实向供货方提交采购单**（避免未经同意采购；用户可在页面点确认走真实接口）。截图 33–40。构建通过。
+- 边界：采购接口仍仅店长（permission 不变）；pending/ordered 锁定编辑；收货/退货仍旧版采购单；真实下单待用户操作。
+
 ## 2026-12-17 采购货架货架式商品展示
 
 - 发布 `server-6ed6343e8b22-1797484605`（源 `6ed6343e8b2245e13e7a0266368b6ea7a801c505`，前序 `9be6f34`）；health=ok/production。

@@ -1,9 +1,9 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-6ed6343e8b22-1797484605",
-  "source_sha": "6ed6343e8b2245e13e7a0266368b6ea7a801c505",
-  "previous_release": "server-9be6f34dc526-1797483962",
+  "release_id": "server-0626721ac85b-1797485695",
+  "source_sha": "0626721ac85b1f4e9730a78716020e2d2b22f48e",
+  "previous_release": "server-6ed6343e8b22-1797484605",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
@@ -19,7 +19,8 @@
     "server-d0f38f992a65-1797483447",
     "server-45fb3e385a59-1797483722",
     "server-9be6f34dc526-1797483962",
-    "server-6ed6343e8b22-1797484605"
+    "server-6ed6343e8b22-1797484605",
+    "server-0626721ac85b-1797485695"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -396,6 +397,48 @@
       "30_生产_采购货架_商品.png",
       "31_生产_采购货架_耗材.png",
       "32_生产_采购货架_搜索.png"
+    ],
+    "console_errors": 0
+  },
+  "purchase_cart_flow": {
+    "ui": "add to cart buttons + qty badges + sticky cart bar + bottom sheet + confirm modal",
+    "endpoints": [
+      "POST /purchases/preview",
+      "POST /purchases/{request_id}/confirm",
+      "GET /purchases/{request_id}",
+      "GET /purchases/current"
+    ],
+    "real_preview": {
+      "code": "HXY-1001",
+      "qty": 1,
+      "total_milli": 5000,
+      "status": "quoted",
+      "seconds": 4.05
+    },
+    "persistence": "request_id + quantities localStorage; receipt/current recovery; quoted/pending/ordered preserved",
+    "confirm_payload": {
+      "store_id": 2,
+      "confirmed": true,
+      "quote_id_length": 64
+    },
+    "ordered_ui_verified_with": "intercepted synthetic ordered receipt HXYTEST-PROD01",
+    "real_supplier_order_placed": false,
+    "states": [
+      "draft",
+      "quoted",
+      "pending",
+      "ordered",
+      "rejected"
+    ],
+    "screenshots": [
+      "33_采购车_价格预览.png",
+      "34_采购车_刷新后恢复.png",
+      "35_确认下单弹窗.png",
+      "36_采购单_已下单.png",
+      "37_生产_货架加购按钮.png",
+      "38_生产_采购车实时报价.png",
+      "39_生产_确认下单弹窗.png",
+      "40_生产_采购车已下单.png"
     ],
     "console_errors": 0
   }
