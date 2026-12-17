@@ -309,17 +309,27 @@ def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> 
             "必须覆盖所有输入会员；不得按健康风险决定是否跟进，健康检测仅作到店服务参考；do_not_contact=true 的会员必须放进“暂不联系”分层。"
             "跟进策略用于人工参考，不自动联系、不自动发消息、不自动写标签。"
             "只输出一个 JSON 对象，不要 markdown。字段必须为："
-            "headline（<=40字）、summary（<=220字，说明本店整体分层判断）、"
-            "segments（3-6项，每项含 key（英文snake_case<=32）、name（<=20字的中文分层名）、description（<=120字）、"
+            "headline（<=30字）、summary（<=150字，说明本店整体分层判断）、"
+            "segments（4-6项，每项含 key（英文snake_case<=32）、name（<=16字的中文分层名）、description（<=60字）、"
             "member_ids（整数数组，会员编号）、priority（high|medium|low）、"
-            "follow_up（对象：should_follow_up=建议跟进|先观察|暂不联系、timing<=60字、channel<=80字、approach<=120字、avoid<=120字）、"
-            "evidence（<=160字，引用本层真实数据依据））、"
-            "cautions（1-3条边界）、data_gaps（0-3条数据缺口）、next_focus（<=100字，店长/店员下一步先做什么）。"
+            "follow_up（对象：should_follow_up=建议跟进|先观察|暂不联系、timing<=40字、channel<=50字、approach<=70字、avoid<=70字）、"
+            "evidence（<=80字，引用本层真实数据依据））、"
+            "cautions（0-2条，每条<=80字）、data_gaps（0-2条，每条<=80字）、next_focus（<=60字，店长/店员下一步先做什么）。"
+            "输出务必简洁、完整、JSON 可解析；不要重复解释。"
         )},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
     ]
-    content, usage = _call(messages, max_tokens=3200)
-    data = _parse_json(content)
+    data: dict | None = None
+    usage: dict = {}
+    for attempt in range(2):
+        content, usage = _call(messages, max_tokens=2600)
+        try:
+            data = _parse_json(content)
+            break
+        except ManagerAIError:
+            if attempt == 1:
+                raise
+    assert data is not None
     raw_segments = data.get("segments")
     if not isinstance(raw_segments, list):
         raise ManagerAIError("MANAGER_AI_INVALID_RESPONSE", "AI 返回格式不正确，请重试", 502)
