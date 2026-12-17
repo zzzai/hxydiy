@@ -233,30 +233,32 @@ export function LiveMembers({
                   const moreCount = segment.member_ids.length - firstMembers.length
                   return (
                     <article key={segment.key} className="overflow-hidden rounded-[22px] bg-white shadow-[0_8px_22px_rgba(24,45,32,0.055)]" style={{ borderLeft: `4px solid ${color}` }}>
-                      <button type="button" aria-expanded={opened} onClick={() => setOpenSegment(opened ? null : segment.key)} className="flex w-full items-start gap-3 px-4 pb-3 pt-3.5 text-left">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="text-[15px] font-semibold text-[#1F2B24]">{segment.name}</h4>
+                      <div className="flex items-start gap-2 px-4 pb-1.5 pt-3.5">
+                        <button type="button" aria-expanded={opened} onClick={() => setOpenSegment(opened ? null : segment.key)} className="min-w-0 flex-1 text-left">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="text-[15px] font-semibold text-[#1F2B24]">{segment.name}</span>
                             <span className="inline-flex items-baseline gap-1 rounded-full bg-[#F7F5EF] px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-[#1F2B24]"><span style={{ color }}>{segment.count}</span><span className="text-[9.5px] font-normal text-[#6B7A70]"> 位</span></span>
                             <Pill tone={FOLLOW_TONE[segment.follow_up.should_follow_up] ?? "neutral"}>{segment.follow_up.should_follow_up}</Pill>
-                          </div>
-                          <p className="mt-1 text-[11.5px] leading-relaxed text-[#4B5C50]">{segment.description}</p>
-                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px]">
+                          </span>
+                          <span className="mt-1 block text-[11.5px] leading-relaxed text-[#4B5C50]">{segment.description}</span>
+                          <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px]">
                             <span className="font-semibold text-[#8A5A1E]">{PRIORITY_TEXT[segment.priority] ?? "安排跟进"}</span>
                             {segment.follow_up.timing ? <span className="text-[#536158]">时机：{segment.follow_up.timing}</span> : null}
                             {segment.follow_up.channel ? <span className="text-[#536158]">渠道：{segment.follow_up.channel}</span> : null}
-                          </div>
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                            {firstMembers.map((id) => (
-                              <button key={id} type="button" onClick={(event) => { event.stopPropagation(); onOpenMember(String(id)) }} className="rounded-full bg-[#F7F5EF] px-2.5 py-1 text-[10px] text-[#3F5147]">
-                                {memberById[String(id)]?.member || `会员 ${id}`}{memberById[String(id)] ? ` · 余额 ${money(memberById[String(id)]!.balance_cents)}` : ""}
-                              </button>
-                            ))}
-                            {moreCount > 0 ? <span className="text-[10px] text-[#6B7A70]">+{moreCount} 位</span> : null}
-                          </div>
-                        </div>
-                        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-[#F7F5EF] text-[#536158]">{opened ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}</span>
-                      </button>
+                          </span>
+                        </button>
+                        <button type="button" aria-label={opened ? "收起分层详情" : "展开分层详情"} onClick={() => setOpenSegment(opened ? null : segment.key)} className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-[#F7F5EF] text-[#536158]">
+                          {opened ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3.5">
+                        {firstMembers.map((id) => (
+                          <button key={id} type="button" onClick={() => onOpenMember(String(id))} className="rounded-full bg-[#F7F5EF] px-2.5 py-1 text-[10px] text-[#3F5147]">
+                            {memberById[String(id)]?.member || `会员 ${id}`}{memberById[String(id)] ? ` · 余额 ${money(memberById[String(id)]!.balance_cents)}` : ""}
+                          </button>
+                        ))}
+                        {moreCount > 0 ? <button type="button" onClick={() => setOpenSegment(segment.key)} className="text-[10px] font-medium text-[#197A3B]">+{moreCount} 位 · 展开查看</button> : null}
+                      </div>
                       {opened ? (
                         <div className="mx-4 mb-4 space-y-3 rounded-[18px] bg-[#FCFAF5] px-3.5 py-3">
                           <div>
