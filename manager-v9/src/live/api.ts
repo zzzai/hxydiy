@@ -19,7 +19,7 @@ export type AdminStaff = {
 
 export function readAdminToken(): string {
   try {
-    return window.localStorage.getItem("hxy_admin_token") || ""
+    return window.localStorage.getItem("hxy_admin_token") || window.localStorage.getItem("hxy_technician_token") || ""
   } catch {
     return ""
   }
@@ -27,7 +27,7 @@ export function readAdminToken(): string {
 
 export function readAdminStaff(): AdminStaff | null {
   try {
-    const raw = window.localStorage.getItem("hxy_admin_staff")
+    const raw = window.localStorage.getItem("hxy_admin_staff") || window.localStorage.getItem("hxy_technician_staff")
     if (!raw) return null
     const parsed = JSON.parse(raw) as AdminStaff
     return parsed && typeof parsed === "object" ? parsed : null
