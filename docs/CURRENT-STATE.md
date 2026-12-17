@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 店长端数据/报告向本店全体店员开放（当前生产）
+
+按用户“顾客都同意。向店员开放”：当前生产 `server-35a6da881667-1797482462`（源 `35a6da881667228332ccd932da42d0b0a4369ec6`，前序 `94072be` 技师会话入口）。`manager_records` 全量数据/AI 路由改为本店 manager/staff/technician 均可访问（`_require_store_data_reader`；store_id 只取会话、跨店 404）；staff 角色只读白名单增加 member-data/revenue/wellness GET 与 AI 参考 POST，管理写端点仍拒绝。v9 对技师/店员只呈现会员目录、会员档案、TCM 13/14 风险与 AI 会员/问 AI，无管理页与写工作台；技师手机端「我的」新增“会员档案与检测报告（已获顾客同意）” → `/technician/members` → StaffV9Entry 会话交接；桌面中台顶栏新增“会员档案”。生产实测：真实 technician 4（store1）directory 200、跨店 612 404、daily 403；manager 5 directory 200、daily 200；技师会话槽→v9 实测成功（612 全档案/手机号/¥274/13 项风险/账户“技师”/无写操作，0 console error）。staff 2/3 为过期临时账号，staff 角色由合成+白名单测试覆盖。顾客 TCM 同意文案升至 `tcm-report-access-v3-store-staff`（含店长/店员服务目的查看+AI 参考+审计），兼容 v2/v3，现有 22 条 active v2 继续有效、未批量改写；按用户确认顾客都同意。[证据](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 店长端 v9 内嵌全部写操作工作台（当前生产）
 
 当前生产 `server-dc220df4edf2-1797479892`（源 `dc220df4edf2c2a4a6d5eab0814926fd0bfb1835`；前序 `99c1bea` 原生评价跟进、`a200f1d` 真实 13/14 项风险）。v9 所有旧版入口（`LegacyLink`）与账户面板「全部写操作」现在在 v9 内打开全屏写操作工作台，内嵌同源 `/technician/store?legacy=1`，沿用旧版完整流程/当前会话/本店权限/审计；顶栏有返回 v9（自动刷新数据）与新窗口打开；iframe 允许 camera/microphone。生产实测：从现场评价链接及账户入口均可打开，加载真实旧版（今日待办 21、巡检整改「卫生间还需复拍 / 去复拍」、会员与券、技师、门店），URL 仍为 v9，返回正常，0 console error。写操作边界：顾客评价跟进为 v9 原生；巡检拍照/复核/提交、晨会录音、回访结果/草稿、采购/收货/退货、库存盘点、员工考核在 v9 内嵌工作台完成（旧版完整流程，不是 v9 原生重写）。[证据](release/evidence/manager-v9-full-data-20261217.json)。

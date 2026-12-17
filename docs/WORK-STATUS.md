@@ -1,5 +1,14 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 向本店店员开放数据/报告与顾客同意 v3
+
+- 发布 `server-768ab357c220-1797481726` → `88d34f4f6278-1797481956` → `94072be91c9a-1797482240` → `server-35a6da881667-1797482462`（源 `35a6da881667228332ccd932da42d0b0a4369ec6`）。最新 release 包含本店店员数据开放、staff 只读白名单、v9 店员数据视图、技师会话槽入口。
+- 权限：manager_records 全量数据/AI 路由 `_require_store_data_reader` 允许本店 manager/staff/technician；store_id 仅会话；跨店 404。staff_access 白名单增加 member-directory、member-records/*（含 TCM）、revenue-overview、wellness-overview 及只读 AI POST；/manager/daily 等管理写仍 403（测试+生产探针）。
+- 入口：技师「我的」→“会员档案与检测报告（已获顾客同意）”→ `/technician/members` → StaffV9Entry（若 admin 槽空则复制 technician 身份）→ v9；v9 读取 admin/technician 会话回退；技师退出 clears both slots。桌面中台顶栏“会员档案”→ v9。店长 `/technician/store` 不变。
+- 店员 v9：仅会员目录/全量档案/TCM 13-14 风险/AI 会员分析/问 AI；无底部管理导航、无“全部写操作”、无评价写按钮；账户显示技师/店员；读取与 AI 留审计。生产实测真实 technician 4（store1）directory 200 / 跨店 612 404 / daily 403；经理 5 directory 200 / daily 200；技师会话槽入口加载 612 全档案（手机号、¥274、13 项风险）、0 console error。
+- 同意：`CONSENT_VERSION=tcm-report-access-v3-store-staff`，新文案含店长/店员服务目的查看、AI 服务参考与审计；`CONSENT_VERSIONS` 同时接受 v2/v3，22 条 active v2 保留有效（未批量改写）；新授权记录 audience[self,store_staff]、store_staff_service_review；customer /me 仍窄 schema。按用户“顾客都同意”执行。staff 2/3 为过期临时账号；真实可用角色为技师与店长；staff 角色代码与测试已覆盖。
+- 测试：pytest manager/TCM 19 passed；admin-react 344 passed；manager-v9 + admin-react builds pass（含最新入口/回退）。证据 [manager-v9-full-data-20261217.json](release/evidence/manager-v9-full-data-20261217.json)。其他边界：企微桌面 tile 真机点击受限；GitHub 备份 pending。
+
 ## 2026-12-17 店长端 v9 内嵌全部写操作工作台
 
 - 发布 `server-dc220df4edf2-1797479892`（源 `dc220df4edf2c2a4a6d5eab0814926fd0bfb1835`；前序 `99c1bea`），生产 health=ok/production；备份/回执保留。

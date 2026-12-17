@@ -1,9 +1,9 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-dc220df4edf2-1797479892",
-  "source_sha": "dc220df4edf2c2a4a6d5eab0814926fd0bfb1835",
-  "previous_release": "server-99c1bead0b66-1797479662",
+  "release_id": "server-35a6da881667-1797482462",
+  "source_sha": "35a6da881667228332ccd932da42d0b0a4369ec6",
+  "previous_release": "server-94072be91c9a-1797482240",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
@@ -11,7 +11,10 @@
     "server-336d5712851e-1797478960",
     "server-a200f1ddeadd-1797479303",
     "server-99c1bead0b66-1797479662",
-    "server-dc220df4edf2-1797479892"
+    "server-dc220df4edf2-1797479892",
+    "server-88d34f4f6278-1797481956",
+    "server-94072be91c9a-1797482240",
+    "server-35a6da881667-1797482462"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -158,9 +161,9 @@
   ],
   "remaining": [
     "except native feedback follow-up, write flows inside v9 use embedded legacy workspace (complete flows, not native restyle)",
-    "customer consent copy says reports not open to staff; update before customer rollout",
     "WeCom desktop tile real click limited by Computer Use timeout; same-account production URL accepted",
-    "GitHub async backup pending"
+    "GitHub async backup pending",
+    "customer consent copy updated to v3 store-staff; v2 active records remain valid (22 in prod, not mass-rewritten); per user customers all agree; staff 2/3 accounts expired temporary; real verification on technician and manager"
   ],
   "risks_real": {
     "tcm_source": "finger_pulse_report.risk_estimate in TCM readonly service",
@@ -225,5 +228,64 @@
       "console_errors": 0
     },
     "scope": "existing legacy complete write flows in-v9 overlay; same origin/session/store permissions/audit"
+  },
+  "staff_access": {
+    "roles": [
+      "manager",
+      "staff",
+      "technician"
+    ],
+    "gate": "_require_store_data_reader + _staff_store_id; staff role allowlisted in app/core/staff_access.py",
+    "store_scope": "session store_id only; cross-store 404",
+    "production_probe": {
+      "technician_4_store1": {
+        "member_directory": 200,
+        "member_records_612": 404,
+        "daily": 403
+      },
+      "manager_5_store1": {
+        "member_directory": 200,
+        "member_records_612": 404,
+        "daily": 200
+      },
+      "staff_2_3": "expired temporary accounts -> STAFF_ACCOUNT_EXPIRED"
+    },
+    "staff_role_synthetic_tests": "passed; store_staff assignment + allowlist positive/negative",
+    "v9_staff_mode": {
+      "entry": "/technician/members -> StaffV9Entry -> /admin/manager-v9/index.html",
+      "shows": [
+        "member directory 33",
+        "member 612 full record + full phone + ¥274",
+        "TCM 13/14 risks",
+        "AI member analysis",
+        "AI ask"
+      ],
+      "hides": [
+        "management nav",
+        "workbench/daily/live/business",
+        "write workspace",
+        "feedback write"
+      ],
+      "account_label": "技师",
+      "console_errors": 0
+    },
+    "consent": {
+      "version": "tcm-report-access-v3-store-staff",
+      "accepted_versions": [
+        "tcm-report-access-v2-original",
+        "tcm-report-access-v3-store-staff"
+      ],
+      "existing_active_v2_rows": 22,
+      "mass_rewrite": false,
+      "new_audience": [
+        "self",
+        "store_staff"
+      ],
+      "new_categories": [
+        "health_detection_report",
+        "external_original_report",
+        "store_staff_service_review"
+      ]
+    }
   }
 }
