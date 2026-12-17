@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 店长端 v9 内嵌全部写操作工作台（当前生产）
+
+当前生产 `server-dc220df4edf2-1797479892`（源 `dc220df4edf2c2a4a6d5eab0814926fd0bfb1835`；前序 `99c1bea` 原生评价跟进、`a200f1d` 真实 13/14 项风险）。v9 所有旧版入口（`LegacyLink`）与账户面板「全部写操作」现在在 v9 内打开全屏写操作工作台，内嵌同源 `/technician/store?legacy=1`，沿用旧版完整流程/当前会话/本店权限/审计；顶栏有返回 v9（自动刷新数据）与新窗口打开；iframe 允许 camera/microphone。生产实测：从现场评价链接及账户入口均可打开，加载真实旧版（今日待办 21、巡检整改「卫生间还需复拍 / 去复拍」、会员与券、技师、门店），URL 仍为 v9，返回正常，0 console error。写操作边界：顾客评价跟进为 v9 原生；巡检拍照/复核/提交、晨会录音、回访结果/草稿、采购/收货/退货、库存盘点、员工考核在 v9 内嵌工作台完成（旧版完整流程，不是 v9 原生重写）。[证据](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 店长端 v9 原生评价跟进写入（当前生产）
 
 当前生产 `server-99c1bead0b66-1797479662`（源 `99c1bead0b661c1f5431f584af8eeaa4a652b310`，前序 `dd312bb` 评价写入 + `a200f1d` 真实 13/14 项风险）。v9 现场评价卡新增原生「记录跟进」：状态（待跟进/处理中/已解决/已忽略）+备注 → 复用既有 `PATCH /admin/v2/feedback/{type}/{id}` 权限与审计；不改顾客原文、不自动联系。生产实测 feedback #11 由 open→in_progress、写入备注与 followed_up_at，刷新显示「处理中」+跟进记录，审计 `update_feedback_follow_up`；0 console error。其余写操作（巡检拍照/复核/提交、晨会录音、回访结果/草稿、采购、库存、员工考核）仍走旧版完整入口；下一步继续补。[证据](release/evidence/manager-v9-full-data-20261217.json)。

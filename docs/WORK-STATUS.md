@@ -1,5 +1,12 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 店长端 v9 内嵌全部写操作工作台
+
+- 发布 `server-dc220df4edf2-1797479892`（源 `dc220df4edf2c2a4a6d5eab0814926fd0bfb1835`；前序 `99c1bea`），生产 health=ok/production；备份/回执保留。
+- 新增 `LegacyWorkspaceSheet`：所有 `LegacyLink` 点击改为在 v9 内全屏打开同源旧版 `/technician/store?legacy=1`；账户面板新增「全部写操作（巡检拍照/回访/采购/库存/券/学习）」；顶栏「返回 v9」（关闭后刷新 boot）、「新窗口打开」；iframe allow camera/microphone；旧版未挂载时兼容回退导航。
+- 生产实测：现场评价 LegacyLink 与账户入口都打开 v9 内写工作台，iframe 加载真实旧版（今日待办 21、巡检整改/去复拍、会员与券、技师、门店），URL 保持 `/admin/manager-v9/index.html`，返回后 v9 正常刷新，0 console error。截图 `15_v9内嵌写操作工作台.png`、`16_v9内嵌写操作_账户入口.png`。
+- 写操作形态：评价跟进为 v9 原生写；巡检拍照/复核/提交、晨会录音、回访结果/草稿、采购/收货/退货、库存盘点、员工考核在 v9 内嵌工作台完成（旧版完整流程，沿用原权限/审计；非原生重写）。其他边界：顾客同意文案、企微真机 tile、GitHub 备份 pending 不变。
+
 ## 2026-12-17 店长端 v9 原生评价跟进写入
 
 - 发布 `server-99c1bead0b66-1797479662`（源 `99c1bead0b661c1f5431f584af8eeaa4a652b310`；`dd312bb` 评价写入 UI → `99c1bea` 状态标签修正），生产 health=ok/production；备份/回执保留。

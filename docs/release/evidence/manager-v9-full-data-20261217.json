@@ -1,15 +1,17 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-a200f1ddeadd-1797479303",
-  "source_sha": "a200f1ddeadddf58aa03d9923c352556432a563d",
-  "previous_release": "server-336d5712851e-1797478960",
+  "release_id": "server-dc220df4edf2-1797479892",
+  "source_sha": "dc220df4edf2c2a4a6d5eab0814926fd0bfb1835",
+  "previous_release": "server-99c1bead0b66-1797479662",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
     "server-92616904ecba-1797478722",
     "server-336d5712851e-1797478960",
-    "server-a200f1ddeadd-1797479303"
+    "server-a200f1ddeadd-1797479303",
+    "server-99c1bead0b66-1797479662",
+    "server-dc220df4edf2-1797479892"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -155,10 +157,10 @@
     "TCM risk_estimate: 13 rows for male/no-gynecology reports, 14 for female; original values normal/light/medium/heavy; missing 14th not fabricated"
   ],
   "remaining": [
-    "写操作（巡检拍照/复核提交、晨会录音、回访结果提交、采购下单/收货/退货、库存盘点、员工考核）仍走旧版完整流程；新 UI 有入口，未在 v9 重做",
-    "顾客端现有 TCM 报告同意文案写有“不向店员开放”；本次按老板明确指示开放店长查看，对客发布前须更新隐私/同意文案（未擅自改）",
-    "企微桌面 hxydiy tile 真实点击受 Computer Use 授权超时限制；同账号生产 URL 已验收",
-    "GitHub 异步备份 pending（网络受限）；服务器 release bundle、发布前备份齐全"
+    "except native feedback follow-up, write flows inside v9 use embedded legacy workspace (complete flows, not native restyle)",
+    "customer consent copy says reports not open to staff; update before customer rollout",
+    "WeCom desktop tile real click limited by Computer Use timeout; same-account production URL accepted",
+    "GitHub async backup pending"
   ],
   "risks_real": {
     "tcm_source": "finger_pulse_report.risk_estimate in TCM readonly service",
@@ -194,5 +196,34 @@
       "service": "tcm-webhook restarted active",
       "customer_schema": "ReportDetail remains narrow; manager adapter include_risks=True"
     }
+  },
+  "native_feedback_write": {
+    "endpoint": "PATCH /admin/v2/feedback/visit_feedback/11",
+    "before": "open",
+    "after": "in_progress",
+    "note": "店长端已查看；待门店安排回访（2026-12-17 店长端跟进记录）",
+    "persisted": true,
+    "ui_status": "处理中",
+    "audit": "update_feedback_follow_up"
+  },
+  "in_v9_write_workspace": {
+    "component": "manager-v9/src/live/LegacyWorkspaceSheet.tsx",
+    "iframe": "/technician/store?legacy=1",
+    "entry": "all LegacyLink + account sheet button",
+    "tested": {
+      "opened_from_feedback_link": true,
+      "opened_from_account": true,
+      "legacy_loaded": [
+        "今日待办 21",
+        "巡检整改/去复拍",
+        "会员与券",
+        "技师",
+        "门店"
+      ],
+      "url_after_open": "/admin/manager-v9/index.html",
+      "return_refresh": true,
+      "console_errors": 0
+    },
+    "scope": "existing legacy complete write flows in-v9 overlay; same origin/session/store permissions/audit"
   }
 }
