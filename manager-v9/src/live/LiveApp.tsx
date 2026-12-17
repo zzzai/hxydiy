@@ -329,7 +329,7 @@ export function LiveApp() {
             <div className="mt-4 rounded-[22px] bg-white p-4">
               <p className="text-[15px] font-semibold">{staffName} · {staffRoleLabel}</p>
               <p className="mt-1 text-[11.5px] leading-relaxed text-[#6B7A70]">
-                {shortStoreName(boot.today?.store_name || staff?.store_name)} · {staffDataMode ? "已获顾客同意，本店会员档案、检测报告与服务参考向本店店员开放；读取与分析使用留审计。" : "本店全量数据与报告已按店长授权开放；读取与分析使用留审计。"}
+                {shortStoreName(boot.today?.store_name || staff?.store_name)} · {staffDataMode ? "已获顾客同意，本店会员档案、检测报告与服务参考向本店店员开放；详情查看与分析使用留审计。" : "本店全量数据与报告已按店长授权开放；详情查看与分析使用留审计。"}
               </p>
             </div>
             <div className="mt-4 space-y-2.5">
@@ -363,7 +363,7 @@ export function LiveApp() {
             </div>
             <p className="mt-4 flex items-start gap-1.5 px-1 text-[10.5px] leading-relaxed text-[#6B7A70]">
               <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
-              {staffDataMode ? "本店会员档案、体质检测报告与服务参考已获顾客同意向店员开放；仅限本店、为服务目的查看，读取与分析使用留审计，不可跨店或用于推送/新增诊断。" : "新版已开放本店全量数据、体质检测报告与会员分析；巡检拍照/复核、回访提交、采购/盘点等写操作请使用「旧版完整功能」。"}
+              {staffDataMode ? "本店会员档案、体质检测报告与服务参考已获顾客同意向店员开放；仅限本店、为服务目的查看；详情查看与分析使用留审计，不可跨店或用于推送/新增诊断。" : "新版已开放本店全量数据、体质检测报告与会员分析；巡检拍照/复核、回访提交、采购/盘点等写操作请使用「旧版完整功能」。"}
             </p>
           </div>
         </div>

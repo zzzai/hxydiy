@@ -652,7 +652,7 @@ export function LiveMemberDetail({
         <SoftNote tone="gold">
           <span className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5" /> 数据授权与边界</span>
           <br />
-          本页读取范围仅限当前登录员工所属门店的会员；已获顾客同意，本店店长及店员（仅限本店、为服务目的）可查看手机号、完整档案、体质报告与会员分析；读取与分析使用均写审计。分析结果为服务参考，不是诊断；不得用于营销骚扰、差别定价、推送或转给无关人员。
+          本页读取范围仅限当前登录员工所属门店的会员；已获顾客同意，本店店长及店员（仅限本店、为服务目的）可查看手机号、完整档案、体质报告与会员分析；详情查看、报告与分析使用均写审计。分析结果为服务参考，不是诊断；不得用于营销骚扰、差别定价、推送或转给无关人员。
         </SoftNote>
 
         <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B7A70]">

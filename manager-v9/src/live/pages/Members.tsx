@@ -381,7 +381,7 @@ export function LiveMembers({
             <EmptyState icon={<UserRound className="size-5" />} title="没有符合条件的会员" description="尝试切换分层或清空搜索；不会用演示会员填充。" />
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <p className={`text-[11px] leading-relaxed ${smallMuted}`}>读取本店会员档案已留审计；仅限本店、为服务目的使用，不得用于营销骚扰或差别定价。</p>
+            <p className={`text-[11px] leading-relaxed ${smallMuted}`}>查看会员详情、体质报告与会员分析已留审计；仅限本店、为服务目的使用，不得用于营销骚扰或差别定价。</p>
             {showLegacy ? <LegacyLink compact label="旧版会员与券" /> : null}
           </div>
         </CSection>
@@ -389,7 +389,7 @@ export function LiveMembers({
 
         <div className="rounded-[24px] border border-[#D7E7DC] bg-[#F6FBF7] px-4 py-3.5 text-[11.5px] leading-relaxed text-[#34513F]">
           <p className="inline-flex items-center gap-1 font-semibold"><ShieldCheck className="size-3.5 text-[#197A3B]" /> 数据授权</p>
-          <p className="mt-1">已获顾客同意，本店服务人员（店长/店员）可查看本店会员数据（含手机号、会员卡、余额、消费记录、偏好/服务记录、体质检测报告与会员分析）。所有访问仅限本店并写入审计日志；不跨店、不允许导出外传，不用于推送或新增诊断。</p>
+          <p className="mt-1">已获顾客同意，本店服务人员（店长/店员）可查看本店会员数据（含手机号、会员卡、余额、消费记录、偏好/服务记录、体质检测报告与会员分析）。查看会员详情、体质报告与会员分析均写入审计日志，会员名册、营收与体质概览读取也会留痕；仅限本店、不允许导出外传，不用于推送或新增诊断。</p>
         </div>
 
         <div className="flex items-center gap-1.5 px-1 text-[11px] text-[#6B7A70]">

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.api.admin import _current_staff
+from app.api.admin import _current_staff, normalize_staff_role
 from app.api.admin_v2 import _require_store_data_reader, _staff_store_id
 from app.db.session import get_db
 from app.models import AuditLog
@@ -34,8 +34,9 @@ def _only_query(request: Request, allowed: set[str]) -> None:
 
 
 def _audit(db: Session, staff, store_id: int, action: str, entity_type: str, entity_id: str | int, detail: dict | None = None):
+    actor_role = normalize_staff_role(getattr(staff, "role", None), getattr(staff, "technician_id", None)) or "manager"
     db.add(AuditLog(
-        actor_type="staff", actor_id=str(staff.id), actor_role="manager", store_id=store_id,
+        actor_type="staff", actor_id=str(staff.id), actor_role=actor_role, store_id=store_id,
         scope_type="store", scope_id=store_id, action=action, entity_type=entity_type,
         entity_id=str(entity_id), detail=detail or {},
     ))
@@ -54,6 +55,9 @@ def member_directory(request: Request, response: Response, authorization: str | 
     result = records.member_directory(db, store_id)
     result["can_view_phone"] = True
     result["data_authorization"] = "店长本店全量数据授权（2026-12-17）"
+    _audit(db, staff, store_id, "manager_view_member_directory", "store", store_id, {
+        "member_count": result.get("total"), "can_view_phone": True,
+    })
     return result
 
 
@@ -111,7 +115,9 @@ def revenue_overview(request: Request, response: Response, days: int = Query(30,
     _no_store(response)
     _only_query(request, {"days"})
     staff, store_id = _scope(authorization, db)
-    return records.revenue_overview(db, store_id, days=days)
+    result = records.revenue_overview(db, store_id, days=days)
+    _audit(db, staff, store_id, "manager_view_revenue_overview", "store", store_id, {"days": days})
+    return result
 
 
 @router.get("/wellness-overview")
@@ -121,6 +127,9 @@ def wellness_overview(request: Request, response: Response, authorization: str |
     staff, store_id = _scope(authorization, db)
     result = records.wellness_overview(db, store_id)
     result["data_authorization"] = "店长本店全量数据授权（2026-12-17）"
+    _audit(db, staff, store_id, "manager_view_wellness_overview", "store", store_id, {
+        "members_with_reports": result.get("members_with_reports"),
+    })
     return result
 
 
