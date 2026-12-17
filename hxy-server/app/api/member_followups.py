@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.admin import _current_staff
 from app.core.config import settings
 from app.db.session import get_db
-from app.models import Staff, User
+from app.models import AuditLog, Staff, User
 from app.models.member_followup import MemberFollowupDelivery as Delivery, MemberFollowupEvent as Event, MemberFollowupTask as Task
 from app.models.technician_service_feedback import TechnicianServiceGrant as Grant
 from app.schemas.member_followup import MemberFollowupAssign, MemberFollowupCreate, MemberFollowupDraft, MemberFollowupHandoff, MemberFollowupResult
@@ -55,6 +55,15 @@ technician_router = APIRouter(prefix="/technician/member-followups", tags=["memb
                               dependencies=[Depends(restrict_request)])
 manager = actor_for("manager")
 technician = actor_for("technician")
+
+
+def _audit_read(db: Session, staff, action: str, entity_type: str, entity_id: str | int, detail: dict | None = None):
+    db.add(AuditLog(
+        actor_type="staff", actor_id=str(staff.id), actor_role=staff.role, store_id=staff.store_id,
+        scope_type="store", scope_id=staff.store_id, action=action, entity_type=entity_type,
+        entity_id=str(entity_id), detail=detail or {},
+    ))
+    db.commit()
 
 
 def option_for(grant, user):
@@ -232,7 +241,11 @@ def mutate(db, staff, action, subject, body, header_key):
 def add_common_routes(router, actor):
     @router.get("/grants/{grant_id}", name=f"{router.tags[0]}_grant_entry")
     def selected_grant(grant_id: int, staff=Depends(actor), db: Session = Depends(get_db)):
-        return grant_entry(db, staff, grant_id)
+        result = grant_entry(db, staff, grant_id)
+        _audit_read(db, staff, "followup_view_grant", "followup_grant", grant_id, {
+            "state": result.get("state"), "has_grant": bool(result.get("grant")),
+        })
+        return result
 
     @router.post("/{task_id}/draft", name=f"{router.tags[0]}_draft")
     def draft(task_id: str, body: MemberFollowupDraft, staff=Depends(actor), db: Session = Depends(get_db)):
@@ -240,11 +253,21 @@ def add_common_routes(router, actor):
 
     @router.get("/options", name=f"{actor.__name__}_{router.tags[0]}_options")
     def options(keyword: str = Query("", max_length=64), staff=Depends(actor), db: Session = Depends(get_db)):
-        return store_options(db, staff, keyword)
+        result = store_options(db, staff, keyword)
+        _audit_read(db, staff, "followup_view_options", "store", staff.store_id, {
+            "result_count": len(result.get("grants") or []), "keyword_used": bool(keyword.strip()),
+        })
+        return result
 
     @router.get("", name=f"{router.tags[0]}_list")
     def tasks(read_only: bool = False, due_only: bool = False, offset: int = Query(0, ge=0), staff=Depends(actor), db: Session = Depends(get_db)):
-        return list_tasks(db, staff, due_only, offset, read_only and staff.role == "manager")
+        effective_read_only = read_only and staff.role == "manager"
+        result = list_tasks(db, staff, due_only, offset, effective_read_only)
+        _audit_read(db, staff, "followup_view_tasks", "store", staff.store_id, {
+            "read_only": effective_read_only, "due_only": due_only, "offset": offset,
+            "count": len(result.get("items") or []), "next_offset": result.get("next_offset"),
+        })
+        return result
 
     @router.post("", name=f"{router.tags[0]}_create")
     def create(body: MemberFollowupCreate, key: str | None = Header(None, alias="Idempotency-Key"),
@@ -253,11 +276,21 @@ def add_common_routes(router, actor):
 
     @router.get("/notices/{delivery_id}", name=f"{router.tags[0]}_notice")
     def notice(delivery_id: str, staff=Depends(actor), db: Session = Depends(get_db)):
-        return open_notice(db, staff, delivery_id)
+        result = open_notice(db, staff, delivery_id)
+        _audit_read(db, staff, "followup_view_notice", "followup_delivery", delivery_id, {
+            "task_id": result.get("id"), "includes_contact": bool(result.get("contact")),
+        })
+        return result
 
     @router.get("/{task_id}", name=f"{router.tags[0]}_detail")
     def detail(task_id: str, read_only: bool = False, staff=Depends(actor), db: Session = Depends(get_db)):
-        return open_task(db, staff, task_id, read_only and staff.role == "manager")
+        effective_read_only = read_only and staff.role == "manager"
+        result = open_task(db, staff, task_id, effective_read_only)
+        _audit_read(db, staff, "followup_view_detail", "followup_task", task_id, {
+            "read_only": effective_read_only, "status": result.get("status"),
+            "includes_contact": bool(result.get("contact")),
+        })
+        return result
 
     @router.post("/{task_id}/result", name=f"{router.tags[0]}_result")
     def result(task_id: str, body: MemberFollowupResult, key: str | None = Header(None, alias="Idempotency-Key"),

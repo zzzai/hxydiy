@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.api import manager_daily
 from app.api.manager_today import router
 from app.db.session import Base
-from app.models import DailyAreaPhoto, DailyStoreCheckin, MediaAsset, Staff, StaffScopeAssignment, Store
+from app.models import AuditLog, DailyAreaPhoto, DailyStoreCheckin, MediaAsset, Staff, StaffScopeAssignment, Store
 from app.domain.staff_workspaces import create_scoped_token
 from test_member_followups import Event, Grant, PHONE, Task, env, header, make, now
 
@@ -29,6 +29,9 @@ def test_today_is_read_only_and_scoped(env):
     two = client.get(PATH, headers=header(2))
     assert [f["id"] for f in two.json()["followups"]] == [second]
     assert len(two.json()["areas"]) == 12
+    with sessions() as db:
+        audits = list(db.scalars(select(AuditLog).where(AuditLog.action == "manager_view_today").order_by(AuditLog.id)))
+        assert [(row.actor_id, row.store_id, row.entity_id) for row in audits] == [("1", 1, "1"), ("2", 2, "2")]
     for response, public, spa in [(one, 6, 0), (two, 8, 4)]:
         checklist = response.json()["checklist"]
         assert len({area["key"] for area in checklist}) == public + spa
@@ -134,7 +137,34 @@ def test_member_insights_never_contact_or_read_another_store(env):
         assert client.get(path + "?store_id=2", headers=header(store)).status_code == 422
     assert client.get(path, headers=header(11)).status_code == 403
     assert client.post(path, headers=header(1)).status_code == 405
+    with sessions() as db:
+        insight_audits = list(db.scalars(select(AuditLog).where(AuditLog.action == "manager_view_member_insights")))
+        profile_audits = list(db.scalars(select(AuditLog).where(AuditLog.action == "manager_view_member_profile")))
+        assert {(row.actor_id, row.store_id) for row in insight_audits} == {("1", 1), ("2", 2)}
+        assert {(row.actor_id, row.store_id) for row in profile_audits} == {("1", 1), ("2", 2)}
     assert not provider.calls
+
+
+def test_followup_reads_are_audited_without_data_leaks(env):
+    client, sessions, _ = env
+    task_id = make(env)
+    path = "/api/v1/admin/v2/manager/member-followups"
+    assert client.get(path + "?read_only=true", headers=header(1)).status_code == 200
+    assert client.get(path + "/options", headers=header(1)).status_code == 200
+    detail = client.get(path + "/" + task_id + "?read_only=true", headers=header(1))
+    assert detail.status_code == 200 and detail.json()["id"] == task_id
+    assert client.get(path + "/grants/101", headers=header(1)).status_code == 200
+    assert client.get("/api/v1/technician/member-followups", headers=header(11)).status_code == 200
+    with sessions() as db:
+        rows = list(db.scalars(select(AuditLog).where(AuditLog.store_id == 1).order_by(AuditLog.id)))
+        manager_actions = {row.action for row in rows if row.actor_id == "1"}
+        assert {"followup_view_tasks", "followup_view_options", "followup_view_detail", "followup_view_grant"} <= manager_actions
+        detail_audit = next(row for row in rows if row.action == "followup_view_detail" and row.actor_id == "1")
+        assert detail_audit.entity_type == "followup_task" and detail_audit.entity_id == task_id
+        assert detail_audit.detail["read_only"] is True
+        technician_audit = next(row for row in rows if row.action == "followup_view_tasks" and row.actor_id == "11")
+        assert technician_audit.actor_role == "technician"
+        assert all(PHONE not in str(row.detail) and "合成会员" not in str(row.detail) for row in rows)
 
 
 def test_manager_browsing_expired_followup_keeps_the_old_task(env):

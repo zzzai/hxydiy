@@ -40,6 +40,10 @@ export function legacyHref(): string {
   return "/technician/store?legacy=1"
 }
 
+export function legacyRecordingsHref(): string {
+  return "/technician/store/recordings?legacy=1"
+}
+
 export function isManagerSession(): boolean {
   const staff = readAdminStaff()
   return !!readAdminToken() && !!staff && (staff.role === "manager" || staff.role === "store_manager")

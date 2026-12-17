@@ -36,6 +36,10 @@ function validQuantity(value: string): boolean {
   return /^\d+(?:\.\d{1,2})?$/.test(String(value).trim()) && Number(value) > 0 && Number(value) <= 9999.99
 }
 
+function cartItemCount(quantities: Record<string, string>): number {
+  return Object.values(quantities).filter(validQuantity).length
+}
+
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
@@ -157,7 +161,7 @@ export function usePurchaseCart(storeId: number | string | undefined): PurchaseC
   }, [ready, storageKey, requestId, quantities, purchase])
 
   const locked = purchase?.status === "pending" || purchase?.status === "ordered"
-  const count = Object.keys(quantities).length
+  const count = cartItemCount(quantities)
 
   function edit(next: Record<string, string>) {
     if (locked) return
@@ -335,9 +339,10 @@ export function usePurchaseCart(storeId: number | string | undefined): PurchaseC
 }
 
 export function PurchaseCartBar({ cart }: { cart: PurchaseCart }) {
-  if (cart.count === 0 && !cart.purchase) return null
+  const hasEntries = Object.keys(cart.quantities).length > 0
+  if (cart.count === 0 && !cart.purchase && !hasEntries) return null
   const total = cart.purchase?.quote?.total_milli ?? cart.purchase?.receipt?.total_milli
-  const status = cart.purchase ? STATUS_TEXT[cart.purchase.status] || "查看采购车" : "待预览价格"
+  const status = cart.purchase ? STATUS_TEXT[cart.purchase.status] || "查看采购车" : cart.count > 0 ? "待预览价格" : "请填写采购数量"
   return (
     <div className="sticky bottom-3 z-30 pt-1">
       <button

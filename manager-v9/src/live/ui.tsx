@@ -56,9 +56,13 @@ export function greeting(): string {
   return "晚上好"
 }
 
+export function openLegacyPath(path: string): void {
+  const requested = new CustomEvent("hxy:open-legacy-workspace", { cancelable: true, detail: { path } })
+  if (window.dispatchEvent(requested)) window.location.assign(path)
+}
+
 export function openLegacyWorkspace(): void {
-  const requested = new CustomEvent("hxy:open-legacy-workspace", { cancelable: true })
-  if (window.dispatchEvent(requested)) window.location.assign(legacyHref())
+  openLegacyPath(legacyHref())
 }
 
 export function LegacyLink({ label = "旧版完整功能", compact = false }: { label?: string; compact?: boolean }) {

@@ -116,7 +116,8 @@ function RecordingsRoom() {
     if (next !== date) { ++version.current; setReadError(false); setDay(null); setDate(next); }
   };
   const goBack = () => {
-    if (location.state?.fromWorkbench) navigate(-1);
+    if (new URLSearchParams(location.search).get('legacy') === '1') navigate('/store?legacy=1', { replace: true });
+    else if (location.state?.fromWorkbench) navigate(-1);
     else navigate('/store', { replace: true });
   };
   const records = day?.sessions.filter(row => row.status === 'saved');

@@ -1,8 +1,8 @@
 import { ArrowRight, Camera, CheckCircle2, ChevronRight, Clock3, ListChecks, Mic, ShieldCheck } from "lucide-react"
 
 import { CPageHeader, CSection, Pill } from "@/components/manager/c/CShell"
-import type { ApiDaily, ApiToday, ApiWorkbench } from "../api"
-import { cnDate, LegacyLink, panel, shortStoreName, smallMuted, Tag, timeOf } from "../ui"
+import { legacyRecordingsHref, type ApiDaily, type ApiToday, type ApiWorkbench } from "../api"
+import { cnDate, LegacyLink, openLegacyPath, panel, shortStoreName, smallMuted, Tag, timeOf } from "../ui"
 
 function issueTitle(today: ApiToday | undefined): { label: string; title: string; body: string; area: string } | null {
   const issue = today?.issues?.[0]
@@ -171,7 +171,12 @@ export function LiveWorkbench({
             </button>
 
             <a
-              href="/technician/store/recordings"
+              href={legacyRecordingsHref()}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+                event.preventDefault()
+                openLegacyPath(legacyRecordingsHref())
+              }}
               className="flex w-full items-center gap-3.5 rounded-[24px] bg-white p-4 text-left shadow-[0_10px_26px_rgba(24,45,32,0.055)] transition-transform active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#197A3B]"
             >
               <span className="grid size-12 shrink-0 place-items-center rounded-full bg-[#FBF0DE] text-[#8A5A1E]">

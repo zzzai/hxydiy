@@ -7,6 +7,7 @@ import {
   isManagerSession,
   isStoreDataSession,
   legacyHref,
+  legacyRecordingsHref,
   readAdminStaff,
   redirectToLogin,
   type ApiDaily,
@@ -123,6 +124,7 @@ export function LiveApp() {
   const [accountOpen, setAccountOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const [writeOpen, setWriteOpen] = useState(false)
+  const [writePath, setWritePath] = useState(legacyHref())
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -205,6 +207,8 @@ export function LiveApp() {
     const handleOpen = (event: Event) => {
       if (!isManagerSession()) return
       event.preventDefault()
+      const requested = (event as CustomEvent<{ path?: unknown }>).detail?.path
+      setWritePath(requested === legacyRecordingsHref() ? requested : legacyHref())
       setWriteOpen(true)
     }
     window.addEventListener("hxy:open-legacy-workspace", handleOpen)
@@ -372,6 +376,7 @@ export function LiveApp() {
       {managerMode ? (
         <LegacyWorkspaceSheet
           open={writeOpen}
+          path={writePath}
           onClose={() => {
             setWriteOpen(false)
             setReloadKey((key) => key + 1)

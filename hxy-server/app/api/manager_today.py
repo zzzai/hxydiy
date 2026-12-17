@@ -3,14 +3,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.admin import _current_staff
+from app.api.admin import _current_staff, normalize_staff_role
 from app.api.admin_v2 import _require_admin, _staff_store_id
 from app.api.manager_daily import _checkin, _checklist_version, _media_url, _today
 from app.api.member_followups import manager as followup_manager
 from app.core.workbench_scope import store_enabled
 from app.db.session import get_db
 from app.domain.inspection_checklist import CHECKLISTS, HUAFU_SPA_ROOMS, new_checklist_version
-from app.models import DailyAreaPhoto, DailyStoreCheckin, MediaAsset, Store
+from app.models import AuditLog, DailyAreaPhoto, DailyStoreCheckin, MediaAsset, Store
 from app.models.member_followup import MemberFollowupTask
 from app.services import member_followups
 from app.services.manager_member_insights import member_insights, store_member_profile
@@ -18,6 +18,16 @@ from app.services.inspection_issues import followups_by_root, issue_status, late
 from app.services.inspection_reviews import review_view
 
 router = APIRouter(prefix="/admin/v2/manager", tags=["manager-today"])
+
+
+def _audit_read(db: Session, actor, action: str, entity_type: str, entity_id: str | int, detail: dict | None = None):
+    role = normalize_staff_role(getattr(actor, "role", None), getattr(actor, "technician_id", None)) or getattr(actor, "role", None) or "manager"
+    db.add(AuditLog(
+        actor_type="staff", actor_id=str(actor.id), actor_role=role, store_id=actor.store_id,
+        scope_type="store", scope_id=actor.store_id, action=action, entity_type=entity_type,
+        entity_id=str(entity_id), detail=detail or {},
+    ))
+    db.commit()
 
 
 @router.get("/today")
@@ -83,8 +93,13 @@ def today(request: Request, response: Response, authorization: str | None = Head
             if grant:
                 followups.append(member_followups.summary(db, task, grant, actor))
 
-    return {"staff_id": staff.id, "store_id": store_id, "store_name": store.name, "business_date": day, "as_of": member_followups.now(), "areas": areas,
-            "checklist": checklist, "issues": issues, "followups_available": actor is not None, "followups": followups}
+    result = {"staff_id": staff.id, "store_id": store_id, "store_name": store.name, "business_date": day, "as_of": member_followups.now(), "areas": areas,
+              "checklist": checklist, "issues": issues, "followups_available": actor is not None, "followups": followups}
+    _audit_read(db, staff, "manager_view_today", "store", store_id, {
+        "business_date": str(day), "issues_count": len(issues), "followups_count": len(followups),
+        "followups_available": actor is not None,
+    })
+    return result
 
 
 @router.get("/member-insights")
@@ -94,7 +109,11 @@ def insights(request: Request, response: Response, offset: int = Query(0, ge=0),
     if set(request.query_params) - {"limit", "offset"}:
         raise HTTPException(422, "仅支持本店名单分页")
     member_followups.check_actor(db, actor)
-    return member_insights(db, actor.store_id, member_followups.now(), offset, limit)
+    result = member_insights(db, actor.store_id, member_followups.now(), offset, limit)
+    _audit_read(db, actor, "manager_view_member_insights", "store", actor.store_id, {
+        "offset": offset, "limit": limit, "items_count": len(result.get("items") or []),
+    })
+    return result
 
 
 @router.get("/member-profile/{member_id}")
@@ -107,4 +126,7 @@ def member_profile(member_id: int, request: Request, response: Response, offset:
     result = store_member_profile(db, actor.store_id, member_id, member_followups.now(), offset, limit)
     if result is None:
         raise HTTPException(404, "本店没有该会员的消费档案")
+    _audit_read(db, actor, "manager_view_member_profile", "user", member_id, {
+        "offset": offset, "limit": limit, "items_count": len(result.get("items") or []),
+    })
     return result

@@ -40,6 +40,13 @@ class ManagerAIError(RuntimeError):
         self.status_code = status_code
 
 
+def _local_iso(value: datetime | None = None) -> str:
+    moment = value or datetime.now(LOCAL)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(LOCAL).isoformat()
+
+
 def _provider(max_tokens: int = 1400) -> LearningAIProvider:
     if not settings.learning_ai_ready:
         raise ManagerAIError("MANAGER_AI_DISABLED", "门店分析暂未启用", 503)
@@ -51,7 +58,7 @@ def _provider(max_tokens: int = 1400) -> LearningAIProvider:
 
 
 def _check_quota(staff_id: int) -> None:
-    key = (date.today().isoformat(), staff_id)
+    key = (datetime.now(LOCAL).date().isoformat(), staff_id)
     if _DAILY_COUNTS.get(key, 0) >= DAILY_LIMIT:
         raise ManagerAIError("MANAGER_AI_DAILY_LIMIT", "今日分析次数已达上限，请明日再试", 429)
     _DAILY_COUNTS[key] = _DAILY_COUNTS.get(key, 0) + 1
@@ -155,7 +162,8 @@ def _store_signals(db, store_id: int) -> dict:
             card_counts[label] = card_counts.get(label, 0) + 1
     return {
         "store_id": store_id,
-        "as_of": datetime.now(timezone.utc).isoformat(),
+        "as_of": _local_iso(),
+        "timezone": "Asia/Shanghai",
         "members": {
             "total": directory["total"],
             "card_counts": card_counts,
@@ -205,7 +213,8 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
     directory = member_directory(db, store_id)
     _, rule_member_map = _rule_segments(directory)
     rule_segment = (rule_member_map.get(int(member_id)) or {}).get("segment_name") or "待人工确认"
-    context = {**context, "rule_segment": rule_segment}
+    today = datetime.now(LOCAL).date().isoformat()
+    context = {**context, "rule_segment": rule_segment, "today": today, "timezone": "Asia/Shanghai"}
     key = "m3:" + _hash({"c": context, "h": include_health})
     cached = _CACHE.get(key)
     if not refresh and cached and monotonic() - cached[0] < _MEMBER_TTL:
@@ -214,6 +223,8 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
     messages = [
         {"role": "system", "content": (
             "你是荷小悦门店的服务分析助手，只能基于用户提供的门店真实数据做非医疗、非诊断的服务参考。"
+            "所有日期、时间和营业日口径均为北京时间（Asia/Shanghai）。"
+            f"今天日期为 {today}。"
             "严禁做疾病诊断、禁止处方/治疗/疗效承诺、禁止编造数据；健康相关内容只按检测数据的服务参考表述。"
             "检测报告可能返回 13 或 14 项风险（risk_estimate，含正常/轻风险/中风险/重风险），只能引用实际返回的项，不补造缺失项。"
             "金额单位是分，输出分析时换算为元。若顾客要求不再联系，只能建议不联系。"
@@ -259,7 +270,7 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
         "cautions": _list(data.get("cautions"), 3, 180),
         "data_gaps": _list(data.get("data_gaps"), 3, 160),
         "include_health": bool(include_health and context.get("tcm_latest")),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": _local_iso(),
         "provider": "门店经营分析",
         "cached": False,
         "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},
@@ -488,14 +499,16 @@ def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> 
             "store_id": store_id, "headline": "暂无会员可分层", "summary": "本店当前没有可识别的持卡会员，暂不生成分层与跟进策略。",
             "segments": [], "total_members": 0, "assigned_count": 0, "coverage_complete": True, "missing_member_ids": [],
             "next_focus": "", "cautions": ["暂无会员数据。"], "data_gaps": ["本店会员目录为空"],
-            "generated_at": datetime.now(timezone.utc).isoformat(), "provider": "规则分层", "cached": False,
+            "generated_at": _local_iso(), "provider": "规则分层", "cached": False,
             "strategy_enhanced": False, "usage": {}, "method": "rules_first_priority",
             "disclaimer": "会员分层由本店会员数据规则判定；跟进策略仅为经营/服务参考，不写入会员标签、不自动外发或联系顾客。",
         }
     assigned = [member_id for segment in segments for member_id in segment["member_ids"]]
     missing = sorted(valid_ids - set(assigned))
+    directory_as_of = directory.get("as_of")
     context = {
-        "store_scope": "current store only", "as_of": directory.get("as_of"),
+        "store_scope": "current store only", "timezone": "Asia/Shanghai",
+        "as_of": _local_iso(directory_as_of if isinstance(directory_as_of, datetime) else None),
         "totals": {"members": total, "balance_cents": sum(row["balance_cents"] for row in member_map.values()),
                    "settled_cents": sum(row["settled_cents"] for row in member_map.values()),
                    "bills": sum(row["bills"] for row in member_map.values()),
@@ -520,7 +533,7 @@ def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> 
         "total_members": total, "assigned_count": len(assigned), "coverage_complete": not missing,
         "missing_member_ids": missing, "next_focus": _default_next_focus(segments),
         "cautions": ["会员分层由储值余额、到店、消费与卡类型等本店数据按规则判定；健康报告仅作到店服务参考，不参与分层，也不决定是否跟进。"],
-        "data_gaps": [], "generated_at": datetime.now(timezone.utc).isoformat(), "provider": "规则分层",
+        "data_gaps": [], "generated_at": _local_iso(), "provider": "规则分层",
         "cached": False, "strategy_enhanced": False, "usage": {}, "method": "rules_first_priority",
         "disclaimer": "会员分层由本店会员数据规则判定；跟进策略仅为经营/服务参考，不写入会员标签、不自动外发或联系顾客；请人工核对后使用。",
     }
@@ -540,6 +553,7 @@ def store_advice(db, staff_id: int, store_id: int, signals: dict | None = None, 
     messages = [
         {"role": "system", "content": (
             "你是荷小悦的门店经营分析助手，只能基于给定真实数据作经营分析与服务建议，不做医疗诊断、不编造数据、不承诺疗效。输出中不要出现 AI、模型、DeepSeek、生成等字样，使用门店经营语言。"
+            "所有日期、时间和营业日口径均为北京时间（Asia/Shanghai），当前北京时间见输入中的 as_of。"
             "不得泄露或编造会员手机号/姓名；用会员编号称呼。金额单位分，输出时换算元。"
             "所有人数、笔数、金额与计数必须与输入中的显式字段一致；若某数组是节选样本，只能使用 total/count 等显式总数，不得用数组长度推断总数。"
             "检测来源返回 9 项体质倾向、按报告返回的 13/14 项风险（risk_estimate）与生命体征；只能使用实际返回项，缺项不补造。"
@@ -562,7 +576,7 @@ def store_advice(db, staff_id: int, store_id: int, signals: dict | None = None, 
         "actions": _list(data.get("actions"), 5, 220),
         "cautions": _list(data.get("cautions"), 3, 200),
         "data_gaps": _list(data.get("data_gaps"), 3, 180),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": _local_iso(),
         "provider": "门店经营建议",
         "cached": False,
         "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},
@@ -590,6 +604,7 @@ def ask(db, staff_id: int, store_id: int, question: str, signals: dict | None = 
             "基于提供的本店真实数据回答；数据不足就明确说缺什么，不编造。"
             "不做医疗诊断、不给处方/疗效承诺；不泄露/不编造手机号或姓名，统一用“会员编号”称呼。"
             "金额单位分，请换算为元。回答简洁、可执行、用中文。"
+            "所有日期、时间和营业日口径均为北京时间（Asia/Shanghai），当前北京时间见输入中的 as_of。"
             "所有人数、笔数、金额与计数必须与输入中的显式字段一致；若某数组是节选样本（如 open_issues_sample），只能使用 open_issues_total 等显式总数，不得用数组长度推断总数。会员分层请使用 member_segments（规则分层），不要与旧 stage_counts 混为一谈。"
             "只输出一个 JSON 对象，不要 markdown。字段：answer（<=600字）、"
             "sources（1-5条数据来源名称）、cautions（0-2条边界）、data_gaps（0-3条数据缺口）。"
@@ -606,7 +621,7 @@ def ask(db, staff_id: int, store_id: int, question: str, signals: dict | None = 
         "sources": _list(data.get("sources"), 5, 80),
         "cautions": _list(data.get("cautions"), 2, 160),
         "data_gaps": _list(data.get("data_gaps"), 3, 160),
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": _local_iso(),
         "provider": "门店问答",
         "cached": False,
         "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},

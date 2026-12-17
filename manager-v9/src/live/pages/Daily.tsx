@@ -1,8 +1,8 @@
 import { ArrowRight, Camera, Check, ChevronRight, Clock3, Mic, Play, ShieldCheck, Sparkles } from "lucide-react"
 
 import { CPageHeader, CSection, Pill, Ring, SoftNote } from "@/components/manager/c/CShell"
-import type { ApiDaily, ApiToday } from "../api"
-import { cnDate, LegacyLink, muted, panel, shortStoreName, smallMuted, Tag, timeOf } from "../ui"
+import { legacyRecordingsHref, type ApiDaily, type ApiToday } from "../api"
+import { cnDate, LegacyLink, muted, openLegacyPath, panel, shortStoreName, smallMuted, Tag, timeOf } from "../ui"
 
 export function LiveDaily({
   today,
@@ -161,7 +161,12 @@ export function LiveDaily({
 
         <CSection title="晨会录音" hint={meeting ? "已录制" : "今天待录制"}>
           <a
-            href="/technician/store/recordings"
+            href={legacyRecordingsHref()}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+              event.preventDefault()
+              openLegacyPath(legacyRecordingsHref())
+            }}
             className="relative block w-full overflow-hidden rounded-[28px] bg-gradient-to-br from-[#FBF1E2] via-[#F8E9D3] to-[#F2DDBE] p-5 text-left shadow-[0_14px_34px_rgba(140,98,36,0.12)] transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B07A2E]"
           >
             <div className="pointer-events-none absolute -right-10 -top-14 size-44 rounded-full border border-white/50" />

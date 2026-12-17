@@ -1,5 +1,6 @@
 """HTTP-level contract smoke for manager all-data + AI routes (synthetic SQLite)."""
-from datetime import UTC, datetime, timedelta
+import json
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -141,7 +142,12 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
     client, sessions = all_data
     from app.services import manager_ai
 
+    manager_ai._CACHE.clear()
+    manager_ai._DAILY_COUNTS.clear()
+    captured = []
+
     def fake_call(messages, *, max_tokens=1400):
+        captured.append(messages)
         prompt = messages[-1]["content"]
         if "question" in prompt:
             return '{"answer":"今日先处理巡检问题，优先跟进高价值会员。","sources":["工作台"],"cautions":[],"data_gaps":[]}', {}
@@ -161,9 +167,11 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
     assert analysis.json()["followup_script"]
     assert analysis.json()["segment"] == "首访高潜"
     assert analysis.json()["follow_up"]["should_follow_up"] == "建议跟进" and analysis.json()["follow_up"]["timing"] == "本周内"
+    assert analysis.json()["generated_at"].endswith("+08:00")
     assert "138" not in json_text(analysis) and "合成会员" not in json_text(analysis)
     advice = client.post(BASE + "/ai/store-advice", headers=header(1), json={"signals": {"issues": 2}})
     assert advice.status_code == 200 and advice.json()["findings"]
+    assert advice.json()["generated_at"].endswith("+08:00")
     assert client.post(BASE + "/ai/member-analysis", headers=header(11), json={"member_id": 1}).status_code == 200
     assert client.post(BASE + "/ai/member-analysis", headers=header(21), json={"member_id": 1}).status_code == 404
     segments = client.post(BASE + "/ai/member-segments", headers=header(11), json={})
@@ -175,13 +183,54 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
     assert seg["segments"][0]["follow_up"]["should_follow_up"] == "建议跟进"
     assert seg["segments"][0]["follow_up"]["timing"] == "首访后 7–14 天"
     assert "体验回访" in seg["segments"][0]["description"] and seg["strategy_enhanced"] is False
+    assert seg["generated_at"].endswith("+08:00")
     assert client.post(BASE + "/ai/member-segments", headers=header(21), json={}).status_code == 200
     ask = client.post(BASE + "/ai/ask", headers=header(1), json={"question": "今天先做什么？", "signals": {"issues": 2}})
     assert ask.status_code == 200 and ask.json()["answer"]
+    assert ask.json()["generated_at"].endswith("+08:00")
     assert client.post(BASE + "/ai/ask", headers=header(1), json={"question": "x" * 301}).status_code == 422
+    member_prompts = []
+    store_prompts = []
+    for messages in captured:
+        system = messages[0]["content"]
+        user = json.loads(messages[-1]["content"])
+        if "rule_segment" in user:
+            member_prompts.append((system, user))
+        else:
+            store_prompts.append((system, user.get("store_context", user)))
+    assert member_prompts and all("北京时间" in system and ctx["timezone"] == "Asia/Shanghai"
+                                  and len(ctx["today"]) == 10 and ctx["today"][4] == "-"
+                                  for system, ctx in member_prompts)
+    assert store_prompts and all("北京时间" in system and ctx["timezone"] == "Asia/Shanghai"
+                                 and ctx["as_of"].endswith("+08:00") for system, ctx in store_prompts)
     with sessions.begin() as db:
         assert db.scalar(select(AuditLog).where(AuditLog.action == "manager_ai_member_analysis").limit(1)) is not None
         assert db.scalar(select(AuditLog).where(AuditLog.action == "manager_ai_member_segments").limit(1)) is not None
+
+
+def test_ai_quota_uses_beijing_day(monkeypatch):
+    from app.services import manager_ai as module
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 17)
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return cls(2026, 12, 17, 23, 30)
+            return cls(2026, 12, 18, 7, 30, tzinfo=tz)
+
+    monkeypatch.setattr(module, "date", FixedDate)
+    monkeypatch.setattr(module, "datetime", FixedDatetime)
+    module._DAILY_COUNTS.clear()
+    try:
+        module._check_quota(999)
+        assert list(module._DAILY_COUNTS) == [("2026-12-18", 999)]
+    finally:
+        module._DAILY_COUNTS.clear()
 
 
 def json_text(response):

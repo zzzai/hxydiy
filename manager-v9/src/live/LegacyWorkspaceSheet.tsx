@@ -7,7 +7,7 @@ import { useEffect } from "react"
  * purchase/inventory, vouchers/learning) with the same origin, session,
  * store scope and audit as before. Closing returns to the refreshed v9 data.
  */
-export function LegacyWorkspaceSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function LegacyWorkspaceSheet({ open, onClose, path = "/technician/store?legacy=1" }: { open: boolean; onClose: () => void; path?: string }) {
   useEffect(() => {
     if (!open) return
     // The embedded legacy page also has a WeCom-session departure cleanup on
@@ -45,7 +45,7 @@ export function LegacyWorkspaceSheet({ open, onClose }: { open: boolean; onClose
           <p className="mt-0.5 truncate text-[10px] leading-relaxed text-[#6B7A70]">巡检拍照/复核 · 晨会录音 · 回访结果 · 采购/库存 · 券/学习</p>
         </div>
         <a
-          href="/technician/store?legacy=1"
+          href={path}
           target="_blank"
           rel="noreferrer"
           aria-label="在新窗口打开旧版完整功能"
@@ -56,7 +56,7 @@ export function LegacyWorkspaceSheet({ open, onClose }: { open: boolean; onClose
       </div>
       <div className="relative min-h-0 flex-1 bg-white">
         <iframe
-          src="/technician/store?legacy=1"
+          src={path}
           title="旧版完整功能：巡检拍照、晨会录音、回访结果、采购、库存、券与学习"
           className="absolute inset-0 size-full border-0"
           allow="camera; microphone"
