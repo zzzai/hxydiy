@@ -228,7 +228,10 @@ def store_advice(db, staff_id: int, store_id: int, signals: dict | None = None, 
         )},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
     ]
-    content, usage = _call(messages, max_tokens=1400)
+    # Store-level answers cover more findings/actions; the provider's reasoning
+    # tokens count toward max_tokens, so allow enough room for a complete JSON
+    # object (1400 truncated mid-JSON in production acceptance).
+    content, usage = _call(messages, max_tokens=3200)
     data = _parse_json(content)
     result = {
         "headline": _text(data.get("headline"), 60, "门店经营建议"),
@@ -270,7 +273,9 @@ def ask(db, staff_id: int, store_id: int, question: str, signals: dict | None = 
         )},
         {"role": "user", "content": json.dumps({"question": question, "store_context": context}, ensure_ascii=False, default=str)},
     ]
-    content, usage = _call(messages, max_tokens=1400)
+    # Q&A carries the live-page signals plus the store context; give the model
+    # enough completion budget so reasoning + the full JSON answer are not cut off.
+    content, usage = _call(messages, max_tokens=3200)
     data = _parse_json(content)
     result = {
         "question": question,
