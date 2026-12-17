@@ -1,9 +1,9 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-da3a677766d8-1797498502",
-  "source_sha": "da3a677766d8d0e7b0100854129f48952dd8eea7",
-  "previous_release": "server-fddcc48e05ee-1797487290",
+  "release_id": "server-a949991a46fa-1797521619",
+  "source_sha": "a949991a46fa78845dd0d52dea4048d384a0aa24",
+  "previous_release": "server-d6993d21d103-1797521323",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
@@ -24,7 +24,10 @@
     "server-ec7b6770bfdf-1797486796",
     "server-55cbc724699e-1797486999",
     "server-fddcc48e05ee-1797487290",
-    "server-da3a677766d8-1797498502"
+    "server-da3a677766d8-1797498502",
+    "server-305ea83d229c-1797521084",
+    "server-d6993d21d103-1797521323",
+    "server-a949991a46fa-1797521619"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -483,5 +486,73 @@
       "48_生产_真实采购单详情.png",
       "49_生产_真实采购单_链路下一步.png"
     ]
+  },
+  "member_segmentation_rules_first": {
+    "method": "RFM-style visit days/recency + stored balance + annual card + lifecycle; health excluded; DNC separated",
+    "segments": [
+      [
+        "高余额未到店",
+        8
+      ],
+      [
+        "核心复购",
+        2
+      ],
+      [
+        "首访高潜",
+        6
+      ],
+      [
+        "年卡未激活",
+        8
+      ],
+      [
+        "首访待唤醒",
+        5
+      ],
+      [
+        "小额余额待激活",
+        4
+      ]
+    ],
+    "coverage": "33/33",
+    "follow_counts": {
+      "建议跟进": 29,
+      "先观察": 4,
+      "暂不联系": 0
+    },
+    "load_seconds": 0.5,
+    "deterministic": true,
+    "member_analysis_segment_612": "核心复购",
+    "ai_role": "only member-level analysis/business advice/Q&A; store segmentation and strategies deterministic",
+    "screenshots": [
+      "52_生产_会员分层_规则版_top.png",
+      "53_生产_会员分层_规则版_卡片.png",
+      "54_生产_会员分层_只看本层.png",
+      "55_生产_会员分析_无AI字样.png",
+      "56_生产_门店问答_无AI字样.png",
+      "57_生产_经营建议_无AI字样.png"
+    ]
+  },
+  "ai_wording_removed": {
+    "production_scan_zero": true,
+    "pages": [
+      "会员页",
+      "会员详情",
+      "经营",
+      "门店问答"
+    ],
+    "local_live_tsx_grep_zero": true,
+    "renamed": {
+      "问 AI": "门店问答",
+      "AI 会员分析": "会员分析",
+      "AI 经营建议": "经营建议",
+      "跟进与 AI": "跟进与策略",
+      "AI 审核": "照片复核",
+      "AI 摘要": "会议摘要"
+    },
+    "provider_cached_hidden": true,
+    "backend_error_disclaimer_provider_cleaned": true,
+    "actual_member_analysis_output_no_ai_words": true
   }
 }
