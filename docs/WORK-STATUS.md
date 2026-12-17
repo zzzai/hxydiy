@@ -1,5 +1,11 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 店长端 v9 原生评价跟进写入
+
+- 发布 `server-99c1bead0b66-1797479662`（源 `99c1bead0b661c1f5431f584af8eeaa4a652b310`；`dd312bb` 评价写入 UI → `99c1bea` 状态标签修正），生产 health=ok/production；备份/回执保留。
+- v9 现场顾客评价卡原生写操作：`记录跟进`（open/in_progress/resolved/dismissed + ≤500 字备注）→ 现有 `PATCH /admin/v2/feedback/{type}/{id}`；不改顾客原文；服务端既有本店校验与审计。生产实测 feedback #11（visit_feedback, 5 星, open）→ in_progress + 备注 + followed_up_at，刷新后 v9 显示「处理中」和记录，`update_feedback_follow_up` 审计写入，0 console error。截图输出 `14_现场_跟进已保存.png`。
+- 未完成：巡检拍照/复核/提交、晨会录音、回访结果/草稿、采购下单/收货/退货、库存盘点、员工考核等仍走旧版完整入口；下一步继续补。其他边界（顾客同意文案、企微真机、GitHub 备份）不变。
+
 ## 2026-12-17 店长端真实 13/14 项风险补齐
 
 - 发布 `server-a200f1ddeadd-1797479303`（源 `a200f1ddeadddf58aa03d9923c352556432a563d`，前一版 `server-336d571`），生产 health=ok/production；备份/回执保留。

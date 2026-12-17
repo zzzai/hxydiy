@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 店长端 v9 原生评价跟进写入（当前生产）
+
+当前生产 `server-99c1bead0b66-1797479662`（源 `99c1bead0b661c1f5431f584af8eeaa4a652b310`，前序 `dd312bb` 评价写入 + `a200f1d` 真实 13/14 项风险）。v9 现场评价卡新增原生「记录跟进」：状态（待跟进/处理中/已解决/已忽略）+备注 → 复用既有 `PATCH /admin/v2/feedback/{type}/{id}` 权限与审计；不改顾客原文、不自动联系。生产实测 feedback #11 由 open→in_progress、写入备注与 followed_up_at，刷新显示「处理中」+跟进记录，审计 `update_feedback_follow_up`；0 console error。其余写操作（巡检拍照/复核/提交、晨会录音、回访结果/草稿、采购、库存、员工考核）仍走旧版完整入口；下一步继续补。[证据](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 店长端真实 13/14 项风险补齐（当前生产）
 
 当前生产 `server-a200f1ddeadd-1797479303`（源 `a200f1ddeadddf58aa03d9923c352556432a563d`，前一版 `server-336d5712851e-1797478960`）。发现检测方原始报告 `finger_pulse_report.risk_estimate` 早已存有真实风险，只是 TCM 只读适配层未返回；已备份并扩展 `/opt/tcm-ingest/readonly_reports.py`（白名单返回 risk_estimate/physical_therapy_index/meridian_bar_chart，不返回 vendor link_url），重启 tcm-webhook 成功；仅店长适配器 include_risks=True，顾客 /me 仍窄 schema。真实数据：女性 14 项（含妇科）、男性/无妇科项 13 项；值 正常/轻/中/重风险。生产验证：会员 612 为 13 项（疲劳/压力、胃动力不足轻风险，肾功能不足中风险）；会员 796 为 14 项含妇科；wellness 风险分布 14 项（免疫力异常 10/12、疲劳/压力 8/12、胃动力不足 7/12）；会员报告/经营体质检测 UI 均显示、0 console error。数据边界：13 项报告不补造第 14 项；仍不做诊断；顾客同意文案“不向店员开放”需对客前更新；写入流程仍在旧版完整入口。[验收](release/evidence/manager-v9-full-data-20261217.json)。
