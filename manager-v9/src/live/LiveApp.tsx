@@ -30,7 +30,8 @@ import { LiveMemberDetail } from "./pages/MemberDetail"
 import { LiveMembers } from "./pages/Members"
 import { LiveWorkbench } from "./pages/Workbench"
 import { LiveAskSheet } from "./LiveAskSheet"
-import { ErrorState, shortStoreName, Skeleton } from "./ui"
+import { LegacyWorkspaceSheet } from "./LegacyWorkspaceSheet"
+import { ErrorState, openLegacyWorkspace, shortStoreName, Skeleton } from "./ui"
 
 type Boot = {
   today?: ApiToday
@@ -104,6 +105,7 @@ export function LiveApp() {
   const [reloadKey, setReloadKey] = useState(0)
   const [accountOpen, setAccountOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
+  const [writeOpen, setWriteOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -160,6 +162,15 @@ export function LiveApp() {
       alive = false
     }
   }, [reloadKey])
+
+  useEffect(() => {
+    const handleOpen = (event: Event) => {
+      event.preventDefault()
+      setWriteOpen(true)
+    }
+    window.addEventListener("hxy:open-legacy-workspace", handleOpen)
+    return () => window.removeEventListener("hxy:open-legacy-workspace", handleOpen)
+  }, [])
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
@@ -276,10 +287,10 @@ export function LiveApp() {
               </p>
             </div>
             <div className="mt-4 space-y-2.5">
-              <a href={legacyHref()} className="flex h-12 items-center justify-between rounded-2xl bg-white px-4 text-[13px] font-medium text-[#1F2B24]">
-                <span>旧版完整功能（券 / 学习 / 巡检拍照 / 采购）</span>
+              <button type="button" onClick={openLegacyWorkspace} className="flex h-12 w-full items-center justify-between rounded-2xl bg-white px-4 text-left text-[13px] font-medium text-[#1F2B24]">
+                <span>全部写操作（巡检拍照 / 回访 / 采购 / 库存 / 券 / 学习）</span>
                 <span className="text-[11px] text-[#197A3B]">进入 →</span>
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -305,6 +316,13 @@ export function LiveApp() {
         </div>
       ) : null}
       <LiveAskSheet open={askOpen} onClose={() => setAskOpen(false)} signals={signals} />
+      <LegacyWorkspaceSheet
+        open={writeOpen}
+        onClose={() => {
+          setWriteOpen(false)
+          setReloadKey((key) => key + 1)
+        }}
+      />
     </div>
   )
 }

@@ -56,10 +56,22 @@ export function greeting(): string {
   return "晚上好"
 }
 
+export function openLegacyWorkspace(): void {
+  const requested = new CustomEvent("hxy:open-legacy-workspace", { cancelable: true })
+  if (window.dispatchEvent(requested)) window.location.assign(legacyHref())
+}
+
 export function LegacyLink({ label = "旧版完整功能", compact = false }: { label?: string; compact?: boolean }) {
   return (
     <a
       href={legacyHref()}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+        // All existing legacy write links open the in-v9 full write workspace
+        // when the v9 shell is mounted; otherwise fall back to normal navigation.
+        event.preventDefault()
+        openLegacyWorkspace()
+      }}
       className={`inline-flex items-center gap-1 rounded-full ${
         compact ? "px-2 py-1 text-[11px]" : "px-3 py-1.5 text-[12px]"
       } font-medium text-[#197A3B] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#197A3B]`}
