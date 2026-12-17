@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.api import manager_records as routes
 from app.core.config import settings
 from app.db.session import Base
-from app.models import AuditLog, MembershipCard, MembershipConsumptionBatch, MembershipConsumptionBill, MembershipConsumptionLine, Staff
+from app.models import AuditLog, MembershipCard, MembershipConsumptionBatch, MembershipConsumptionBill, MembershipConsumptionLine, Staff, StaffScopeAssignment
 from app.services import manager_records as records
 from test_member_followups import env, header
 
@@ -26,6 +26,7 @@ def all_data(env, monkeypatch):
     now = _now()
     with sessions.begin() as db:
         db.add(Staff(id=4, store_id=1, username="fake-4", name="店员4", password_hash="unused", role="staff", technician_id=None))
+        db.add(StaffScopeAssignment(id=401, staff_id=4, scope_type="store", scope_id=1, role="store_staff", status="active"))
         db.add(MembershipCard(id=1, user_id=1, store_id=1, source=settings.member_source, source_card_key="card-a",
                               card_type="stored", started_at=now - timedelta(days=30), balance_cents=27400,
                               status="active", observed_at=now))
@@ -59,7 +60,7 @@ def all_data(env, monkeypatch):
     return client, sessions
 
 
-def test_member_directory_record_and_store_scope(all_data):
+def test_member_directory_record_and_store_scope(all_data, monkeypatch):
     client, sessions = all_data
     directory = client.get(BASE + "/member-directory", headers=header(1))
     assert directory.status_code == 200, directory.text
@@ -84,6 +85,31 @@ def test_member_directory_record_and_store_scope(all_data):
         assert client.get(BASE + "/member-records/1", headers=header(who)).status_code == 200
     assert client.get(BASE + "/member-directory", headers=header(21)).status_code == 200
     assert client.get(BASE + "/member-records/1", headers=header(21)).status_code == 404
+    # Plain store staff role (non-technician) also gets same-store full data.
+    from app.api.admin import create_staff_token
+    from app.core.staff_access import bind_staff_request_scope, reset_staff_request_scope, staff_read_only_request_allowed
+    # The synthetic test app only mounts routers, not main.py's scope-binding
+    # middleware; verify the allowlist separately and stub the request-scope
+    # check for this HTTP call.
+    for method, path, expected in (
+        ("GET", "/api/v1/admin/v2/manager/member-directory", True),
+        ("GET", "/api/v1/admin/v2/manager/member-records/1", True),
+        ("GET", "/api/v1/admin/v2/manager/member-records/1/tcm-reports/R1", True),
+        ("GET", "/api/v1/admin/v2/manager/revenue-overview", True),
+        ("POST", "/api/v1/admin/v2/manager/ai/ask", True),
+        ("POST", "/api/v1/admin/v2/manager/ai/member-analysis", True),
+        ("GET", "/api/v1/admin/v2/manager/daily", False),
+        ("POST", "/api/v1/admin/v2/manager/daily/submit", False),
+    ):
+        token = bind_staff_request_scope(method, path)
+        try:
+            assert staff_read_only_request_allowed() is expected, (method, path)
+        finally:
+            reset_staff_request_scope(token)
+    monkeypatch.setattr("app.domain.staff_workspaces.staff_read_only_request_allowed", lambda: True)
+    staff_headers = {"Authorization": "Bearer " + create_staff_token(4, "staff")}
+    assert client.get(BASE + "/member-directory", headers=staff_headers).status_code == 200
+    assert client.get(BASE + "/member-records/1", headers=staff_headers).status_code == 200
     with sessions.begin() as db:
         assert db.scalar(select(AuditLog).where(AuditLog.action == "manager_view_member_record").limit(1)) is not None
 
