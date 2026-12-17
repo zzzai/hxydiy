@@ -2,7 +2,7 @@
 
 ## 2026-12-17 店长端全量数据 + AI 分析上线（本店店长授权）
 
-按用户明确指示，店长可查看本店全部会员数据并接真实 AI：当前生产 `server-92616904ecba-1797478722`（源 `92616904ecbabdd2410df35934a673ba7ac7cd3a`，前序 `server-49590a1` → `server-a312243`）。新增/打通 `manager/member-directory`、`member-records/{id}`（手机号、会员卡/余额/快照、权益、消费逐笔与支付拆分、充值、偏好/画像、服务记录、反馈、回访任务、DNC）、`tcm-reports`（检测方真实 9 项体质倾向+生命体征+原站链接）、`revenue-overview`（真实会员消费实收）、`wellness-overview`（12/33 报告、9 项分布）及 `ai/member-analysis`、`ai/store-advice`、`ai/ask`（生产 DeepSeek，真实生成）。仅本店范围（store_id 只取会话）、不跨店；敏感读取/AI 写 `audit_logs`。生产验收：会员 33 / 余额 ¥21,030 / 消费 ¥1,479；612 卡余额 ¥274、报告 1 份；营收 30 天 ¥1,479/19 笔/13 人；体检 12/33；AI 会员分析、经营建议、问 AI 均 200 并有完整结果。**边界**：检测方没有 14 项风险字段，未伪造；写操作仍走旧版完整流程（新 UI 每页有入口）；顾客端现有同意文案写“不向店员开放”，对客发布前需同步更新隐私/同意文案；企微桌面 tile 仍受 Computer Use 授权超时限制（同账号生产 URL 已验收）。[验收](release/evidence/manager-v9-full-data-20261217.json)。
+按用户明确指示，店长可查看本店全部会员数据并接真实 AI：当前生产 `server-336d5712851e-1797478960`（源 `336d5712851eab285b7618a2237ddc526a516055`，仅账户文案同步；数据/AI 版本为 `server-92616904ecba-1797478722` / 源 `92616904ecbabdd2410df35934a673ba7ac7cd3a`，前序 `server-49590a1` → `server-a312243`）。新增/打通 `manager/member-directory`、`member-records/{id}`（手机号、会员卡/余额/快照、权益、消费逐笔与支付拆分、充值、偏好/画像、服务记录、反馈、回访任务、DNC）、`tcm-reports`（检测方真实 9 项体质倾向+生命体征+原站链接）、`revenue-overview`（真实会员消费实收）、`wellness-overview`（12/33 报告、9 项分布）及 `ai/member-analysis`、`ai/store-advice`、`ai/ask`（生产 DeepSeek，真实生成）。仅本店范围（store_id 只取会话）、不跨店；敏感读取/AI 写 `audit_logs`。生产验收：会员 33 / 余额 ¥21,030 / 消费 ¥1,479；612 卡余额 ¥274、报告 1 份；营收 30 天 ¥1,479/19 笔/13 人；体检 12/33；AI 会员分析、经营建议、问 AI 均 200 并有完整结果。**边界**：检测方没有 14 项风险字段，未伪造；写操作仍走旧版完整流程（新 UI 每页有入口）；顾客端现有同意文案写“不向店员开放”，对客发布前需同步更新隐私/同意文案；企微桌面 tile 仍受 Computer Use 授权超时限制（同账号生产 URL 已验收）。[验收](release/evidence/manager-v9-full-data-20261217.json)。
 
 ## 2026-12-17 店长端 v9 企微自动登录修复（当前生产）
 
