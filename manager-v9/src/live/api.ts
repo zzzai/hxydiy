@@ -587,8 +587,16 @@ export type ApiWellnessOverview = {
   unavailable_members: Array<{ member_id: number; member: string; reason?: string }>
   data_authorization?: string
 }
+export type ApiAiFollowUp = {
+  should_follow_up: "建议跟进" | "先观察" | "暂不联系" | string
+  timing: string
+  channel: string
+  approach: string
+  avoid: string
+}
 export type ApiAiMemberAnalysis = {
   member_id: number
+  segment?: string
   summary: string
   priority: "high" | "medium" | "low"
   priority_label: string
@@ -596,9 +604,37 @@ export type ApiAiMemberAnalysis = {
   next_action: string
   suggested_services: string[]
   followup_script: string
+  follow_up?: ApiAiFollowUp
   cautions: string[]
   data_gaps: string[]
   include_health?: boolean
+  generated_at: string
+  provider: string
+  cached: boolean
+  disclaimer: string
+}
+export type ApiAiSegment = {
+  key: string
+  name: string
+  description: string
+  member_ids: number[]
+  count: number
+  priority: "high" | "medium" | "low"
+  follow_up: ApiAiFollowUp
+  evidence: string
+}
+export type ApiAiMemberSegments = {
+  store_id: number
+  headline: string
+  summary: string
+  segments: ApiAiSegment[]
+  total_members: number
+  assigned_count: number
+  coverage_complete: boolean
+  missing_member_ids: number[]
+  next_focus: string
+  cautions: string[]
+  data_gaps: string[]
   generated_at: string
   provider: string
   cached: boolean
@@ -657,6 +693,7 @@ export const managerApi = {
   aiMember: (memberId: string | number, includeHealth = true) => apiPost<ApiAiMemberAnalysis>("/admin/v2/manager/ai/member-analysis", { member_id: Number(memberId), include_health: includeHealth }),
   aiStoreAdvice: (signals?: ApiSignals, refresh = false) => apiPost<ApiAiStoreAdvice>("/admin/v2/manager/ai/store-advice", { signals, refresh }),
   aiAsk: (question: string, signals?: ApiSignals) => apiPost<ApiAiAsk>("/admin/v2/manager/ai/ask", { question, signals }),
+  aiSegments: (refresh = false) => apiPost<ApiAiMemberSegments>("/admin/v2/manager/ai/member-segments", { refresh }),
   updateFeedback: (type: string, id: number, payload: { follow_up_status: string; follow_up_note: string }) =>
     apiPatch<ApiFeedbackItem>(`/admin/v2/feedback/${encodeURIComponent(type)}/${id}`, payload),
 }

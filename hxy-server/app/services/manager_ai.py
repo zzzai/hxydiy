@@ -90,6 +90,30 @@ def _list(value, limit: int, item_limit: int) -> list[str]:
     return result
 
 
+_FOLLOW_UP_VALUES = ("建议跟进", "先观察", "暂不联系")
+
+
+def _follow_up(value, do_not_contact: bool = False) -> dict:
+    """Normalize AI follow-up strategy; DNC always forces no-contact."""
+    if do_not_contact:
+        return {
+            "should_follow_up": "暂不联系",
+            "timing": "",
+            "channel": "不联系",
+            "approach": "",
+            "avoid": "顾客已要求不再联系；禁止电话/到店回访，不生成触达话术。",
+        }
+    data = value if isinstance(value, dict) else {}
+    should = data.get("should_follow_up") if data.get("should_follow_up") in _FOLLOW_UP_VALUES else "先观察"
+    return {
+        "should_follow_up": should,
+        "timing": _text(data.get("timing"), 80),
+        "channel": _text(data.get("channel"), 100),
+        "approach": _text(data.get("approach"), 160),
+        "avoid": _text(data.get("avoid"), 160),
+    }
+
+
 def _call(messages: list[dict], *, max_tokens: int = 1400) -> tuple[str, dict]:
     provider = _provider(max_tokens=max_tokens)
     last_error: LearningAIError | None = None
@@ -174,7 +198,7 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
         raise ManagerAIError("MEMBER_NOT_FOUND", "本店没有该会员的完整档案", 404)
     if not include_health:
         context = {**context, "tcm_latest": []}
-    key = "m:" + _hash({"c": context, "h": include_health})
+    key = "m2:" + _hash({"c": context, "h": include_health})
     cached = _CACHE.get(key)
     if cached and monotonic() - cached[0] < _MEMBER_TTL:
         return {**cached[1], "cached": True}
@@ -186,19 +210,23 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
             "检测报告可能返回 13 或 14 项风险（risk_estimate，含正常/轻风险/中风险/重风险），只能引用实际返回的项，不补造缺失项。"
             "金额单位是分，输出分析时换算为元。若顾客要求不再联系，只能建议不联系。"
             "只输出一个 JSON 对象，不要 markdown。字段必须为："
+            "segment（<=20字，AI 智能分层名称，如高余额待激活/复购维护/首次体验/稳定老客/流失预警/暂不联系）、"
             "summary（<=180字，会员概况与关键变化）、priority（high|medium|low）、"
             "reasons（2-4条，基于数据的依据）、next_action（<=120字，一个具体建议）、"
             "suggested_services（1-3条到店服务参考，不是医疗建议；无依据可为空数组）、"
             "followup_script（<=160字，若可联系则给一句自然、不推高客单的参考话术；不可联系则为空字符串）、"
+            "follow_up（对象，必须含 should_follow_up：建议跟进|先观察|暂不联系、timing<=60字、channel<=80字、approach<=120字、avoid<=120字；"
+            "是否跟进先看到店间隔、余额/权益、会员阶段与联系授权，报告仅作到店服务参考，不决定是否跟进；若顾客要求不再联系则必须为暂不联系）、"
             "cautions（1-3条风险/数据边界）、data_gaps（0-3条数据缺口）。"
         )},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
     ]
-    content, usage = _call(messages, max_tokens=1300)
+    content, usage = _call(messages, max_tokens=2200)
     data = _parse_json(content)
     priority = data.get("priority") if data.get("priority") in ("high", "medium", "low") else "medium"
     result = {
         "member_id": member_id,
+        "segment": _text(data.get("segment"), 24, "未分层"),
         "summary": _text(data.get("summary"), 260, "AI 未返回摘要，请重试。"),
         "priority": priority,
         "priority_label": {"high": "优先跟进", "medium": "可安排跟进", "low": "常规观察"}[priority],
@@ -206,6 +234,7 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
         "next_action": _text(data.get("next_action"), 180),
         "suggested_services": _list(data.get("suggested_services"), 3, 100),
         "followup_script": _text(data.get("followup_script"), 240) if not context.get("do_not_contact") else "",
+        "follow_up": _follow_up(data.get("follow_up"), bool(context.get("do_not_contact"))),
         "cautions": _list(data.get("cautions"), 3, 180),
         "data_gaps": _list(data.get("data_gaps"), 3, 160),
         "include_health": bool(include_health and context.get("tcm_latest")),
@@ -214,6 +243,181 @@ def member_analysis(db, staff_id: int, store_id: int, member_id: int, include_he
         "cached": False,
         "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},
         "disclaimer": "AI 仅基于本店数据的服务参考，不是诊断或治疗建议；服务/话术请店长核对后使用。",
+    }
+    _CACHE[key] = (monotonic(), result)
+    return result
+
+
+def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> dict:
+    """AI-generated mutually-exclusive member segments + per-segment follow-up strategy.
+
+    The model receives a compact, store-scoped, PII-free member portfolio (no
+    phone/name). Server-side validation guarantees every real member is
+    accounted for, DNC members are never placed in a contactable segment, and
+    every reported count is computed from the validated member ids.
+    """
+    directory = member_directory(db, store_id)
+    items = directory.get("items", [])
+    valid_ids = {int(item["id"]) for item in items}
+    dnc_ids = {int(item["id"]) for item in items if item.get("do_not_contact")}
+    if not items:
+        return {
+            "store_id": store_id, "headline": "暂无会员可分层", "summary": "本店当前没有可识别的持卡会员，暂不生成分层与跟进策略。",
+            "segments": [], "total_members": 0, "assigned_count": 0, "coverage_complete": True, "missing_member_ids": [],
+            "next_focus": "", "cautions": ["暂无会员数据，未调用 AI。"], "data_gaps": ["本店会员目录为空"],
+            "generated_at": datetime.now(timezone.utc).isoformat(), "provider": "DeepSeek · " + (settings.learning_ai_model or "model"),
+            "cached": False, "usage": {}, "disclaimer": "AI 分层与跟进策略仅为经营/服务参考，不写入会员标签、不自动外发或联系顾客。",
+        }
+    context = {
+        "store_scope": "current store only",
+        "as_of": directory.get("as_of"),
+        "totals": {
+            "members": len(items),
+            "balance_cents": sum(int(item.get("balance_cents") or 0) for item in items),
+            "settled_cents": sum(int(item.get("total_settled_cents") or 0) for item in items),
+            "bills": sum(int(item.get("bills") or 0) for item in items),
+            "do_not_contact": len(dnc_ids),
+            "stage_counts": dict(sorted({label: sum(1 for item in items if item.get("stage_label") == label) for label in {item.get("stage_label") for item in items}}.items())),
+        },
+        "members": [
+            {
+                "member_id": item["id"],
+                "stage_hint": item.get("stage_label"),
+                "cards": [card.get("label") for card in (item.get("cards") or [])],
+                "balance_cents": item.get("balance_cents"),
+                "settled_cents": item.get("total_settled_cents"),
+                "bills": item.get("bills"),
+                "visit_days": item.get("visit_days"),
+                "latest": item.get("latest") or None,
+                "member_type": item.get("member_type"),
+                "member_expire_at": item.get("member_expire_at"),
+                "do_not_contact": bool(item.get("do_not_contact")),
+            }
+            for item in items
+        ],
+    }
+    key = "seg2:" + _hash(context)
+    cached = _CACHE.get(key)
+    if not refresh and cached and monotonic() - cached[0] < _MEMBER_TTL:
+        return {**cached[1], "cached": True}
+    _check_quota(staff_id)
+    messages = [
+        {"role": "system", "content": (
+            "你是荷小悦的门店会员运营分析助手。只基于用户提供的本店真实数据做“AI 会员智能分层与 AI 跟进策略”，"
+            "不做医疗诊断、不编造数据、不承诺疗效、不得泄露或编造姓名/手机号。金额单位分，输出解释时换算为元。"
+            "会员分层必须由数据驱动、互斥且覆盖全部会员：把 3-6 个分层放入 segments，每个 member_id 只能出现一次，"
+            "必须覆盖所有输入会员；不得按健康风险决定是否跟进，健康检测仅作到店服务参考；do_not_contact=true 的会员必须放进“暂不联系”分层。"
+            "跟进策略用于人工参考，不自动联系、不自动发消息、不自动写标签。"
+            "只输出一个 JSON 对象，不要 markdown。字段必须为："
+            "headline（<=40字）、summary（<=220字，说明本店整体分层判断）、"
+            "segments（3-6项，每项含 key（英文snake_case<=32）、name（<=20字的中文分层名）、description（<=120字）、"
+            "member_ids（整数数组，会员编号）、priority（high|medium|low）、"
+            "follow_up（对象：should_follow_up=建议跟进|先观察|暂不联系、timing<=60字、channel<=80字、approach<=120字、avoid<=120字）、"
+            "evidence（<=160字，引用本层真实数据依据））、"
+            "cautions（1-3条边界）、data_gaps（0-3条数据缺口）、next_focus（<=100字，店长/店员下一步先做什么）。"
+        )},
+        {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
+    ]
+    content, usage = _call(messages, max_tokens=3200)
+    data = _parse_json(content)
+    raw_segments = data.get("segments")
+    if not isinstance(raw_segments, list):
+        raise ManagerAIError("MANAGER_AI_INVALID_RESPONSE", "AI 返回格式不正确，请重试", 502)
+    used_keys: set[str] = set()
+    assigned: set[int] = set()
+    segments: list[dict] = []
+    for index, raw in enumerate(raw_segments[:6]):
+        if not isinstance(raw, dict):
+            continue
+        follow = _follow_up(raw.get("follow_up"))
+        member_ids: list[int] = []
+        raw_ids = raw.get("member_ids")
+        if isinstance(raw_ids, list):
+            for value in raw_ids:
+                if isinstance(value, bool):
+                    continue
+                try:
+                    member_id = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if member_id in valid_ids and member_id not in assigned and member_id not in member_ids:
+                    member_ids.append(member_id)
+        if follow["should_follow_up"] != "暂不联系":
+            member_ids = [member_id for member_id in member_ids if member_id not in dnc_ids]
+        if not member_ids:
+            continue
+        base_key = re.sub(r"[^a-z0-9_]+", "_", str(raw.get("key") or "").lower()).strip("_")[:32] or f"segment_{index + 1}"
+        segment_key = base_key
+        suffix = 2
+        while segment_key in used_keys:
+            segment_key = f"{base_key[:28]}_{suffix}"
+            suffix += 1
+        used_keys.add(segment_key)
+        assigned.update(member_ids)
+        segments.append({
+            "key": segment_key,
+            "name": _text(raw.get("name"), 24, f"分层 {index + 1}"),
+            "description": _text(raw.get("description"), 160),
+            "member_ids": member_ids,
+            "count": len(member_ids),
+            "priority": raw.get("priority") if raw.get("priority") in ("high", "medium", "low") else "medium",
+            "follow_up": follow,
+            "evidence": _text(raw.get("evidence"), 220),
+        })
+    if not segments:
+        raise ManagerAIError("MANAGER_AI_INVALID_RESPONSE", "AI 返回的分层没有覆盖到本店会员，请重试", 502)
+    # DNC members that the model accidentally put in a contactable segment were
+    # removed above; keep them visible in one explicit no-contact segment.
+    dnc_unassigned = sorted(dnc_ids - assigned)
+    if dnc_unassigned:
+        assigned.update(dnc_unassigned)
+        segments.append({
+            "key": "do_not_contact",
+            "name": "暂不联系（DNC）",
+            "description": "顾客已要求不再联系；仅保留内部服务记录，不主动触达。",
+            "member_ids": dnc_unassigned,
+            "count": len(dnc_unassigned),
+            "priority": "low",
+            "follow_up": _follow_up(None, True),
+            "evidence": "本店会员 DNC 标记",
+        })
+    missing = sorted(valid_ids - assigned)
+    if missing:
+        segments.append({
+            "key": "pending_review",
+            "name": "待人工确认",
+            "description": "AI 本次未给出明确分层，需人工核对后再决定是否跟进。",
+            "member_ids": missing,
+            "count": len(missing),
+            "priority": "low",
+            "follow_up": {
+                "should_follow_up": "先观察",
+                "timing": "",
+                "channel": "",
+                "approach": "先核对会员档案与最近消费，不自动触达。",
+                "avoid": "未核对前不联系、不推销、不写标签。",
+            },
+            "evidence": "系统校验发现未分配会员",
+        })
+    priority_order = {"high": 0, "medium": 1, "low": 2}
+    segments.sort(key=lambda row: (priority_order.get(row["priority"], 1), -row["count"]))
+    result = {
+        "store_id": store_id,
+        "headline": _text(data.get("headline"), 60, "AI 会员智能分层"),
+        "summary": _text(data.get("summary"), 300),
+        "segments": segments,
+        "total_members": len(valid_ids),
+        "assigned_count": len(assigned),
+        "coverage_complete": not missing,
+        "missing_member_ids": missing,
+        "next_focus": _text(data.get("next_focus"), 140),
+        "cautions": _list(data.get("cautions"), 3, 200),
+        "data_gaps": _list(data.get("data_gaps"), 3, 180),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "provider": "DeepSeek · " + (settings.learning_ai_model or "model"),
+        "cached": False,
+        "usage": {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")},
+        "disclaimer": "AI 分层与跟进策略仅为经营/服务参考，不写入会员标签、不自动外发或联系顾客；请人工核对后使用；DNC 顾客不联系，报告仅作服务参考、不是诊断。",
     }
     _CACHE[key] = (monotonic(), result)
     return result

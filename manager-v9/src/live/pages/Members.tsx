@@ -1,9 +1,9 @@
-import { ChevronRight, Clock3, Search, ShieldCheck, UserRound, Wallet } from "lucide-react"
-import { useMemo, useState } from "react"
+import { Bot, ChevronRight, Clock3, LoaderCircle, RefreshCw, Search, ShieldCheck, Sparkles, UserRound, Wallet } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
 
 import { CPageHeader, CSection, CTabs, Pill } from "@/components/manager/c/CShell"
-import type { ApiMemberDirectory } from "../api"
-import { cnDate, EmptyState, LegacyLink, money, muted, shortStoreName, smallMuted, timeOf } from "../ui"
+import { managerApi, type ApiAiMemberSegments, type ApiMemberDirectory } from "../api"
+import { cnDate, EmptyState, LegacyLink, money, muted, panel, shortStoreName, smallMuted, timeOf } from "../ui"
 
 type StageFilter = "all" | "returning" | "first_visible" | "card_only"
 
@@ -51,7 +51,33 @@ export function LiveMembers({
 }) {
   const [filter, setFilter] = useState<StageFilter>("all")
   const [query, setQuery] = useState("")
+  const [segments, setSegments] = useState<ApiAiMemberSegments | null>(null)
+  const [segLoading, setSegLoading] = useState(false)
+  const [segError, setSegError] = useState("")
+  const [segRefreshKey, setSegRefreshKey] = useState(0)
+  const [segmentKey, setSegmentKey] = useState<string | null>(null)
   const items = directory?.items ?? []
+  useEffect(() => {
+    let alive = true
+    setSegLoading(true)
+    setSegError("")
+    managerApi.aiSegments(segRefreshKey > 0)
+      .then((data) => {
+        if (!alive) return
+        setSegments(data)
+        setSegmentKey((current) => (current && data.segments.some((segment) => segment.key === current) ? current : null))
+      })
+      .catch((error: unknown) => {
+        if (!alive) return
+        setSegError(error instanceof Error ? error.message : "AI 智能分层暂时不可用")
+      })
+      .finally(() => {
+        if (alive) setSegLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [segRefreshKey])
   const counts = useMemo(
     () => ({
       all: items.length,
@@ -63,9 +89,16 @@ export function LiveMembers({
   )
   const filtered = filter === "all" ? items : items.filter((item) => item.stage === filter)
   const normalizedQuery = query.trim().toLowerCase()
-  const shown = normalizedQuery
+  const segmentMemberIds = useMemo(() => new Set((segments?.segments.find((segment) => segment.key === segmentKey)?.member_ids ?? []).map(String)), [segments, segmentKey])
+  const shown = (normalizedQuery
     ? filtered.filter((item) => [item.member, item.phone, String(item.id)].some((value) => (value || "").toLowerCase().includes(normalizedQuery)))
-    : filtered
+    : filtered).filter((item) => !segmentKey || segmentMemberIds.has(String(item.id)))
+  const segmentOf = useMemo(() => {
+    const map: Record<string, { key: string; name: string }> = {}
+    for (const segment of segments?.segments ?? []) for (const id of segment.member_ids ?? []) map[String(id)] = { key: segment.key, name: segment.name }
+    return map
+  }, [segments])
+  const memberById = useMemo(() => Object.fromEntries(items.map((item) => [String(item.id), item])), [items])
   const balanceTotal = items.reduce((sum, item) => sum + item.balance_cents, 0)
   const consumptionTotal = items.reduce((sum, item) => sum + item.total_settled_cents, 0)
   const storedCount = items.filter((item) => item.cards.some((card) => card.card_type === "stored")).length
@@ -109,7 +142,109 @@ export function LiveMembers({
           </div>
         </section>
 
+        <CSection title="AI 智能分层与 AI 跟进策略" hint={segments ? `${segments.segments.length} 个分层 · 覆盖 ${segments.assigned_count}/${segments.total_members}` : "DeepSeek · 基于本店真实会员数据"}>
+          {segLoading && !segments ? (
+            <div className={`${panel} flex items-start gap-3 text-[12px] leading-relaxed text-[#5F6B61]`}>
+              <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-[#197A3B]" />
+              <span>AI 正在读取本店 {items.length} 位会员的余额、消费、到店与会员阶段，生成互斥分层和每层跟进策略…（约 10–20 秒，不会发消息或写会员标签）</span>
+            </div>
+          ) : null}
+          {segError && !segments ? (
+            <div className={`${panel} space-y-2 text-[12px] leading-relaxed text-[#7A4A3B]`}>
+              <p className="font-semibold text-[#A9482F]">AI 智能分层暂未成功</p>
+              <p>{segError}</p>
+              <button type="button" onClick={() => setSegRefreshKey((key) => key + 1)} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0F5132] px-4 text-[11.5px] font-semibold text-white">重新生成</button>
+              <p className="text-[10.5px] text-[#6B7A70]">下方规则阶段和会员数据仍可正常使用；AI 失败不影响真实档案查看。</p>
+            </div>
+          ) : null}
+          {segments ? (
+            <div className="space-y-4">
+              <div className="rounded-[26px] border border-[#EADFC8] bg-[#FFF9EE] p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.1em] text-[#8A5A1E]"><Sparkles className="size-3.5" /> AI 判断 · 仅作经营/服务参考</p>
+                    <h3 className="mt-1.5 text-[19px] font-semibold leading-snug tracking-[-0.02em] text-[#3F2C10]">{segments.headline}</h3>
+                    <p className="mt-2 text-[12px] leading-[1.8] text-[#5C4420]">{segments.summary}</p>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[10.5px] text-[#8A6E42]">
+                  <Pill tone={segments.coverage_complete ? "green" : "gold"}>{segments.coverage_complete ? `完整覆盖 ${segments.assigned_count}/${segments.total_members}` : `覆盖 ${segments.assigned_count}/${segments.total_members} · 有缺口`}</Pill>
+                  <span>{timeOf(segments.generated_at)} 生成 · {segments.provider}{segments.cached ? " · 缓存" : ""}</span>
+                  <button type="button" disabled={segLoading} onClick={() => setSegRefreshKey((key) => key + 1)} className="ml-auto inline-flex h-8 items-center gap-1 rounded-full bg-white px-3 text-[10.5px] font-semibold text-[#197A3B] shadow-[0_4px_12px_rgba(24,45,32,0.06)] disabled:opacity-55">
+                    {segLoading ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} 重新生成
+                  </button>
+                </div>
+                {segments.next_focus ? <p className="mt-3 rounded-2xl bg-white/70 px-3.5 py-2.5 text-[12px] leading-relaxed text-[#4A3414]"><b>下一步先做：</b>{segments.next_focus}</p> : null}
+                {segments.missing_member_ids?.length ? <p className="mt-2 text-[11px] leading-relaxed text-[#A9482F]">AI 未覆盖：{segments.missing_member_ids.map((id) => `会员 ${id}`).join("、")}，已放入「待人工确认」，不自动触达。</p> : null}
+              </div>
+
+              <div className="space-y-3">
+                {segments.segments.map((segment) => (
+                  <article key={segment.key} className="rounded-[24px] bg-white p-4 shadow-[0_10px_26px_rgba(24,45,32,0.055)]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-[15px] font-semibold text-[#1F2B24]">{segment.name}</h4>
+                          <Pill tone={segment.priority === "high" ? "coral" : segment.priority === "medium" ? "gold" : "neutral"}>{segment.priority === "high" ? "高优先" : segment.priority === "medium" ? "中优先" : "低优先"}</Pill>
+                          <Pill tone={segment.follow_up.should_follow_up === "建议跟进" ? "gold" : segment.follow_up.should_follow_up === "先观察" ? "green" : "neutral"}>{segment.follow_up.should_follow_up}</Pill>
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-[#6B7A70]">{segment.count} 位 · {segment.description}</p>
+                      </div>
+                      <button type="button" onClick={() => setSegmentKey((current) => (current === segment.key ? null : segment.key))} className={`h-8 shrink-0 rounded-full px-3 text-[10.5px] font-semibold ${segmentKey === segment.key ? "bg-[#0F5132] text-white" : "bg-[#F4F6F2] text-[#197A3B]"}`}>{segmentKey === segment.key ? "取消筛选" : "只看本层"}</button>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {segment.member_ids.map((id) => {
+                        const row = memberById[String(id)]
+                        return (
+                          <button key={id} type="button" onClick={() => onOpenMember(String(id))} className="inline-flex items-center gap-1 rounded-full bg-[#F7F5EF] px-2.5 py-1 text-[10.5px] text-[#3F5147]">
+                            {row?.member || `会员 ${id}`}
+                            {row ? <span className="text-[#6B7A70]">· 余额 {money(row.balance_cents)}</span> : null}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {segment.evidence ? <p className="mt-2.5 rounded-2xl bg-[#F7F5EF] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#5F6B61]"><b>数据依据：</b>{segment.evidence}</p> : null}
+                    <div className="mt-2.5 rounded-2xl bg-[#FFF9EE] px-3.5 py-3">
+                      <div className="flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.08em] text-[#8A5A1E]"><Bot className="size-3.5" /> AI 跟进策略</div>
+                      <dl className="mt-2 space-y-1.5 text-[11.5px] leading-relaxed">
+                        {[
+                          ["时机", segment.follow_up.timing],
+                          ["渠道", segment.follow_up.channel],
+                          ["做法", segment.follow_up.approach],
+                          ["不要做", segment.follow_up.avoid],
+                        ].map(([label, value]) => (
+                          <div key={label} className="flex gap-2.5">
+                            <dt className="w-[46px] shrink-0 text-[10px] text-[#9A7B4B]">{label}</dt>
+                            <dd className="min-w-0 flex-1 text-[#5C4420]">{value || "—"}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {segments.cautions?.length || segments.data_gaps?.length ? (
+                <div className="space-y-1 rounded-2xl bg-[#FCFAF5] px-3.5 py-3 text-[11px] leading-relaxed text-[#6B5A3D]">
+                  {segments.cautions?.map((line) => <p key={line}>· {line}</p>)}
+                  {segments.data_gaps?.map((line) => <p key={line}>· 数据缺口：{line}</p>)}
+                </div>
+              ) : null}
+              <p className={`text-[10.5px] leading-relaxed ${smallMuted}`}>{segments.disclaimer}</p>
+            </div>
+          ) : null}
+        </CSection>
+
         <CSection title="会员列表" hint={`${shown.length} / ${items.length} 位`}>
+          {segments?.segments?.length ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#6B7A70]"><Sparkles className="size-3.5 text-[#8A5A1E]" /> AI 分层筛选</span>
+              <button type="button" onClick={() => setSegmentKey(null)} className={`h-8 rounded-full px-3 text-[10.5px] font-medium ${segmentKey === null ? "bg-[#0F5132] text-white" : "bg-white text-[#445449] ring-1 ring-[#E5E9E3]"}`}>全部</button>
+              {segments.segments.map((segment) => (
+                <button key={segment.key} type="button" onClick={() => setSegmentKey((current) => (current === segment.key ? null : segment.key))} className={`h-8 rounded-full px-3 text-[10.5px] font-medium ${segmentKey === segment.key ? "bg-[#0F5132] text-white" : "bg-white text-[#445449] ring-1 ring-[#E5E9E3]"}`}>{segment.name} {segment.count}</button>
+              ))}
+            </div>
+          ) : null}
           <div className="relative">
             <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[#587063]" />
             <input

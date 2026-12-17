@@ -136,6 +136,11 @@ class StoreAdviceIn(BaseModel):
     refresh: bool = False
 
 
+class MemberSegmentsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    refresh: bool = False
+
+
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=1, max_length=300)
@@ -173,6 +178,17 @@ def ai_store_advice(body: StoreAdviceIn = Body(default=StoreAdviceIn()), authori
     staff, store_id = _scope(authorization, db)
     result = _ai_call(manager_ai.store_advice, db, staff, store_id, signals=_signals_allowed(body.signals), refresh=body.refresh)
     _audit(db, staff, store_id, "manager_ai_store_advice", "store", store_id, {"cached": result.get("cached")})
+    return result
+
+
+@router.post("/ai/member-segments")
+def ai_member_segments(body: MemberSegmentsIn = Body(default=MemberSegmentsIn()), authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    staff, store_id = _scope(authorization, db)
+    result = _ai_call(manager_ai.member_segments, db, staff, store_id, refresh=body.refresh)
+    _audit(db, staff, store_id, "manager_ai_member_segments", "store", store_id, {
+        "cached": result.get("cached"), "segments": len(result.get("segments") or []),
+        "coverage_complete": result.get("coverage_complete"),
+    })
     return result
 
 

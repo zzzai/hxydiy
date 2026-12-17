@@ -451,6 +451,7 @@ export function LiveMemberDetail({
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Pill tone={ai.priority === "high" ? "coral" : ai.priority === "medium" ? "gold" : "green"}>{ai.priority_label}</Pill>
+                      {ai.segment ? <Pill tone="dark">AI 分层 · {ai.segment}</Pill> : null}
                       <span className={`text-[10.5px] ${smallMuted}`}>{timeOf(ai.generated_at)} 生成 · {ai.provider}{ai.cached ? " · 缓存" : ""}</span>
                     </div>
                     <p className="text-[13px] leading-[1.8] text-[#26352C]">{ai.summary}</p>
@@ -464,6 +465,28 @@ export function LiveMemberDetail({
                       <div className="rounded-2xl bg-[#F4F8F3] px-3.5 py-3">
                         <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#197A3B]">建议下一步</p>
                         <p className="mt-1 text-[12.5px] leading-relaxed text-[#26352C]">{ai.next_action}</p>
+                      </div>
+                    ) : null}
+                    {ai.follow_up ? (
+                      <div className="rounded-2xl bg-[#FFF9EE] px-3.5 py-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[10.5px] font-semibold tracking-[0.08em] text-[#8A5A1E]">AI 跟进策略</p>
+                          <Pill tone={ai.follow_up.should_follow_up === "建议跟进" ? "gold" : ai.follow_up.should_follow_up === "先观察" ? "green" : "neutral"}>{ai.follow_up.should_follow_up || "先观察"}</Pill>
+                        </div>
+                        <dl className="mt-2.5 space-y-2 text-[12px] leading-relaxed">
+                          {[
+                            ["时机", ai.follow_up.timing],
+                            ["渠道", ai.follow_up.channel],
+                            ["做法", ai.follow_up.approach],
+                            ["不要做", ai.follow_up.avoid],
+                          ].map(([label, value]) => (
+                            <div key={label} className="flex gap-2.5">
+                              <dt className="w-[46px] shrink-0 text-[10.5px] text-[#9A7B4B]">{label}</dt>
+                              <dd className="min-w-0 flex-1 text-[#5C4420]">{value || "—"}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        <p className="mt-2 text-[10px] leading-relaxed text-[#8A6E42]">由 AI 基于本店真实数据生成；是否跟进先看到店间隔、余额/权益、会员阶段与联系授权，报告只作到店服务参考，不决定是否跟进。</p>
                       </div>
                     ) : null}
                     {ai.suggested_services?.length ? (

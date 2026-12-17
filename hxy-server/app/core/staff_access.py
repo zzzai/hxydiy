@@ -25,6 +25,7 @@ _STAFF_AI_REFERENCE_ENDPOINTS = {
     ("POST", "/api/v1/admin/v2/manager/ai/member-analysis"),
     ("POST", "/api/v1/admin/v2/manager/ai/ask"),
     ("POST", "/api/v1/admin/v2/manager/ai/store-advice"),
+    ("POST", "/api/v1/admin/v2/manager/ai/member-segments"),
 }
 
 
