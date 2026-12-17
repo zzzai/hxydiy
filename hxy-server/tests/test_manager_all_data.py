@@ -173,8 +173,8 @@ def test_ai_member_and_store_endpoints(all_data, monkeypatch):
     assert seg["segments"][0]["key"] == "first_visit_recent" and seg["segments"][0]["name"] == "首访高潜" and seg["segments"][0]["count"] == 1
     # Rules decide who/whether to follow up; wording service cannot change that.
     assert seg["segments"][0]["follow_up"]["should_follow_up"] == "建议跟进"
-    assert seg["segments"][0]["follow_up"]["timing"] == "本周内"
-    assert seg["segments"][0]["description"] == "首访后近期回访，确认体验与下次时间" and seg["strategy_enhanced"] is True
+    assert seg["segments"][0]["follow_up"]["timing"] == "首访后 7–14 天"
+    assert "体验回访" in seg["segments"][0]["description"] and seg["strategy_enhanced"] is False
     assert client.post(BASE + "/ai/member-segments", headers=header(21), json={}).status_code == 200
     ask = client.post(BASE + "/ai/ask", headers=header(1), json={"question": "今天先做什么？", "signals": {"issues": 2}})
     assert ask.status_code == 200 and ask.json()["answer"]

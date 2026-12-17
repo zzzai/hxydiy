@@ -469,7 +469,7 @@ def _default_next_focus(segments: list[dict]) -> str:
 
 
 def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> dict:
-    """Rules-first member segmentation with optional assisted strategy wording.
+    """Rules-first member segmentation with deterministic follow-up strategies.
 
     RFM-style visit frequency/recency, stored balance, annual-card state and
     lifecycle decide the mutually-exclusive groups, priorities and whether to
@@ -505,13 +505,17 @@ def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> 
     }
     key_hash = "seg3:" + _hash(context)
     cached = _CACHE.get(key_hash)
-    if not refresh and cached and monotonic() - cached[0] < (60 if not cached[1].get("strategy_enhanced") else _MEMBER_TTL):
+    if not refresh and cached and monotonic() - cached[0] < _MEMBER_TTL:
         return {**cached[1], "cached": True}
 
+    follow_count = sum(1 for s in segments if s["follow_up"]["should_follow_up"] == "建议跟进" for _ in s["member_ids"])
+    observe_count = sum(1 for s in segments if s["follow_up"]["should_follow_up"] == "先观察" for _ in s["member_ids"])
+    stop_count = sum(1 for s in segments if s["follow_up"]["should_follow_up"] == "暂不联系" for _ in s["member_ids"])
+    high_text = "、".join(f"{s['name']} {s['count']} 位" for s in segments if s["priority"] == "high")
     base_result = {
         "store_id": store_id,
-        "headline": f"本店 {total} 位会员，按 {len(segments)} 类分层推进跟进",
-        "summary": f"共 {total} 位会员：建议跟进 {sum(1 for s in segments if s['follow_up']['should_follow_up'] == '建议跟进' for _ in s['member_ids'])} 位、先观察 {sum(1 for s in segments if s['follow_up']['should_follow_up'] == '先观察' for _ in s['member_ids'])} 位。分层规则覆盖全部会员，可点开每层查看成员与跟进策略。",
+        "headline": f"{high_text}优先，其他分层按节奏跟进" if high_text else f"本店 {total} 位会员，按 {len(segments)} 类分层推进跟进",
+        "summary": f"共 {total} 位会员：建议跟进 {follow_count} 位、先观察 {observe_count} 位" + (f"、暂不联系 {stop_count} 位" if stop_count else "") + "。先处理优先分层，再按各层时机安排联络；点开每层查看成员与跟进策略。",
         "segments": [{**{k: v for k, v in segment.items() if k != "_metrics"}, "follow_up": dict(segment["follow_up"])} for segment in segments],
         "total_members": total, "assigned_count": len(assigned), "coverage_complete": not missing,
         "missing_member_ids": missing, "next_focus": _default_next_focus(segments),
@@ -520,61 +524,6 @@ def member_segments(db, staff_id: int, store_id: int, refresh: bool = False) -> 
         "cached": False, "strategy_enhanced": False, "usage": {}, "method": "rules_first_priority",
         "disclaimer": "会员分层由本店会员数据规则判定；跟进策略仅为经营/服务参考，不写入会员标签、不自动外发或联系顾客；请人工核对后使用。",
     }
-    try:
-        _check_quota(staff_id)
-        messages = [
-            {"role": "system", "content": (
-                "你是荷小悦门店的会员经营分析助手。下面给出已按规则判定好的互斥会员分层（人数、成员、优先级、是否跟进、分层依据均已固定）。"
-                "你只能润色每层的经营含义与跟进时机/渠道/做法/不要做，并提炼门店 headline、summary、本周优先动作；"
-                "绝对不得更改分层名称、成员、人数、优先级、是否跟进或分层依据，不得新增/删除分层；"
-                "不得使用健康或体质风险决定分层/跟进，不得编造数据、承诺疗效；DNC 层保持暂不联系。"
-                "输出中不要出现 AI、模型、DeepSeek、生成等字样，用门店经营语言。金额单位为分，输出时换算为元。"
-                "只输出一个 JSON 对象，不要 markdown。字段必须为："
-                "headline（<=30字）、summary（<=140字）、next_focus（<=70字）、"
-                "segments（与输入 key 一一对应的数组，每项含 key、description<=60字、"
-                "follow_up（timing<=40字、channel<=50字、approach<=70字、avoid<=70字））、"
-                "cautions（0-2条，每条<=80字）、data_gaps（0-2条，每条<=80字）。"
-            )},
-            {"role": "user", "content": json.dumps(context, ensure_ascii=False, default=str)},
-        ]
-        data = None
-        usage: dict = {}
-        for attempt in range(2):
-            try:
-                content, usage = _call(messages, max_tokens=3000)
-                data = _parse_json(content)
-                break
-            except ManagerAIError:
-                if attempt == 1:
-                    raise
-        assert data is not None
-        ai_segments = data.get("segments") if isinstance(data.get("segments"), list) else []
-        ai_by_key = {str(row.get("key")): row for row in ai_segments if isinstance(row, dict)}
-        for segment in base_result["segments"]:
-            row = ai_by_key.get(segment["key"])
-            if not isinstance(row, dict):
-                continue
-            description = _text(row.get("description"), 120)
-            if description:
-                segment["description"] = description
-            follow = row.get("follow_up") if isinstance(row.get("follow_up"), dict) else None
-            if follow and segment["key"] != "do_not_contact":
-                for field, limit in (("timing", 80), ("channel", 100), ("approach", 160), ("avoid", 160)):
-                    text = _text(follow.get(field), limit)
-                    if text:
-                        segment["follow_up"][field] = text
-        base_result["headline"] = _text(data.get("headline"), 60, base_result["headline"])
-        base_result["summary"] = _text(data.get("summary"), 300, base_result["summary"])
-        base_result["next_focus"] = _text(data.get("next_focus"), 140, base_result["next_focus"])
-        base_result["cautions"] = _list(data.get("cautions"), 2, 160) or base_result["cautions"]
-        base_result["data_gaps"] = _list(data.get("data_gaps"), 2, 160)
-        base_result["strategy_enhanced"] = True
-        base_result["provider"] = "规则分层 · 经营策略辅助"
-        base_result["usage"] = {key: value for key, value in usage.items() if key in ("prompt_tokens", "completion_tokens", "total_tokens")}
-    except ManagerAIError:
-        # Rules remain fully usable when the wording service is unavailable/quota-limited.
-        base_result["strategy_enhanced"] = False
-        base_result["provider"] = "规则分层"
     _CACHE[key_hash] = (monotonic(), base_result)
     return base_result
 
