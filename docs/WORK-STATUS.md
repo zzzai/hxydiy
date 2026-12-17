@@ -1,5 +1,14 @@
 # hxy-diy 工作状态
 
+## 2026-12-17 采购参考价与真实下单链路
+
+- 发布链：`server-ec7b6770bfdf-1797486796`（真实货架参考价/库存提示）→ `server-55cbc724699e-1797486999`（库存标注修正/本地采购单）→ `server-fddcc48e05ee-1797487290`（采购单详情 Sheet 挂载修正）→ `server-da3a677766d8-1797498502`（链路下一步/旧版到货批次入口）；最新源 `da3a677766d8d0e7b0100854129f48952dd8eea7`，production health ok。
+- 采购协议/链路已查清：供货目录快照无价；supplier 接口仅 preview/confirm/lookup/order_lookup/receive；无目录价格表。价格由 `GET /admin/v2/manager/supply/purchases/price-list` 批量 preview（48 款×1，10min 缓存，1.52s，48 行、总 2883300milli、7 条库存提示）提供货架参考价；真实单价示例 ¥5/小袋、¥15/盒；warning 无 SKU，同名不误标；最终报价以采购车 preview 为准。
+- 真实单：`HXY20261217-2605`，HXY-1001×1，¥5，ordered，source_status PENDING，shipments=0，request_id `aa1422c5-e49a-4743-bfd5-efb447b3ad9a`；`/purchases/orders` 仅此单；真实 confirm 响应保存 `real-purchase-confirm-response.json` / `real-purchase-receipt.json`；13:58 下单，17:20 / 23:00 lookup 仍 PENDING。
+- v9：货架真实参考价+库存提示明细（修正同名误标）；采购单页分「本店已提交采购单」（真实 `/purchases/orders`，可打开真实采购单/供货回执）与「供货原单」；下单后展示供货单号/状态/到货批次；无批次时显示当前阶段 PENDING 与下一步；提供旧版采购单到货批次/实收/退货入口（实测打开）。采购仍仅店长，未改权限。
+- 未完成（外部依赖）：供货方未审核/发货，无法做真实到货/收货/入库/退货；不伪造状态/库存；生产收货/退货沿用旧版（到货后逐项实收，幂等请求号、差异待核、入库/退货门禁）。截图 41–49；README 已更新完整链路。
+- 既有边界不变：AI/分层/店员开放/其他功能保留；GitHub 备份 pending。
+
 ## 2026-12-17 采购货架原生采购车/报价/下单
 
 - 发布 `server-0626721ac85b-1797485695`（源 `0626721ac85b1f4e9730a78716020e2d2b22f48e`，前序 `6ed6343`）；health=ok/production。

@@ -1,5 +1,9 @@
 # hxy-diy 当前状态
 
+## 2026-12-17 货品采购整条链路查清并真实跑单（当前生产）
+
+当前生产 `server-da3a677766d8-1797498502`（源 `da3a677766d8d0e7b0100854129f48952dd8eea7`）。**采购系统链路**：`/manager/supply/shelf` 是供货快照（48 商品/图/规格/单位，无价格）；价格唯一真实来源是供货方 `preview`；适配层经 unix socket `/run/hxy-manager-purchase/checkout.sock` → `hxy-diy-purchase@.service` dispatch.py → 受限 SSH 强制命令 `hxy-diy-purchase-v1`，仅 `preview/confirm/lookup/order_lookup/receive`，无目录价格表 action。新增 `GET /admin/v2/manager/supply/purchases/price-list`（店长、10 分钟缓存、48 款各 1 单位真实批量 preview；48 行、48 合计 2883300 milli、7 条库存不足提示；不返回 quote_id/request_id）；货架显示真实参考单价（¥5/小袋、¥15/盒等）、库存提示明细、刷新；同名商品不误标库存不足。**真实跑单**：13:58:47 CST 在 v9 真实加购 HXY-1001 梨膏软心糖小袋 ×1，真实 confirm 返回 ordered，供货单号 `HXY20261217-2605`、¥5、`source_status=PENDING`、shipments=0（request_id aa1422c5-e49a-4743-bfd5-efb447b3ad9a）；`/purchases/orders` 仅这一张真实单；采购单页可查看真实采购单详情/回执；截至 17:20、23:00 再 lookup 仍 PENDING/无发货批次。**未完成的外部环节**：供货方审核/发货未发生 → 到货批次/实收确认入库/退货无法触发；不伪造发货或库存；到货后旧版生产收货/退货仍完整可用，v9 采购单详情已展示供货回执/阶段并链接「去旧版采购单 → 到货批次 / 实收确认入库 / 退货」（实测可打开），有 shipments 后展示真实批次。验证：报价 1.52s、加购/确认/回执/详情/恢复/旧版入口 0 console error；截图 41–49；证据见 release evidence 与 output README。[证据](release/evidence/manager-v9-full-data-20261217.json)。
+
 ## 2026-12-17 采购货架原生加购 → 实时报价 → 确认下单（当前生产）
 
 当前生产 `server-0626721ac85b-1797485695`（源 `0626721ac85b1f4e9730a78716020e2d2b22f48e`）。用户指出货品只能看不能下单；v9 已新增原生采购链路：商品卡「加入采购车」（已加角标/再加）、sticky 采购车条、采购车底部弹层（数量 +/- 输入/移除/真实图/规格/单位）、「预览本店价格」调用真实 `POST /manager/supply/purchases/preview` 展示供货方实时报价（HXY-1001 梨膏软心糖 1 小袋 = ¥5）与 warnings、修改数量自动换 request_id 重预览、二次确认弹窗后明确点击才调用真实 `/confirm`（store_id + confirmed:true + 最新 quote_id）、支持 draft/quoted/pending/ordered/rejected 状态闭环、pending 可查询回执/原请求号再次确认、ordered 显示供货单号/金额/供货进度/新建采购车、刷新后按 requestId 或 /current 恢复不会变草稿；收货/退货仍旧版入口。沿用现有 manager-only 采购接口，不改后端/不绕过权限。验证：生产真实预览 + 刷新恢复 + 确认弹窗 + confirm 载荷核验；confirm 用拦截回执模拟 ordered（未替你真实下采购单）→ UI 到已下单成功；0 console error；截图 33–40。仅前端变更，构建通过。[证据](release/evidence/manager-v9-full-data-20261217.json)。

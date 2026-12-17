@@ -1,9 +1,9 @@
 {
   "schema": "manager-v9-full-data-release-evidence@1",
   "date": "2026-12-17",
-  "release_id": "server-0626721ac85b-1797485695",
-  "source_sha": "0626721ac85b1f4e9730a78716020e2d2b22f48e",
-  "previous_release": "server-6ed6343e8b22-1797484605",
+  "release_id": "server-da3a677766d8-1797498502",
+  "source_sha": "da3a677766d8d0e7b0100854129f48952dd8eea7",
+  "previous_release": "server-fddcc48e05ee-1797487290",
   "release_chain": [
     "server-49590a17512a-1797478269",
     "server-a31224382522-1797478527",
@@ -20,7 +20,11 @@
     "server-45fb3e385a59-1797483722",
     "server-9be6f34dc526-1797483962",
     "server-6ed6343e8b22-1797484605",
-    "server-0626721ac85b-1797485695"
+    "server-0626721ac85b-1797485695",
+    "server-ec7b6770bfdf-1797486796",
+    "server-55cbc724699e-1797486999",
+    "server-fddcc48e05ee-1797487290",
+    "server-da3a677766d8-1797498502"
   ],
   "status": "deployed_and_verified",
   "authorization": "用户 2026-12-17 明确指示：给店长授权，可以看所有数据，打通所有数据接口，AI 分析也搞定，店长端所有功能可用",
@@ -441,5 +445,43 @@
       "40_生产_采购车已下单.png"
     ],
     "console_errors": 0
+  },
+  "supplier_procurement_chain": {
+    "summary": "shelf snapshot has no prices; supplier protocol only preview/confirm/lookup/order_lookup/receive via unix socket dispatch -> SSH forced command; real prices only via preview",
+    "price_list_endpoint": "GET /admin/v2/manager/supply/purchases/price-list",
+    "price_list": {
+      "lines": 48,
+      "total_milli_for_1_each": 2883300,
+      "warnings": 7,
+      "seconds": 1.52,
+      "ttl_seconds": 600
+    },
+    "real_order": {
+      "order_no": "HXY20261217-2605",
+      "request_id": "aa1422c5-e49a-4743-bfd5-efb447b3ad9a",
+      "item": "HXY-1001 ×1",
+      "total_milli": 5000,
+      "ordered_at": "2026-12-17T05:58:47Z",
+      "source_status": "PENDING",
+      "shipments": 0,
+      "still_pending_at": "17:20/23:00"
+    },
+    "receiving_chain": "legacy production: /supply/inventory/receipts with shipment lines/idempotent request; returns via /purchases/{id}/returns",
+    "receiving_not_executed_reason": "supplier still PENDING, no shipments; physical receipt must be done by store staff after goods arrive",
+    "v9_ordered_ui": [
+      "orders tab local real orders",
+      "open real purchase detail/receipt",
+      "shipment batches when present",
+      "current stage & next step",
+      "legacy receiving handoff button"
+    ],
+    "screenshots": [
+      "41_生产_货架真实参考价_top.png",
+      "43_真实下单前_报价.png",
+      "44_真实下单结果.png",
+      "46_生产_采购单_真实订单列表.png",
+      "48_生产_真实采购单详情.png",
+      "49_生产_真实采购单_链路下一步.png"
+    ]
   }
 }
