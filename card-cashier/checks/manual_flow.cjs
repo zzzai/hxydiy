@@ -49,9 +49,12 @@ async function run(origin, width) {
         const positions = await nav.evaluateAll((buttons) =>
           buttons.map((b) => b.getBoundingClientRect().y),
         );
-        assert.equal(positions.length, page === admin ? 5 : 2);
+        const ids = await nav.evaluateAll(buttons => buttons.map(b => b.id));
+        const shared = ["tab-sale", "tab-history", "tab-sms-log"];
+        assert.deepEqual(ids, page === admin ? ["tab-overview", ...shared, "tab-manual", "tab-requests"] : shared);
+        assert(await nav.evaluateAll(buttons => buttons.every(b => b.scrollWidth <= b.clientWidth + 1)));
         for (let i = 1; i < positions.length; i++) {
-          if (i % 2) assert.equal(positions[i], positions[i - 1]);
+          if (i % 3) assert.equal(positions[i], positions[i - 1]);
           else assert(positions[i] > positions[i - 1]);
         }
       }

@@ -2004,6 +2004,7 @@ async function historyPage(append) {
       el("div", "扣前 " + money(x.before) + ("　扣后 " + money(x.after) + (!x.parent && (x.supplements || x.refund_amount) ? "　更正后 " + money(x.settled_after) : ""))),
       x.refund_amount ? el("p", "已退回卡内 " + money(x.refund_amount) + "，原扣款单保留。", "attention") : "",
       el("small", "核验：" + x.verification + "　扣款来源：" + (x.gift ? "本卡赠送金" : "主卡本金")),
+      debitSmsRecords(x),
       lines,
       actions,
     );

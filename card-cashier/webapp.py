@@ -629,6 +629,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         result = receipt_page(db, staff, [*base_conditions, "d.id<?"], [*base_args, before],
                               limit, exact="id" in request.args)
         if request.args.get("recent") != "1":
+            sms.attach_to_debits(db, key, staff, result["items"])
             if staff["role"] == "admin":
                 result["warnings"] = warnings
             for item in result["items"]:

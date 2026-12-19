@@ -1191,3 +1191,11 @@ details {
   #sms-log-filters { grid-template-columns: minmax(0, 1fr); }
   #sms-log-filters .actions button { flex: 1; }
 }
+
+.debit-sms { margin: 10px 0; padding: 10px 12px; background: #f4f8f5; border-radius: 8px; font-size: 14px; }
+.debit-sms b { color: var(--green); }
+.debit-sms-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.debit-sms-line time { font-variant-numeric: tabular-nums; }
+.debit-sms-line button { min-height: 36px; padding: 5px 10px; font-size: 14px; }
+.debit-sms-line small:empty { display: none; }
+.debit-sms details { margin-bottom: 0; }

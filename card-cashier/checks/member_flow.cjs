@@ -150,6 +150,14 @@ async function run(origin, width) {
     await id("sms-code").fill("654321");
     await id("charge").click();
     await id("receipt").getByText("已扣款 ¥379.70").waitFor();
+    await id("tab-history").click();
+    const firstSms = page.locator('[data-receipt-id="1"] .debit-sms');
+    await firstSms.getByText("短信发送记录").waitFor();
+    assert((await firstSms.innerText()).includes("手机尾号 1234"));
+    assert((await firstSms.innerText()).includes("已受理 · 待回执"));
+    assert(!(await firstSms.innerText()).includes("13911111234"));
+    assert(!(await firstSms.innerText()).includes("654321"));
+    await id("tab-sale").click();
     const saleRequests = ["quote", "debit-code", "debits"];
     assert.deepEqual(writes, saleRequests);
     assert.equal(await id("profile-fields").textContent(), "");
@@ -224,6 +232,11 @@ async function run(origin, width) {
     await openLog();
     assert((await id("sms-log-scope").innerText()).includes("本店全部经手人"));
     assert.equal(await logRows.getByText("cashier").count(),2);
+    await id("tab-history").click();
+    await firstSms.getByText("已送达").waitFor();
+    assert.equal(await id("history-rows").locator(".debit-sms").count(),2);
+    assert.equal(await firstSms.locator(".debit-sms-line").count(),1);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
     await id("tab-sale").click();
     await exactCard();
     assert.equal(await id("start-sale").isVisible(), false);

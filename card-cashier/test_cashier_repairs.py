@@ -204,6 +204,32 @@ class RepairTests(CashierHttpCase):
         self.assertEqual(len(self.messages),2)
         self.assertEqual(len(self.get("boss","history").json["items"]),1)
 
+    def test_debit_sms_is_bound_to_one_order_through_resends_and_archive(self):
+        order = self.sale()
+        with patch("sms.RESEND",0):
+            # Same member, same value, different order.
+            self.assertEqual(self.post("till","debit-code",self.sale()).status_code,200)
+            # Reusing a draft key with different items does not link that old quote.
+            changed = dict(order,items=[dict(sku="basic70",qty=1,extra=0)])
+            self.assertEqual(self.post("till","debit-code",changed).status_code,200)
+            self.assertEqual(self.post("till","debit-code",order).status_code,200)
+            sent = self.post("till","debit-code",order).json
+        posted = self.post("till","debits",dict(order,verified=True,challenge=sent["challenge"],code=self.messages[-1][1]))
+        self.assertEqual(posted.status_code,200,posted.json)
+        def records(who):
+            return self.get(who,"history").json["items"][0]["sms_records"]
+        for who in ("till","boss"):
+            items = records(who)
+            self.assertEqual([item["verification"] for item in items], ["used","replaced"])
+            self.assertTrue(all(item["amount"] == 7990 and item["phone_tail"] == "1234" for item in items))
+            self.assertNotIn(sent["challenge"],str(items))
+            self.assertNotIn("order_tag",str(items))
+        with cashier.write(self.state) as db:
+            db.execute("UPDATE sms_challenges SET created=created-90000")
+        self.assertEqual(self.post("till","debit-code",dict(self.sale(),before=52010)).status_code,200)
+        self.assertEqual([item["verification"] for item in records("till")],["used","replaced"])
+        self.assertEqual(self.get("other","history").json["items"],[])
+
     def test_sms_log_pagination_and_filters(self):
         with cashier.write(self.state) as db:
             for i in range(23):
@@ -336,7 +362,10 @@ class RepairTests(CashierHttpCase):
         self.assertEqual(self.post("boss", "assign", assign).status_code, 200)
         self.assertEqual(self.post("boss", "assign", assign).status_code, 200)
         self.assertEqual(self.get("other", "requests").json["assigned"][0]["debit_id"], ticket)
-        self.assertTrue(self.get("other", f"history?id={ticket}").json["items"][0]["can_request_change"])
+        assigned = self.get("other", f"history?id={ticket}").json["items"][0]
+        self.assertTrue(assigned["can_request_change"])
+        self.assertEqual(assigned["sms_records"],[])
+        self.assertEqual(len(self.get("boss", f"history?id={ticket}").json["items"][0]["sms_records"]),1)
         self.assertEqual(self.get("other", "history").json["items"], [])
         req = dict(
             debit_id=ticket,

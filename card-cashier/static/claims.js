@@ -226,9 +226,19 @@ function smsLogRow(item) {
   if (item.amount !== null) cells[3].append(el("small", money(item.amount)));
   cells[4].textContent = item.operator;
   cells[6].textContent = smsVerification[item.verification];
+  appendSmsDelivery(cells[5], item, delivery => {
+    if ($("sms-log-delivery").value !== "waiting") return;
+    row.remove();
+    --smsLogCount;
+    showSmsLogCount();
+    inlineStatus("sms-log-status", "该条短信" + smsDelivery[delivery] + "，已移出待回执列表。");
+  });
+  return row;
+}
+function appendSmsDelivery(cell, item, resolved) {
   const badge = el("span", smsDelivery[item.delivery], "sms-delivery");
   badge.dataset.state = item.delivery;
-  cells[5].append(badge);
+  cell.append(badge);
   if (item.record) {
     const note = el("small");
     note.setAttribute("role", "status");
@@ -237,7 +247,7 @@ function smsLogRow(item) {
       note.textContent = "查询中…";
       try {
         const result = await api("sms-log/status", {record: item.record});
-        if (!row.isConnected || ui.user !== user) return;
+        if (!cell.isConnected || ui.user !== user) return;
         if (result.delivery === "waiting") note.textContent = "待回执，请稍后再查。";
         else if (result.delivery === "unknown") note.textContent = "暂时查不到回执。";
         else if (result.delivery === "none") note.textContent = "记录已过期，请刷新。";
@@ -246,20 +256,36 @@ function smsLogRow(item) {
           badge.dataset.state = result.delivery;
           check.remove();
           note.remove();
-          if ($("sms-log-delivery").value === "waiting") {
-            row.remove();
-            --smsLogCount;
-            showSmsLogCount();
-            inlineStatus("sms-log-status", "该条短信" + smsDelivery[result.delivery] + "，已移出待回执列表。");
-          }
+          if (resolved) resolved(result.delivery);
         }
       } catch (err) {
-        if (row.isConnected && ui.user === user) note.textContent = err.message;
+        if (cell.isConnected && ui.user === user) note.textContent = err.message;
       }
     });
-    cells[5].append(check, note);
+    cell.append(check, note);
   }
-  return row;
+}
+function debitSmsRecords(debit) {
+  const messages = debit.sms_records || [];
+  if (!messages.length) return debit.verification === "短信验证"
+    ? el("small", "短信发送记录 · 暂无可查看的本单记录", "muted") : "";
+  const box = el("section", undefined, "debit-sms");
+  const line = item => {
+    const entry = el("div", undefined, "debit-sms-line");
+    entry.append(el("time", smsTime.format(item.created * 1000)),
+      el("span", item.phone_tail ? "手机尾号 " + item.phone_tail : "未留存尾号"),
+      el("span", smsVerification[item.verification]));
+    appendSmsDelivery(entry, item);
+    return entry;
+  };
+  box.append(el("b", "短信发送记录"), line(messages[0]));
+  if (messages.length > 1) {
+    const previous = el("details");
+    previous.append(el("summary", "查看其他 " + (messages.length - 1) + " 条发送记录"),
+      ...messages.slice(1).map(line));
+    box.append(previous);
+  }
+  return box;
 }
 async function loadSmsLog(append = false) {
   const user = ui.user, seq = ++smsLogSeq;

@@ -477,6 +477,8 @@ class CashierTests(unittest.TestCase):
         self.assertEqual(history["summary"]["amount"],0)
         self.assertEqual(history["summary"]["principal_debit"],0)
         self.assertEqual([r["effective_amount"] for r in history["items"]],[0,0])
+        self.assertEqual([[m["purpose"] for m in r["sms_records"]] for r in history["items"]], [["review"],["debit"]])
+        self.assertEqual([r["sms_records"][0]["amount"] for r in history["items"]],[7990,37970])
         printed = self.manager.get("/card/api/receipts/1/print",base_url="https://store.test").get_data(as_text=True)
         self.assertIn("¥0.00",printed)
         self.assertIn("更正后余额</dt><dd>¥600.00",printed)

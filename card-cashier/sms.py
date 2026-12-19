@@ -116,7 +116,7 @@ def query_delivery(phone, business_id, created):
 
 
 _MESSAGES = """
-    SELECT s.id, s.staff_id, s.card_id, s.created, s.status, s.debit_key, s.amount, s.attempts,
+    SELECT s.id, s.staff_id, s.card_id, s.created, s.status, s.debit_key, s.fingerprint, s.amount, s.attempts,
            p.delivery, p.phone, coalesce(c.tail, m.tail) AS tail, u.username, x.tail AS card_tail, x.holder
     FROM sms_challenges s JOIN staff u ON u.id=s.staff_id JOIN cards x ON x.id=s.card_id
     LEFT JOIN sms_dispatches p ON p.challenge=s.id
@@ -129,6 +129,12 @@ _MESSAGES = """
 def _reference(challenge):
     # A history reference cannot be submitted as a checkout challenge.
     return hashlib.sha256(("history:" + challenge).encode()).hexdigest()
+
+
+def _order_tag(row):
+    # Keep an exact join across cleanup without storing order credentials in the archive.
+    fields = [row[k] for k in ("card_id", "staff_id", "debit_key", "fingerprint", "amount")]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 
 def _summary(row, key, now):
@@ -168,10 +174,12 @@ def _archive_expiring(db, key, now):
                       "ORDER BY s.created,s.rowid", (now - 86400,))
     for row in rows:
         event = dict(card=row["card_id"], record=_reference(row["id"]), **_summary(row, key, now))
+        if event["purpose"] != "claim":
+            event["order_tag"] = _order_tag(row)
         cashier.audit(db, row["staff_id"], "sms_summary", json.dumps(event, separators=(",", ":")))
 
 
-def _entries(db, key, card, staff):
+def _entries(db, key, card, staff, orders=None):
     """Merge current and archived messages within the operator's read scope."""
     now = int(time.time())
     args = []
@@ -187,9 +195,13 @@ def _entries(db, key, card, staff):
         args.append(staff["id"])
     entries = {}
 
-    def add(ref, row, item):
+    def add(ref, row, item, tag):
         item["operator"] = row["username"]
-        if card is None:
+        if orders is not None:
+            if tag not in orders:
+                return
+            item["debit_id"] = orders[tag]
+        elif card is None:
             item.update(card_tail=row["card_tail"], holder=row["holder"])
         entries[ref] = item
 
@@ -201,23 +213,48 @@ def _entries(db, key, card, staff):
     for row in saved:
         data = json.loads(row["ref"])
         item = {name: data[name] for name in ("created", "purpose", "phone_tail", "amount", "delivery", "verification")}
-        add(data["record"], row, item)
+        add(data["record"], row, item, data.get("order_tag"))
+    if orders is not None:
+        marks = ",".join("?" for _ in orders)
+        live_scope += f" AND s.debit_key IN (SELECT request_key FROM debits WHERE id IN ({marks}))"
+        args.extend(orders.values())
     rows = db.execute(_MESSAGES + " WHERE " + live_scope + " ORDER BY s.created DESC,s.rowid DESC", args)
     for row in rows:
         ref = _reference(row["id"])
         # Used challenges stay in the ledger even after their delivery report is removed.
         if ref in entries:
             continue
+        tag = _order_tag(row) if orders is not None else None
+        if orders is not None and tag not in orders:
+            continue
         item = _summary(row, key, now)
         if item["delivery"] == "waiting":
             item["record"] = ref
-        add(ref, row, item)
+        add(ref, row, item, tag)
     return entries
 
 
 def history(db, key, card, staff):
     items = _entries(db, key, card, staff).values()
     return {"items": sorted(items, key=lambda x: x["created"], reverse=True)}
+
+
+def attach_to_debits(db, key, staff, items):
+    """Only attach texts bound to this exact posted debit and its original operator."""
+    if not items:
+        return
+    by_id = {item["id"]: item for item in items}
+    for item in items:
+        item["sms_records"] = []
+    marks = ",".join("?" for _ in items)
+    rows = db.execute("SELECT id,staff_id,card_id,request_key AS debit_key,fingerprint,amount "
+                      f"FROM debits WHERE id IN ({marks})", list(by_id))
+    orders = {_order_tag(row): row["id"] for row in rows if staff["role"] == "admin" or row["staff_id"] == staff["id"]}
+    if not orders:
+        return
+    messages = _entries(db, key, None, staff, orders)
+    for message in sorted(messages.values(), key=lambda x: (x["verification"] == "used", x["created"]), reverse=True):
+        by_id[message.pop("debit_id")]["sms_records"].append(message)
 
 
 LOG_LIMIT = 20
