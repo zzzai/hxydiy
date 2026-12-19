@@ -250,6 +250,7 @@ function resetProof() {
   saleStatus();
 }
 function resetSale(focus = false) {
+  clearSmsHistory();
   if ($("custom-dialog").open) $("custom-dialog").close();
   if ($("admin-manual").open) $("admin-manual").close();
   clearEvidence();

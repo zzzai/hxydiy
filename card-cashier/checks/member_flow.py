@@ -57,7 +57,11 @@ def run(width, scenario):
         messages = []
         server = make_server("127.0.0.1", 0, None, threaded=True, request_handler=Quiet)
         origin = f"http://127.0.0.1:{server.server_port}"
-        server.app = create_app(state, origin, sms_sender=lambda phone, code: messages.append((phone, code)))
+        def send_sms(phone, code):
+            messages.append((phone, code))
+            return "synthetic-" + str(len(messages))
+
+        server.app = create_app(state, origin, sms_sender=send_sms, sms_lookup=lambda *_: "delivered")
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

@@ -1116,3 +1116,26 @@ details {
 .matched-ticket > div { padding-block: 6px; border-bottom: 1px solid #dceae3; line-height: 1.5; }
 .matched-ticket > div:last-child { border-bottom: 0; }
 .matched-ticket small { display: block; margin-top: 6px; }
+
+#sms-history-dialog { width: min(560px, calc(100vw - 24px)); }
+#sms-history-dialog p, .sms-entry .muted { font-size: 14px; }
+.sms-history-tools, .sms-entry-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sms-history-tools { margin-top: 12px; }
+.sms-entry { padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.sms-entry time { display: block; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.sms-entry button { margin-top: 8px; }
+.sms-delivery { font-size: 14px; font-weight: 600; color: var(--muted); }
+.sms-delivery[data-state="delivered"] { color: var(--green); }
+.sms-delivery[data-state="waiting"] { color: var(--accent); }
+.sms-delivery[data-state="failed"], .sms-delivery[data-state="unconfirmed"] { color: #9a2d1f; }
+@media (max-width: 760px) {
+  #sms-history-dialog { padding: 16px; }
+  #sms-history-open { grid-column: 2; grid-row: 1; font-size: 14px; padding-inline: 8px; }
+  #view-profile:not([hidden]) + #sms-history-open { grid-column: 1 / -1; grid-row: 3; }
+}

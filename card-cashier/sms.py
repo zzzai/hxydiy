@@ -10,6 +10,8 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from cryptography.fernet import InvalidToken
+
 from catalog import RuleError
 from phonebook import cipher
 
@@ -36,6 +38,7 @@ def reserve(db, key, actor, card, order, fingerprint, amount):
 
 def reserve_for_contact(db, key, actor, card, order, fingerprint, amount, phone_hash, phone):
     now = int(time.time())
+    _archive_expiring(db, key, now)
     db.execute("DELETE FROM sms_dispatches WHERE challenge IN (SELECT id FROM sms_challenges WHERE created<?)", (now - 86400,))
     db.execute("DELETE FROM sms_challenges WHERE created<? AND status!='used'", (now - 86400,))
     count, last = db.execute(
@@ -112,17 +115,103 @@ def query_delivery(phone, business_id, created):
     return {2: "failed", 3: "delivered"}.get(rows[0].send_status, "waiting") if rows else "waiting"
 
 
-def delivery_status(state, key, card, staff, lookup):
+_MESSAGES = """
+    SELECT s.id, s.staff_id, s.card_id, s.created, s.status, s.debit_key, s.amount, s.attempts,
+           p.delivery, p.phone, coalesce(c.tail, m.tail) AS tail, u.username
+    FROM sms_challenges s JOIN staff u ON u.id=s.staff_id
+    LEFT JOIN sms_dispatches p ON p.challenge=s.id
+    LEFT JOIN card_phones c ON c.card_id=s.card_id AND c.phone_hash=s.phone_hash
+    LEFT JOIN member_claims m ON m.id=(SELECT max(id) FROM member_claims
+        WHERE card_id=s.card_id AND phone_hash=s.phone_hash AND method='sms')
+"""
+
+
+def _reference(challenge):
+    # A history reference cannot be submitted as a checkout challenge.
+    return hashlib.sha256(("history:" + challenge).encode()).hexdigest()
+
+
+def _summary(row, key, now):
+    order = row["debit_key"]
+    purpose = "claim" if order.startswith("claim-") else "review" if order.startswith("review-") else "debit"
+    status = row["status"]
+    delivery = row["delivery"]
+    age = now - row["created"]
+    if not delivery:
+        if status == "sending" and age < 60:
+            delivery = "sending"
+        elif status in ("sent", "used"):
+            delivery = "accepted" if age < 86400 else "unavailable"
+        else:
+            delivery = "unconfirmed"
+    if delivery == "waiting" and age > 86400:
+        delivery = "unavailable"
+    if status == "sent":
+        verification = "locked" if row["attempts"] >= MAX_ATTEMPTS else "expired" if age >= TTL else "unused"
+    else:
+        verification = {"used": "used", "replaced": "replaced"}.get(status, "inactive")
+    tail = row["tail"]
+    if not tail and row["phone"]:
+        try:
+            tail = cipher(key).decrypt(row["phone"]).decode("ascii")[-4:]
+        except (InvalidToken, ValueError, TypeError):
+            tail = None
+    return dict(created=row["created"], purpose=purpose, phone_tail=tail if re.fullmatch(r"[0-9]{4}", tail or "") else "",
+                amount=row["amount"] if purpose != "claim" else None, delivery=delivery, verification=verification)
+
+
+def _archive_expiring(db, key, now):
+    # Keep only the display summary when the normal credential purge removes the source.
+    import cashier
+
+    rows = db.execute(_MESSAGES + " WHERE s.created<? AND (s.status!='used' OR p.challenge IS NOT NULL) "
+                      "ORDER BY s.created,s.rowid", (now - 86400,))
+    for row in rows:
+        event = dict(card=row["card_id"], record=_reference(row["id"]), **_summary(row, key, now))
+        cashier.audit(db, row["staff_id"], "sms_summary", json.dumps(event, separators=(",", ":")))
+
+
+def history(db, key, card, staff):
+    """Return a card-scoped history without exposing reusable credentials or provider identifiers."""
+    now = int(time.time())
+    admin = staff["role"] == "admin"
+    args = [card["id"]] if admin else [card["id"], staff["id"]]
+    entries = {}
+    saved = db.execute(
+        "SELECT a.ref,u.username FROM audit a JOIN staff u ON a.actor=CAST(u.id AS TEXT) "
+        "WHERE a.action='sms_summary' AND json_extract(a.ref,'$.card')=?" +
+        ("" if admin else " AND u.id=?") + " ORDER BY a.id DESC", args)
+    for row in saved:
+        data = json.loads(row["ref"])
+        item = {name: data[name] for name in ("created", "purpose", "phone_tail", "amount", "delivery", "verification")}
+        entries[data["record"]] = dict(item, operator=row["username"])
+    rows = db.execute(_MESSAGES + " WHERE s.card_id=?" + ("" if admin else " AND s.staff_id=?") +
+                      " ORDER BY s.created DESC,s.rowid DESC", args)
+    for row in rows:
+        ref = _reference(row["id"])
+        # Used challenges stay in the ledger even after their delivery report is removed.
+        if ref in entries:
+            continue
+        item = _summary(row, key, now)
+        if item["delivery"] == "waiting":
+            item["record"] = ref
+        entries[ref] = dict(item, operator=row["username"])
+    return {"items": sorted(entries.values(), key=lambda x: x["created"], reverse=True)}
+
+
+def delivery_status(state, key, card, staff, lookup, record=None):
     import cashier
 
     now = int(time.time())
     scope, args = ("", []) if staff["role"] == "admin" else (" AND s.staff_id=?", [staff["id"]])
     with cashier.write(state) as db:
-        row = db.execute(
+        rows = db.execute(
             "SELECT s.id,s.created,s.status,p.business_id,p.phone,p.delivery,p.checked FROM sms_challenges s "
             "LEFT JOIN sms_dispatches p ON p.challenge=s.id WHERE s.card_id=? AND s.created>=?" + scope +
-            " ORDER BY s.created DESC,s.rowid DESC LIMIT 1", [card["id"], now-86400, *args]
-        ).fetchone()
+            " ORDER BY s.created DESC,s.rowid DESC", [card["id"], now-86400, *args]
+        )
+        row = next((r for r in rows if record is None or _reference(r["id"]) == record), None)
+        rows.close()
         if not row:
             return {"delivery": "none"}
         if not row["business_id"]:

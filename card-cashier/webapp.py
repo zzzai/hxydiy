@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -284,10 +285,20 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         return {"challenge": challenge, "phone_tail": phone[-4:], "ttl": sms.TTL, "resend_after": sms.RESEND,
                 "amount": reserved["amount"], "before": before, "after": before - reserved["amount"]}
 
-    @api("sms-status", post=True)
-    def sms_status(db, staff):
+    @api("sms-history", post=True, roles=("cashier", "admin"))
+    def sms_history(db, staff):
+        db.execute("BEGIN")
         card = selected_card(db, payload("card")["card"])
-        return sms.delivery_status(state, key, card, staff, sms_lookup or sms.query_delivery)
+        return sms.history(db, key, card, staff)
+
+    @api("sms-status", post=True, roles=("cashier", "admin"))
+    def sms_status(db, staff):
+        data = payload("card", optional=("record",))
+        ref = data.get("record")
+        if "record" in data and (not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{64}", ref)):
+            raise RuleError("短信记录无效，请刷新后重试")
+        card = selected_card(db, data["card"])
+        return sms.delivery_status(state, key, card, staff, sms_lookup or sms.query_delivery, ref)
 
     @api("debit-code", post=True, roles=("cashier",))
     def debit_code(db, staff):

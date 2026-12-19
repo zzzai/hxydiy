@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261214-retake1" />
-    <script src="/card/assets/app.js?v=20261214-retake1" defer></script>
-    <script src="/card/assets/manual.js?v=20261214-retake1" defer></script>
-    <script src="/card/assets/claims.js?v=20261214-retake1" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261219-sms1" />
+    <script src="/card/assets/app.js?v=20261219-sms1" defer></script>
+    <script src="/card/assets/manual.js?v=20261219-sms1" defer></script>
+    <script src="/card/assets/claims.js?v=20261219-sms1" defer></script>
   </head>
   <body>
     <header>
@@ -183,6 +183,7 @@
             <button type="button" class="primary" id="switch-card"><span aria-hidden="true">←</span> 返回查会员</button>
             <div id="member"></div>
             <button type="button" class="soft" id="view-profile" hidden>查看会员详情</button>
+            <button type="button" class="soft" id="sms-history-open" aria-haspopup="dialog">短信发送记录</button>
           </section>
           <section class="panel" id="member-profile" aria-labelledby="profile-title" hidden>
             <div class="profile-heading">
@@ -540,6 +541,19 @@
         </section>
       </section>
     </main>
+    <dialog id="sms-history-dialog" class="manual-dialog" aria-labelledby="sms-history-title" aria-describedby="sms-history-scope">
+      <div class="manual-dialog-head">
+        <h2 id="sms-history-title">短信发送记录</h2>
+        <button type="button" id="sms-history-close" class="quiet" autofocus>关闭</button>
+      </div>
+      <div class="sms-history-tools">
+        <span id="sms-history-scope"></span>
+        <button type="button" id="sms-history-refresh" class="soft">刷新记录</button>
+      </div>
+      <p class="muted">仅显示本系统留存的记录。已受理表示短信平台已接单，送达以运营商回执为准。实际扣款请查看扣款记录。</p>
+      <p id="sms-history-status" role="status" hidden></p>
+      <div id="sms-history-rows"></div>
+    </dialog>
     <dialog id="retake-dialog" aria-labelledby="retake-title" aria-describedby="retake-reason retake-hint retake-state">
       <h2 id="retake-title">请重拍门店结账单</h2>
       <p id="retake-reason" class="attention"></p>

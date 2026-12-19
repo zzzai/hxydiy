@@ -179,6 +179,80 @@ on("report-phone", "click", () => {
   claimFields();
   $("claim-note").focus();
 });
+const smsDelivery = {
+  sending: "发送中", accepted: "已受理 · 暂无回执", waiting: "已受理 · 待回执",
+  delivered: "已送达", failed: "发送失败", unconfirmed: "发送未获确认", unavailable: "未留存回执",
+};
+const smsVerification = {
+  used: "已验证", replaced: "已失效", locked: "已锁定", expired: "已过期", unused: "未验证", inactive: "未验证",
+};
+const smsPurpose = {debit: "消费扣款", claim: "会员认领", review: "更正补扣"};
+const smsTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+let smsHistorySeq = 0;
+function clearSmsHistory() {
+  ++smsHistorySeq;
+  $("sms-history-rows").replaceChildren();
+  $("sms-history-scope").textContent = "";
+  inlineStatus("sms-history-status");
+  if ($("sms-history-dialog").open) $("sms-history-dialog").close();
+}
+function smsHistoryRow(item) {
+  const row = el("article", undefined, "sms-entry");
+  const title = el("div", undefined, "sms-entry-title");
+  const label = smsPurpose[item.purpose] + (item.amount === null ? "" : " · " + money(item.amount));
+  const badge = el("span", smsDelivery[item.delivery] || "暂无回执", "sms-delivery");
+  badge.dataset.state = item.delivery;
+  title.append(el("strong", label), badge);
+  const tail = item.phone_tail ? "手机尾号 " + item.phone_tail : "未留存尾号";
+  row.append(title, el("time", smsTime.format(item.created * 1000)),
+    el("div", tail + " · 经手 " + item.operator + " · 验证码" + smsVerification[item.verification], "muted"));
+  if (item.record) row.append(button("查询回执", () => loadSmsHistory(item.record), "soft"));
+  return row;
+}
+async function loadSmsHistory(record) {
+  const seq = ++smsHistorySeq, card = ui.number, user = ui.user;
+  const current = () => seq === smsHistorySeq && user === ui.user && card === ui.number && $("sms-history-dialog").open;
+  const refresh = $("sms-history-refresh"), rows = $("sms-history-rows");
+  refresh.disabled = true;
+  rows.querySelectorAll("button").forEach(b => b.disabled = true);
+  inlineStatus("sms-history-status", record ? "正在查询运营商回执…" : "正在读取发送记录…");
+  try {
+    let hint = "";
+    if (record) {
+      const r = await api("sms-status", {card, record});
+      if (!current()) return;
+      if (r.delivery === "unknown") hint = "暂时查不到回执，请稍后再试。";
+      if (r.delivery === "waiting") hint = "运营商尚未返回结果，请稍后再查。";
+      if (r.delivery === "none") hint = "这条记录已超出回执查询范围。";
+    }
+    const {items} = await api("sms-history", {card});
+    if (!current()) return;
+    rows.replaceChildren(...items.map(smsHistoryRow));
+    inlineStatus("sms-history-status", items.length ? hint :
+      (user.role === "admin" ? "本店暂无这张卡的短信记录。" : "暂无你为这张卡发送的短信记录。"));
+  } catch (err) {
+    if (current()) inlineStatus("sms-history-status", err.message);
+  } finally {
+    if (current()) {
+      refresh.disabled = false;
+      rows.querySelectorAll("button").forEach(b => b.disabled = false);
+    }
+  }
+}
+on("sms-history-open", "click", () => {
+  if (!ui.member || !ui.user) return;
+  $("sms-history-scope").textContent = "卡尾号 " + ui.member.tail +
+    (ui.user.role === "admin" ? " · 本店全部经手人" : " · 仅我发送的短信");
+  $("sms-history-dialog").showModal();
+  return loadSmsHistory();
+});
+on("sms-history-refresh", "click", () => loadSmsHistory());
+on("sms-history-close", "click", clearSmsHistory);
+$("sms-history-dialog").addEventListener("cancel", clearSmsHistory);
+
 on("check-delivery", "click", async () => {
   const selection = ui.number, user = ui.user;
   const labels = {
