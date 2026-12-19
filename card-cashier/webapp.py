@@ -285,6 +285,15 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         return {"challenge": challenge, "phone_tail": phone[-4:], "ttl": sms.TTL, "resend_after": sms.RESEND,
                 "amount": reserved["amount"], "before": before, "after": before - reserved["amount"]}
 
+    @api("sms-log", post=True, roles=("cashier", "admin"))
+    def sms_log(db, staff):
+        db.execute("BEGIN")
+        return sms.log_page(db, key, staff, payload(optional=("tail", "day", "delivery", "before")))
+
+    @api("sms-log/status", post=True, roles=("cashier", "admin"))
+    def sms_log_status(db, staff):
+        return sms.delivery_status(state, key, None, staff, sms_lookup or sms.query_delivery, payload("record")["record"])
+
     @api("sms-history", post=True, roles=("cashier", "admin"))
     def sms_history(db, staff):
         db.execute("BEGIN")

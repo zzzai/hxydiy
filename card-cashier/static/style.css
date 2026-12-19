@@ -843,10 +843,10 @@ details {
 @media (max-width: 420px) {
   #workspace-nav {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
-  #workspace-nav button { min-height: 44px; white-space: nowrap; }
+  #workspace-nav button { min-height: 44px; white-space: nowrap; padding-inline: 3px; font-size: 14px; }
 }
 @media (max-width: 760px) {
   .record .actions button,
@@ -1138,4 +1138,56 @@ details {
   #sms-history-dialog { padding: 16px; }
   #sms-history-open { grid-column: 2; grid-row: 1; font-size: 14px; padding-inline: 8px; }
   #view-profile:not([hidden]) + #sms-history-open { grid-column: 1 / -1; grid-row: 3; }
+}
+
+#workspace-nav { flex-wrap: wrap; }
+#sms-log .panel-heading h1 { margin: 0; }
+#sms-log-scope { margin: 4px 0 16px; }
+#sms-log .muted { font-size: 14px; }
+#sms-log-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+}
+#sms-log-filters label, #sms-log-filters .actions { margin: 0; }
+#sms-log-filters + p { margin-top: 12px; }
+#sms-log-filters select {
+  min-height: 43px;
+  padding: 7px 10px;
+  font: inherit;
+  border: 1px solid #b9ccc0;
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+}
+#sms-log-filters input, #sms-log-filters select { margin: 4px 0 0; min-width: 0; width: 100%; }
+#sms-log-count { color: var(--green); font-weight: 650; margin-bottom: 10px; }
+#sms-log-table { border-collapse: collapse; width: 100%; font-size: 14px; text-align: left; }
+#sms-log-table th { background: var(--soft); color: var(--green); padding: 10px; }
+#sms-log-table td { padding: 12px 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#sms-log-table small { display: block; font-size: 14px; color: var(--muted); }
+#sms-log-table time { font-variant-numeric: tabular-nums; }
+#sms-log-table button { display: block; margin-top: 6px; padding: 6px 10px; }
+#sms-log-more { margin-top: 14px; width: 100%; }
+@media (max-width: 920px) {
+  #sms-log-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #sms-log-table, #sms-log-table tbody { display: block; }
+  #sms-log-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #sms-log-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    border-top: 1px solid var(--line);
+    padding: 14px 0;
+  }
+  #sms-log-table td { display: block; border: none; padding: 0; }
+  #sms-log-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
+  #sms-log-table td:first-child { grid-column: 1 / -1; }
+  #sms-log-table td:first-child::before { display: none; }
+  #sms-log-table time { font-size: 15px; font-weight: 650; }
+}
+@media (max-width: 540px) {
+  #sms-log-filters { grid-template-columns: minmax(0, 1fr); }
+  #sms-log-filters .actions button { flex: 1; }
 }

@@ -204,6 +204,36 @@ class RepairTests(CashierHttpCase):
         self.assertEqual(len(self.messages),2)
         self.assertEqual(len(self.get("boss","history").json["items"]),1)
 
+    def test_sms_log_pagination_and_filters(self):
+        with cashier.write(self.state) as db:
+            for i in range(23):
+                db.execute("""INSERT INTO sms_challenges
+                    (id,staff_id,card_id,phone_hash,debit_key,fingerprint,amount,proof,created,status)
+                    SELECT ?,u.id,c.id,p.phone_hash,?,'private-fp',?,'secret-proof',1700000000,'failed'
+                    FROM staff u,cards c JOIN card_phones p ON p.card_id=c.id
+                    WHERE u.username=? AND c.tail='0001'""",
+                    (f"seq-{i}",str(i),100+i,"other" if i==22 else "till"))
+        for invalid in ({"tail":"12"},{"tail":"13900001234"},{"day":"2026-02-31"},{"day":[]},
+                        {"before":1},{"delivery":"invalid"},{"staff_id":2}):
+            self.assertEqual(self.post("till","sms-log",invalid).status_code,400)
+        self.assertEqual(self.post("boss","sms-log",{}).json["count"],23)
+        self.assertEqual(self.post("other","sms-log",{}).json["count"],1)
+        self.assertEqual(self.post("till","sms-log",{"tail":"0002"}).json["count"],0)
+        self.assertEqual(self.post("till","sms-log",{"day":"2023-11-14"}).json["count"],0)
+        self.assertEqual(self.post("till","sms-log",{"delivery":"delivered"}).json["count"],0)
+        first = self.post("till","sms-log",{"day":"2023-11-15","tail":"1234","delivery":"unconfirmed"}).json
+        self.assertEqual((len(first["items"]),first["count"]),(20,22))
+        self.assertTrue(all(row["card_tail"]=="0001" and row["operator"]=="till" for row in first["items"]))
+        for sensitive in ("secret-proof","private-fp","seq-","phone_hash","challenge",self.card,"13900001234"):
+            self.assertNotIn(sensitive, str(first["items"]))
+        self.assertEqual(self.get("till","history").json["items"], [])
+        self.assertEqual(self.messages,[])
+        # A new send archives the previous rows while the cashier is paging through results.
+        self.assertEqual(self.post("till","debit-code",self.sale()).status_code,200)
+        second = self.post("till","sms-log",{"before":first["before"],"tail":"0001"}).json
+        self.assertIsNone(second["before"])
+        self.assertEqual(sorted(row["amount"] for row in first["items"]+second["items"]),list(range(100,122)))
+
     def test_sms_summaries_survive_cleanup_but_credentials_do_not(self):
         body = {"card":self.selected()}
         with cashier.write(self.state) as db:
@@ -228,6 +258,9 @@ class RepairTests(CashierHttpCase):
                 self.assertNotIn(field, str([row[0] for row in archived]))
         saved = self.post("boss", "sms-history", body).json["items"]
         self.assertEqual(len(saved),5)
+        self.assertEqual(self.post("till","sms-log",{}).json["count"],5)
+        self.assertEqual(self.post("other","sms-log",{}).json["count"],0)
+        self.assertEqual(self.post("boss","sms-log",{"delivery":"failed"}).json["count"],1)
         self.assertEqual([x["delivery"] for x in saved[1:]],["unconfirmed","unavailable","failed","delivered"])
         self.assertEqual([x["verification"] for x in saved[1:]],["inactive","expired","replaced","used"])
         self.assertEqual(saved[2]["purpose"],"review")
@@ -270,6 +303,14 @@ class RepairTests(CashierHttpCase):
         self.assertEqual(self.post("other", "sms-status", target).json["delivery"],"none")
         self.assertEqual(self.post("till", "sms-status", dict(target,record="")).status_code,400)
         self.assertEqual(len(calls),1)
+        pending = self.post("till","sms-log",{"delivery":"waiting"}).json["items"]
+        self.assertEqual(len(pending),1)
+        scoped = {"record":pending[0]["record"]}
+        self.assertEqual(self.post("other","sms-log/status",scoped).json["delivery"],"none")
+        for invalid in ({}, {"record":None}, {"record":""}, {"record":123}):
+            self.assertEqual(self.post("till","sms-log/status",invalid).status_code,400)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(self.post("boss","sms-log/status",scoped).json["delivery"],"delivered")
         self.assertEqual(self.post("boss", "sms-status", target).json["delivery"],"delivered")
         self.assertEqual(len(calls),2)
         with cashier.write(self.state) as db:

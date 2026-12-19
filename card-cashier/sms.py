@@ -117,8 +117,8 @@ def query_delivery(phone, business_id, created):
 
 _MESSAGES = """
     SELECT s.id, s.staff_id, s.card_id, s.created, s.status, s.debit_key, s.amount, s.attempts,
-           p.delivery, p.phone, coalesce(c.tail, m.tail) AS tail, u.username
-    FROM sms_challenges s JOIN staff u ON u.id=s.staff_id
+           p.delivery, p.phone, coalesce(c.tail, m.tail) AS tail, u.username, x.tail AS card_tail, x.holder
+    FROM sms_challenges s JOIN staff u ON u.id=s.staff_id JOIN cards x ON x.id=s.card_id
     LEFT JOIN sms_dispatches p ON p.challenge=s.id
     LEFT JOIN card_phones c ON c.card_id=s.card_id AND c.phone_hash=s.phone_hash
     LEFT JOIN member_claims m ON m.id=(SELECT max(id) FROM member_claims
@@ -171,22 +171,38 @@ def _archive_expiring(db, key, now):
         cashier.audit(db, row["staff_id"], "sms_summary", json.dumps(event, separators=(",", ":")))
 
 
-def history(db, key, card, staff):
-    """Return a card-scoped history without exposing reusable credentials or provider identifiers."""
+def _entries(db, key, card, staff):
+    """Merge current and archived messages within the operator's read scope."""
     now = int(time.time())
-    admin = staff["role"] == "admin"
-    args = [card["id"]] if admin else [card["id"], staff["id"]]
+    args = []
+    saved_scope = "a.action='sms_summary'"
+    live_scope = "1=1"
+    if card is not None:
+        saved_scope += " AND x.id=?"
+        live_scope += " AND s.card_id=?"
+        args.append(card["id"])
+    if staff["role"] != "admin":
+        saved_scope += " AND u.id=?"
+        live_scope += " AND s.staff_id=?"
+        args.append(staff["id"])
     entries = {}
+
+    def add(ref, row, item):
+        item["operator"] = row["username"]
+        if card is None:
+            item.update(card_tail=row["card_tail"], holder=row["holder"])
+        entries[ref] = item
+
     saved = db.execute(
-        "SELECT a.ref,u.username FROM audit a JOIN staff u ON a.actor=CAST(u.id AS TEXT) "
-        "WHERE a.action='sms_summary' AND json_extract(a.ref,'$.card')=?" +
-        ("" if admin else " AND u.id=?") + " ORDER BY a.id DESC", args)
+        "SELECT a.ref,u.username,x.tail AS card_tail,x.holder FROM audit a "
+        "JOIN staff u ON a.actor=CAST(u.id AS TEXT) "
+        "JOIN cards x ON x.id=CASE WHEN a.action='sms_summary' THEN json_extract(a.ref,'$.card') END "
+        "WHERE " + saved_scope + " ORDER BY a.id DESC", args)
     for row in saved:
         data = json.loads(row["ref"])
         item = {name: data[name] for name in ("created", "purpose", "phone_tail", "amount", "delivery", "verification")}
-        entries[data["record"]] = dict(item, operator=row["username"])
-    rows = db.execute(_MESSAGES + " WHERE s.card_id=?" + ("" if admin else " AND s.staff_id=?") +
-                      " ORDER BY s.created DESC,s.rowid DESC", args)
+        add(data["record"], row, item)
+    rows = db.execute(_MESSAGES + " WHERE " + live_scope + " ORDER BY s.created DESC,s.rowid DESC", args)
     for row in rows:
         ref = _reference(row["id"])
         # Used challenges stay in the ledger even after their delivery report is removed.
@@ -195,8 +211,49 @@ def history(db, key, card, staff):
         item = _summary(row, key, now)
         if item["delivery"] == "waiting":
             item["record"] = ref
-        entries[ref] = dict(item, operator=row["username"])
-    return {"items": sorted(entries.values(), key=lambda x: x["created"], reverse=True)}
+        add(ref, row, item)
+    return entries
+
+
+def history(db, key, card, staff):
+    items = _entries(db, key, card, staff).values()
+    return {"items": sorted(items, key=lambda x: x["created"], reverse=True)}
+
+
+LOG_LIMIT = 20
+LOCAL = timezone(timedelta(hours=8))
+
+
+def log_page(db, key, staff, filters):
+    tail, day, delivery, before = (filters.get(k, "") for k in ("tail", "day", "delivery", "before"))
+    if not all(isinstance(v, str) for v in (tail, day, delivery, before)):
+        raise RuleError("短信查询条件无效")
+    if tail and not re.fullmatch(r"[0-9]{4}", tail):
+        raise RuleError("请输入手机或卡号后四位")
+    if day:
+        try:
+            if datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") != day:
+                raise ValueError
+        except ValueError:
+            raise RuleError("请选择有效的发送日期") from None
+    if delivery not in ("", "sending", "accepted", "waiting", "delivered", "failed", "unconfirmed", "unavailable"):
+        raise RuleError("发送状态无效")
+    if before and not re.fullmatch(r"[0-9]{20}-[a-f0-9]{64}", before):
+        raise RuleError("分页位置无效")
+    matches = []
+    for ref, item in _entries(db, key, None, staff).items():
+        if tail and tail not in (item["phone_tail"], item["card_tail"]):
+            continue
+        if day and datetime.fromtimestamp(item["created"], LOCAL).date().isoformat() != day:
+            continue
+        if delivery and item["delivery"] != delivery:
+            continue
+        # Keep page boundaries stable across same-second sends and credential cleanup.
+        cursor = f'{item["created"]:020d}-{ref}'
+        matches.append((cursor, item))
+    page = sorted((row for row in matches if not before or row[0] < before), reverse=True)
+    next_cursor = page[LOG_LIMIT-1][0] if len(page) > LOG_LIMIT else None
+    return dict(items=[item for _, item in page[:LOG_LIMIT]], before=next_cursor, count=len(matches))
 
 
 def delivery_status(state, key, card, staff, lookup, record=None):
@@ -204,11 +261,16 @@ def delivery_status(state, key, card, staff, lookup, record=None):
 
     now = int(time.time())
     scope, args = ("", []) if staff["role"] == "admin" else (" AND s.staff_id=?", [staff["id"]])
+    if card is not None:
+        scope += " AND s.card_id=?"
+        args.append(card["id"])
+    elif not isinstance(record, str) or not re.fullmatch("[0-9a-f]{64}", record):
+        raise RuleError("请选择一条短信记录")
     with cashier.write(state) as db:
         rows = db.execute(
             "SELECT s.id,s.created,s.status,p.business_id,p.phone,p.delivery,p.checked FROM sms_challenges s "
-            "LEFT JOIN sms_dispatches p ON p.challenge=s.id WHERE s.card_id=? AND s.created>=?" + scope +
-            " ORDER BY s.created DESC,s.rowid DESC", [card["id"], now-86400, *args]
+            "LEFT JOIN sms_dispatches p ON p.challenge=s.id WHERE s.created>=?" + scope +
+            " ORDER BY s.created DESC,s.rowid DESC", [now-86400, *args]
         )
         row = next((r for r in rows if record is None or _reference(r["id"]) == record), None)
         rows.close()

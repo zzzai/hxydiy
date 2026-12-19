@@ -4,6 +4,7 @@ const customSku = "custom-price";
 const money = (n) => "¥" + (n / 100).toFixed(2);
 const sessionChannel =
   typeof BroadcastChannel === "function" ? new BroadcastChannel("hetang-card-session") : null;
+const workspaceTabs = ["overview", "sale", "history", "sms-log", "manual", "requests"];
 const ui = {
   user: null,
   csrf: "",
@@ -107,6 +108,7 @@ async function api(path, data) {
 }
 function signedOut() {
   ui.user = null;
+  clearSmsLog();
   resetSale();
   ui.csrf = "";
   ui.correction = null;
@@ -1633,6 +1635,7 @@ async function openTab(id, focusId = null) {
       return;
   }
   if (reviewDraft() && !window.confirm("离开会清除未提交的审核意见和验证码，确定离开？")) return;
+  if (ui.tab === "sms-log") clearSmsLog();
   ui.tab = id;
   if (id !== "sale") {
     clearClaimSecrets();
@@ -1660,7 +1663,7 @@ async function openTab(id, focusId = null) {
   ui.manualSeq++;
   clearTimeout(ui.lookupTimer);
   ui.lookupSeq++;
-  for (const tab of ["overview", "sale", "history", "manual", "requests"]) {
+  for (const tab of workspaceTabs) {
     $(tab).hidden = tab !== id;
     $("tab-" + tab).setAttribute("aria-current", tab === id ? "page" : "false");
   }
@@ -1673,6 +1676,7 @@ async function openTab(id, focusId = null) {
     recentRecords();
   }
   if (id === "history") await historyPage(false);
+  if (id === "sms-log") await openSmsLog();
   if (id === "manual") {
     $("legacy-manual").open = Boolean(focusId);
     await Promise.all([loadClaims(), manualPage(false)]);
@@ -2704,7 +2708,7 @@ on("admin-receipt-scan", "click", scanReceipt);
 $("sms-code").addEventListener("input", updatePayment);
 on("confirmation", "submit", debit);
 on("recover", "click", recoverReceipt);
-["overview", "sale", "history", "manual", "requests"].forEach((id) =>
+workspaceTabs.forEach((id) =>
   on("tab-" + id, "click", () => openTab(id)),
 );
 on("overview-refresh", "click", loadOverview);
