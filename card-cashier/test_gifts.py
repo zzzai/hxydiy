@@ -173,8 +173,14 @@ class GiftTests(unittest.TestCase):
         self.assertEqual(summary["members"], 1)
         self.assertEqual(summary["principal_debit"], 0)
         self.assertEqual(summary["gift_debit"], receipt["amount"])
-        self.assertNotIn("remaining_principal", summary)
-        self.assertNotIn("remaining_gift", summary)
+        self.assertEqual((summary["remaining_principal"], summary["remaining_gift"]), (total_principal, total_gift))
+        filtered = self.clients["till"][0].get(
+            "/card/api/history?source=principal", base_url="https://store.test"
+        ).json
+        self.assertEqual(filtered["items"], [])
+        self.assertEqual(filtered["summary"]["gift_debit"], 0)
+        self.assertEqual(filtered["summary"]["remaining_principal"], total_principal)
+        self.assertEqual(filtered["summary"]["remaining_gift"], total_gift)
         admin = self.clients["boss"][0].get("/card/api/history", base_url="https://store.test").json["summary"]
         self.assertEqual((admin["remaining_principal"], admin["remaining_gift"]), (total_principal, total_gift))
 

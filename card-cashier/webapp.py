@@ -446,7 +446,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         posted = db.execute("SELECT id FROM debits WHERE request_key=?", (key,)).fetchone()
         if posted:
             issues = {}
-            reviews = receipt_reviews.load(db, state, "d.id=?", [posted[0]], issues=issues)
+            reviews = receipt_reviews.load(db, state, *ledger_reports.scope(staff, [], []), issues=issues)
             result["matched"] = receipt_reviews.complete(reviews.get(posted[0]))
             result["issue"] = issues.get(posted[0], "")
         return {**result, "key": key, "image_url": "/card/api/receipts/" + key + "/image"}

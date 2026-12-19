@@ -1831,6 +1831,7 @@ function receiptDetails(ticket) {
   if (ticket.ids.length > 1) box.append(el("p", "关联收银单 " + ticket.ids.join("、")));
   for (const line of ticket.lines) {
     const parts = [line.name + (line.minutes ? " " + line.minutes + " 分钟" : "")];
+    if (line.bill) parts.unshift("票号 " + line.bill);
     if (line.technician) parts.push("技师 " + line.technician);
     if (line.kind === "product") parts.push(line.quantity + " 件");
     for (const [field, title] of [["queued", "排钟"], ["named", "点钟"], ["selected", "选钟"], ["extra", "加钟"]]) {
@@ -1860,7 +1861,7 @@ function showConsumption(data, stores) {
   totals.replaceChildren();
   box.replaceChildren();
   const t = data.totals;
-  $("consumption-scope").textContent = data.members + " 张会员卡 · " + data.orders + " 张有效原单 · 项目和产品合计 " + money(t.amount);
+  $("consumption-scope").textContent = data.orders + " 张有效原单 · 项目和产品合计 " + money(t.amount);
   if (data.partial) $("consumption-scope").append(" · 仅筛中部分分扣，按本笔明细统计。清除筛选可查看整票。");
   if (t.outside) $("consumption-scope").append("（含其他实付 " + money(t.outside) + "）");
   if (t.waived) $("consumption-scope").append(" · 餐券折免 " + money(t.waived) + "，未计入实收");
@@ -1949,10 +1950,10 @@ async function historyPage(append) {
     $("history-members").textContent = r.summary.members ?? 0;
     $("history-principal-debit").textContent = money(r.summary.principal_debit || 0);
     $("history-gift-debit").textContent = money(r.summary.gift_debit || 0);
-    for (const id of ["history-principal-remaining", "history-gift-remaining"])
-      $(id).parentElement.hidden = ui.user.role !== "admin";
-    $("history-principal-remaining").textContent = money(r.summary.remaining_principal || 0);
-    $("history-gift-remaining").textContent = money(r.summary.remaining_gift || 0);
+    for (const key of ["principal", "gift"]) {
+      const balance = r.summary["remaining_" + key];
+      $("history-" + key + "-remaining").textContent = Number.isSafeInteger(balance) ? money(balance) : "—";
+    }
     overview.hidden = false;
   } else {
     summary.hidden = true;

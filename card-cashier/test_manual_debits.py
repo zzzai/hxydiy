@@ -67,11 +67,7 @@ class ManualGiftDebitTests(CashierHttpCase):
             self.assertEqual(history[0]["manual_evidence_ref"], "905824")
             self.assertEqual(history[0]["manual_reason"], "顾客在店确认，店长签字小票已核验")
             self.assertEqual((summary["members"], summary["principal_debit"], summary["gift_debit"]), (1,6998,0))
-            if who == "boss":
-                self.assertEqual((summary["remaining_principal"], summary["remaining_gift"]), (total_principal,total_gift))
-            else:
-                self.assertNotIn("remaining_principal", summary)
-                self.assertNotIn("remaining_gift", summary)
+            self.assertEqual((summary["remaining_principal"], summary["remaining_gift"]), (total_principal,total_gift))
         report = self.get("boss", "history?store=name:郑州2店").json
         self.assertEqual(report["payment_stores"], ["郑州2店"])
         self.assertEqual(report["consumption"]["totals"]["amount"], 6998)

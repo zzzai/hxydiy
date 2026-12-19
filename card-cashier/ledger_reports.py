@@ -16,7 +16,8 @@ def search_filter(query, exact=False, reviews=None):
     conditions, args = _search(query, exact)
     if not exact and query and reviews:
         number = settlements.number(query)
-        ids = [did for did, r in reviews.items() if r.get("bill") and settlements.number(r["bill"]) == number]
+        ids = [did for did, r in reviews.items() if any(
+            bill and settlements.number(bill) == number for bill in r.get("bills", [r.get("bill")]))]
         if ids:
             return ["(" + conditions[0] + " OR d.id IN (" + ",".join("?" for _ in ids) + "))"], [*args, *ids]
     return conditions, args
@@ -147,7 +148,7 @@ def consumption_lines(db, staff, conditions, args, exact=False, reviews=None):
             if ticket.get("payment") and not order["payment_label"]:
                 order = dict(order, payment_label=ticket["payment"])
             for index, line in enumerate(ticket["lines"]):
-                yield order, {**line, "unrecorded": 0, "ids": ticket["ids"], "bill": ticket["bill"],
+                yield order, {**line, "unrecorded": 0, "ids": ticket["ids"], "bill": line.get("bill", ticket["bill"]),
                               "source": ticket["source"], "note": ticket["note"],
                               "outside": ticket["outside"] if index == 0 else 0}
             continue
@@ -239,7 +240,8 @@ def summarize(db, staff, conditions=(), extra_args=(), exact=False):
         LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key
         LEFT JOIN receipt_scans rs ON rs.order_key=d.request_key WHERE """ + where, args).fetchone()
     result = dict(row)
-    if staff["role"] == "admin":
+    # Both desk roles see store-wide totals, never unscoped transaction rows.
+    if staff["role"] in ("admin", "cashier"):
         result["remaining_principal"] = db.execute("SELECT COALESCE(SUM(available),0) FROM principal_balances").fetchone()[0]
         result["remaining_gift"] = db.execute("SELECT COALESCE(SUM(available),0) FROM gift_balances").fetchone()[0]
     return result

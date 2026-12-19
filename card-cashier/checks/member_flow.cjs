@@ -153,6 +153,14 @@ async function run(origin, width) {
     await id("tab-history").click();
     const firstSms = page.locator('[data-receipt-id="1"] .debit-sms');
     await firstSms.getByText("短信发送记录").waitFor();
+    const checkOverview = async () => {
+      assert.equal(await id("history-overview").locator("#consumption:visible").count(), 1);
+      assert.equal(await id("history-overview").locator(".overview-card:visible").count(), 5);
+      for (const source of ["principal", "gift"])
+        assert.match(await id("history-" + source + "-remaining").innerText(), /^¥[\d,.]+$/);
+      assert(!(await id("consumption-scope").innerText()).includes("张会员卡"));
+    };
+    await checkOverview();
     assert((await firstSms.innerText()).includes("手机尾号 1234"));
     assert((await firstSms.innerText()).includes("已受理 · 待回执"));
     assert(!(await firstSms.innerText()).includes("13911111234"));
@@ -239,6 +247,7 @@ async function run(origin, width) {
     assert(await id("history-summary").isVisible());
     assert(await id("history-overview").isVisible());
     assert(await id("consumption").isVisible());
+    await checkOverview();
     if (width >= 1080) {
       await id("history-jump").click();
       assert(await id("history-rows").evaluate(node => document.activeElement === node));

@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261219-log3" />
-    <script src="/card/assets/app.js?v=20261219-log3" defer></script>
-    <script src="/card/assets/manual.js?v=20261219-log3" defer></script>
-    <script src="/card/assets/claims.js?v=20261219-log3" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261219-receipts1" />
+    <script src="/card/assets/app.js?v=20261219-receipts1" defer></script>
+    <script src="/card/assets/manual.js?v=20261219-receipts1" defer></script>
+    <script src="/card/assets/claims.js?v=20261219-receipts1" defer></script>
   </head>
   <body>
     <header>
@@ -454,8 +454,8 @@
           <p id="history-summary" class="history-summary" hidden></p>
           <section id="history-overview" class="history-overview" aria-labelledby="history-overview-title" hidden>
             <div class="history-overview-head">
-              <h2 id="history-overview-title">扣款数据总览</h2>
-              <p>按当前筛选统计，已减去退回金额</p>
+              <h2 id="history-overview-title">扣款与跨店消费总览</h2>
+              <a class="report-link" id="item-export" download>导出逐单明细</a>
             </div>
             <div class="overview-stats history-overview-stats">
               <div class="overview-card">
@@ -466,37 +466,33 @@
               <div class="overview-card">
                 <span>主卡净扣</span>
                 <strong id="history-principal-debit">—</strong>
-                <small>本卡本金</small>
+                <small>当前筛选 · 已减退回</small>
               </div>
               <div class="overview-card">
                 <span>赠送金净扣</span>
                 <strong id="history-gift-debit">—</strong>
-                <small>本卡赠送金</small>
+                <small>当前筛选 · 已减退回</small>
               </div>
               <div class="overview-card">
-                <span>剩余主卡金</span>
+                <span>剩余主卡金总额</span>
                 <strong id="history-principal-remaining">—</strong>
-                <small>全店当前</small>
+                <small>全店当前 · 不随筛选变化</small>
               </div>
               <div class="overview-card">
-                <span>剩余赠卡金</span>
+                <span>剩余赠卡金总额</span>
                 <strong id="history-gift-remaining">—</strong>
-                <small>全店当前</small>
+                <small>全店当前 · 不随筛选变化</small>
               </div>
             </div>
-          </section>
-          <section id="consumption" class="history-overview" aria-labelledby="consumption-title" hidden>
-            <div class="history-overview-head">
-              <h2 id="consumption-title">跨店消费统计</h2>
-              <a class="report-link" id="item-export" download>导出逐单明细</a>
+            <div id="consumption" hidden>
+              <p id="consumption-scope"></p>
+              <div id="consumption-totals"></div>
+              <details id="item-breakdown">
+                <summary>项目和产品明细</summary>
+                <div id="consumption-rows"></div>
+              </details>
+              <p class="muted">按原单时间统计。核对过的小票按票面项目计数，同票分扣只算一次。产品含零元赠品和餐券折免品。</p>
             </div>
-            <p id="consumption-scope"></p>
-            <div id="consumption-totals"></div>
-            <details id="item-breakdown">
-              <summary>项目和产品明细</summary>
-              <div id="consumption-rows"></div>
-            </details>
-            <p class="muted">按原单时间统计。核对过的小票按票面项目计数，同票分扣只算一次。产品含零元赠品和餐券折免品。</p>
           </section>
           <p id="history-status" role="status" hidden></p>
           <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
