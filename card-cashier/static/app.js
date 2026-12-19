@@ -123,8 +123,8 @@ function signedOut() {
   ui.focusId = null;
   ui.recentSeq++;
   ui.countSeq++;
-  $("tab-manual").textContent = "会员认领";
-  $("tab-requests").textContent = "更正申请";
+  $("tab-manual").querySelector("span").textContent = "会员认领";
+  $("tab-requests").querySelector("span").textContent = "更正申请";
   for (const id of ["account", "workspace", "correction", "password-panel"]) $(id).hidden = true;
   ui.manualSeq++;
   for (const id of [
@@ -1690,7 +1690,7 @@ async function refreshCounts() {
     user = ui.user;
   if (!user) return;
   function label(id, name, count) {
-    $(id).textContent = count ? name + "（" + count + "）" : name;
+    $(id).querySelector("span").textContent = count ? name + "（" + count + "）" : name;
     $(id).title = count === undefined ? "进入查看申请" : "待处理 " + count + " 笔";
   }
   try {
@@ -1843,6 +1843,13 @@ function receiptDetails(ticket) {
   if (ticket.note) box.append(el("p", ticket.note, "muted"));
   return box;
 }
+function debitBalances(debit) {
+  const balances = el("div", undefined, "debit-balances");
+  balances.append(el("span", "扣前 " + money(debit.before)), el("b", "扣后 " + money(debit.after)));
+  if (!debit.parent && (debit.supplements || debit.refund_amount))
+    balances.append(el("b", "更正后 " + money(debit.settled_after)));
+  return balances;
+}
 function showConsumption(data, stores) {
   const store = $("history-store");
   store.replaceChildren(new Option("全部付款门店", ""));
@@ -1967,6 +1974,12 @@ async function historyPage(append) {
     const lines = details(x.parent ? "获批的完整项目清单" : x.receipt_review ? "查看收银时原始记录" : "原始项目明细", x.items);
     lines.open = false;
     const actions = el("div", undefined, "record-actions");
+    const heading = el("div", undefined, "debit-heading");
+    heading.append(
+      el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id),
+      el("strong", money(x.effective_amount ?? x.amount), "debit-amount"),
+    );
+    if (x.has_receipt_image) actions.append(receiptFigure(x.receipt_image_url));
     actions.append(receiptPrintLink(x.id));
     if (x.parent && !x.has_receipt_image) {
       actions.append(el("span", "小票随原单", "muted"));
@@ -1977,7 +1990,8 @@ async function historyPage(append) {
       const checked = x.reviewed || (ticket && !ticket.partial);
       const label = checked ? (ticket?.automatic && !ticket.partial ? "AI 已核对" : "票面已复核") :
         ticket?.partial ? "部分已匹配" : "待核对";
-      actions.append(link, el("span", label, checked ? "record-verified" : "record-pending"));
+      heading.lastChild.before(el("span", label, checked ? "record-verified" : "record-pending"));
+      actions.append(link);
       if (!checked && !x.parent)
         actions.append(button("重新上传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
       if (x.check_token && !checked)
@@ -1988,10 +2002,10 @@ async function historyPage(append) {
         }, "soft"));
     } else {
       actions.append(button("补传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
-      actions.append(el("span", "小票待补", "record-pending"));
+      heading.lastChild.before(el("span", "小票待补", "record-pending"));
     }
     row.append(
-      el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id + "　" + money(x.effective_amount ?? x.amount)),
+      heading,
       el(
         "small",
         x.at.slice(0, 16).replace("T", " ") +
@@ -2001,12 +2015,11 @@ async function historyPage(append) {
           x.tail +
           (x.parent ? "　对应原单 " + x.parent : ""),
       ),
-      el("div", "扣前 " + money(x.before) + ("　扣后 " + money(x.after) + (!x.parent && (x.supplements || x.refund_amount) ? "　更正后 " + money(x.settled_after) : ""))),
+      debitBalances(x),
       x.refund_amount ? el("p", "已退回卡内 " + money(x.refund_amount) + "，原扣款单保留。", "attention") : "",
       el("small", "核验：" + x.verification + "　扣款来源：" + (x.gift ? "本卡赠送金" : "主卡本金")),
       debitSmsRecords(x),
       lines,
-      actions,
     );
     if (x.ticket?.store) row.append(el("small", "服务门店 " + x.ticket.store + " · 营业日 " + x.ticket.business_day +
       (x.ticket.bill ? " · 结账单 " + x.ticket.bill : "") + (x.ticket.payment_store ? " · 付款门店 " + x.ticket.payment_store : "")));
@@ -2024,8 +2037,7 @@ async function historyPage(append) {
     if (x.parent && x.returned)
       row.append(el("small", "原补扣 " + money(x.amount) + " · 其中已退回 " + money(x.returned)));
     if (x.receipt_review) row.insertBefore(receiptDetails(x.receipt_review), lines);
-    if (x.receipt_issue) row.insertBefore(el("p", x.receipt_issue, "attention"), actions);
-    if (x.has_receipt_image) row.append(receiptFigure(x.receipt_image_url));
+    if (x.receipt_issue) row.append(el("p", x.receipt_issue, "attention"));
     if (x.gift || x.external_paid) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {
       const meta = x.manual_meta || {};
@@ -2057,15 +2069,16 @@ async function historyPage(append) {
       );
     if (!x.parent && !x.pending_request_id && ui.user.role === "admin") row.append(assignmentForm(x));
     if (!x.pending_request_id && !x.parent && x.can_request_change)
-      row.append(
+      actions.append(
         button(
           "申请更正",
           () => {
             startChange(x);
           },
-          "quiet",
+          "quiet request-change",
         ),
       );
+    row.append(actions);
     box.append(row);
     ui.historyBefore = x.id;
   }
@@ -2467,7 +2480,7 @@ async function signIn(user) {
   $("account").hidden = false;
   $("account-name").textContent =
     user.username + " · " + (user.role === "admin" ? "管理员" : "收银员");
-  $("tab-sale").textContent = user.role === "admin" ? "查会员" : "收银";
+  $("tab-sale").querySelector("span").textContent = user.role === "admin" ? "查会员" : "收银";
   try { ui.recent = JSON.parse(localStorage.getItem("card-recent:" + user.username) || "[]").slice(0, 6); }
   catch { ui.recent = []; }
   $("tab-overview").hidden = user.role !== "admin";
@@ -2717,6 +2730,10 @@ on("overview-sale", "click", () => openTab("sale"));
 on("overview-history", "click", () => openTab("history"));
 on("overview-claims", "click", () => openTab("manual"));
 on("overview-requests", "click", () => openTab("requests"));
+on("history-jump", "click", () => {
+  $("history-rows").focus({preventScroll: true});
+  $("history-rows").scrollIntoView({block: "start"});
+});
 on("history-claims", "click", () => openTab("manual"));
 on("history-requests", "click", () => openTab("requests"));
 on("history-search", "submit", () => {

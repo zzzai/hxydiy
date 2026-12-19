@@ -202,7 +202,7 @@ async function verify(origin, width) {
     await ap("overview-requests").click();
     await ap("request-rows").locator("article").first().waitFor();
     await ap("tab-manual").click();
-    await ap("legacy-manual").locator("summary").click();
+    await ap("legacy-manual").locator(":scope > summary").click();
     await waitText(ap("manual-rows"), "原申请未扣款");
     assert.equal(await ap("manual-rows").getByRole("button", { name: /批准并扣款|驳回申请/ }).count(), 0);
     await ap("tab-requests").click();

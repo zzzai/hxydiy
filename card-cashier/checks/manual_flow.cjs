@@ -53,8 +53,9 @@ async function run(origin, width) {
         const shared = ["tab-sale", "tab-history", "tab-sms-log"];
         assert.deepEqual(ids, page === admin ? ["tab-overview", ...shared, "tab-manual", "tab-requests"] : shared);
         assert(await nav.evaluateAll(buttons => buttons.every(b => b.scrollWidth <= b.clientWidth + 1)));
+        const columns = page === admin ? 2 : 3;
         for (let i = 1; i < positions.length; i++) {
-          if (i % 3) assert.equal(positions[i], positions[i - 1]);
+          if (i % columns) assert.equal(positions[i], positions[i - 1]);
           else assert(positions[i] > positions[i - 1]);
         }
       }

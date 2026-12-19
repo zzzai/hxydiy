@@ -236,6 +236,15 @@ async function run(origin, width) {
     await firstSms.getByText("已送达").waitFor();
     assert.equal(await id("history-rows").locator(".debit-sms").count(),2);
     assert.equal(await firstSms.locator(".debit-sms-line").count(),1);
+    assert(await id("history-summary").isVisible());
+    assert(await id("history-overview").isVisible());
+    assert(await id("consumption").isVisible());
+    if (width >= 1080) {
+      await id("history-jump").click();
+      assert(await id("history-rows").evaluate(node => document.activeElement === node));
+      const orders = id("history-rows").locator("article");
+      assert(await orders.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)));
+    }
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
     await id("tab-sale").click();
     await exactCard();

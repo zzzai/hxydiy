@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261219-log2" />
-    <script src="/card/assets/app.js?v=20261219-log2" defer></script>
-    <script src="/card/assets/manual.js?v=20261219-log2" defer></script>
-    <script src="/card/assets/claims.js?v=20261219-log2" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261219-log3" />
+    <script src="/card/assets/app.js?v=20261219-log3" defer></script>
+    <script src="/card/assets/manual.js?v=20261219-log3" defer></script>
+    <script src="/card/assets/claims.js?v=20261219-log3" defer></script>
   </head>
   <body>
     <header>
@@ -110,9 +110,30 @@
           </form>
         </section>
         <nav id="workspace-nav" aria-label="工作台">
-          <button id="tab-overview" hidden>工作台</button><button id="tab-sale">收银</button
-          ><button id="tab-history">扣款记录</button><button id="tab-sms-log">短信发送记录</button><button id="tab-manual">会员认领</button
-          ><button id="tab-requests">更正申请</button>
+          <button id="tab-overview" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg>
+            <span>工作台</span>
+          </button>
+          <button id="tab-sale">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3 10h18M7 15h4" /></svg>
+            <span>收银</span>
+          </button>
+          <button id="tab-history">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6M9 13h6" /></svg>
+            <span>扣款记录</span>
+          </button>
+          <button id="tab-sms-log">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5" /></svg>
+            <span>短信发送记录</span>
+          </button>
+          <button id="tab-manual">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm2 6 2 2 5-5" /></svg>
+            <span>会员认领</span>
+          </button>
+          <button id="tab-requests">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M17 3l4 4-10 10H7v-4z" /></svg>
+            <span>更正申请</span>
+          </button>
         </nav>
         <section id="overview" class="panel" hidden>
           <div class="overview-heading">
@@ -163,7 +184,7 @@
                   enterkeyhint="search"
                   aria-label="手机号后四位、完整手机号或原卡号"
                   aria-describedby="lookup-hint"
-                  placeholder="请输入号码"
+                  placeholder="输入手机尾号、手机号或卡号"
                   required
                   maxlength="32"
                 />
@@ -383,21 +404,24 @@
           </div>
         </section>
         <section id="history" class="panel" hidden>
-          <h1>扣款记录</h1>
-          <div class="actions">
-            <a class="report-link" id="history-export" href="/card/api/history/export" download
-              >导出 CSV</a
-            >
-            <a
-              class="report-link"
-              id="history-print"
-              href="/card/api/history/print"
-              target="_blank"
-              rel="noopener"
-              >打印记录</a
-            >
-            <button type="button" class="quiet" id="history-claims" hidden>我的认领</button>
-            <button type="button" class="quiet" id="history-requests" hidden>我的更正</button>
+          <div class="history-heading">
+            <h1>扣款记录</h1>
+            <button type="button" class="quiet" id="history-jump" aria-controls="history-rows">跳到收银单 ↓</button>
+            <div class="actions">
+              <a class="report-link" id="history-export" href="/card/api/history/export" download
+                >导出 CSV</a
+              >
+              <a
+                class="report-link"
+                id="history-print"
+                href="/card/api/history/print"
+                target="_blank"
+                rel="noopener"
+                >打印记录</a
+              >
+              <button type="button" class="quiet" id="history-claims" hidden>我的认领</button>
+              <button type="button" class="quiet" id="history-requests" hidden>我的更正</button>
+            </div>
           </div>
           <form class="list-search" id="history-search">
             <input
@@ -407,7 +431,7 @@
               maxlength="80"
               placeholder="收银单号、结账单号、卡尾号或手机尾号"
             />
-            <button class="soft">查询记录</button
+            <button class="primary">查询记录</button
             ><button type="button" class="soft" id="history-pending-receipt" aria-pressed="false">小票待补</button
             ><button type="button" class="soft" id="history-unreviewed" aria-pressed="false">待核对</button
             ><button type="button" class="quiet" id="history-reset" hidden>清除</button>
@@ -476,8 +500,8 @@
           </section>
           <p id="history-status" role="status" hidden></p>
           <button class="soft" type="button" id="history-retry" hidden>重新加载记录</button>
-          <div id="history-rows"></div>
-          <button id="history-more" class="soft" hidden>加载更多</button>
+          <div id="history-rows" tabindex="-1" aria-label="收银单列表" role="region"></div>
+          <button id="history-more" class="soft wide" hidden>加载更多</button>
         </section>
         <section id="sms-log" class="panel" aria-labelledby="sms-log-title" hidden>
           <div class="panel-heading">
