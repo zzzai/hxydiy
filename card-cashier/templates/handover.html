@@ -1,0 +1,12 @@
+{% extends "print_base.html" %}
+{% block title %}交班对账{% endblock %}
+{% block format %}ledger{% endblock %}
+{% block sheet %}
+<header><p>荷塘悦色 · 尊享卡</p><h1>{{ data.day }} 交班对账</h1></header>
+<p>按北京时间当日入账和退款，金额单位为元。净扣已减退回，另收和折免不计入卡扣。</p>
+{% for warning in data.warnings %}<p>{{ warning }}</p>{% endfor %}
+<table><thead><tr>{% for label in labels %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+{% for c in data.returns %}<p>{{ c.created[:16]|replace("T"," ") }} 退回{{ "赠送金" if c.funding == "gift" else "本金" }} {{ "%.2f"|format(c.amount / 100) }} 元，原单 {{ c.debit_id }}，营业日 {{ c.sale_day }}</p>{% endfor %}
+<p>当前全店待更正 {{ data.changes }} 笔。待补票仅统计当日原单。</p>
+{% endblock %}

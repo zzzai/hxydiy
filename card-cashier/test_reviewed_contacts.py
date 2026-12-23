@@ -79,8 +79,11 @@ class ReviewedContactsTests(unittest.TestCase):
             for row in self.rows:
                 card = cashier.find_card(db, cashier.card_hash(self.key, row["number"]))
                 detail = member_profile.detail(db, self.key, card, role="cashier")
+                registered = row["registered"]
+                if len(registered) == 11:
+                    registered = registered[:3] + "****" + registered[-4:]
                 self.assertEqual((detail["registered_phone"], detail["sms_ready"], detail["balance"]),
-                                 (row["registered"], bool(row["verified"]), 60000))
+                                 (registered, bool(row["verified"]), 60000))
             for query, count in [("13900000001", 1), ("13900000002", 2), ("0002", 2), ("13999990002", 0)]:
                 matches = phonebook.search(db, self.key, query, cashier.card_hash)["matches"]
                 self.assertEqual(len(matches), count)
