@@ -1845,13 +1845,21 @@ function receiptDetails(ticket) {
   if (ticket.note) box.append(el("p", ticket.note, "muted"));
   return box;
 }
-function insightDetails(insight, hasReview) {
+function insightDetails(insight) {
   const fields = insight.fields || [];
   const papers = insight.papers || [];
-  const hasDiff = fields.some((f) => f.status === "diff");
+  const diffCount = fields.filter((f) => f.status === "diff").length;
+  const cardPaper = papers.find((p) => p.kind === "card");
+  const storePaper = papers.find((p) => p.kind !== "card");
+  const keyFacts = [papers.length + " 张纸"];
+  const bill = storePaper?.bill || cardPaper?.bill;
+  if (bill) keyFacts.push("结账单 " + bill);
+  if (cardPaper?.card_paid != null) keyFacts.push("卡扣 " + money(cardPaper.card_paid));
+  else if (storePaper?.line_paid_sum != null) keyFacts.push("逐行实收 " + money(storePaper.line_paid_sum));
+  if (diffCount) keyFacts.push(diffCount + " 项不一致");
   const box = el("details", undefined, "receipt-insight");
-  box.open = hasDiff || !hasReview;
-  box.append(el("summary", "票面拆分与字段核对 · " + (papers.length || 1) + " 张纸" + (hasDiff ? "（有不一致项）" : "")));
+  box.open = false;
+  box.append(el("summary", "票面核对 · " + keyFacts.join(" · ")));
   for (const p of papers) {
     if (p.kind === "card") {
       const card = el("div", undefined, "insight-card");
@@ -2110,7 +2118,7 @@ async function historyPage(append) {
     if (x.parent && x.returned)
       row.append(el("small", "原补扣 " + money(x.amount) + " · 其中已退回 " + money(x.returned)));
     if (x.receipt_review) row.insertBefore(receiptDetails(x.receipt_review), lines);
-    if (x.receipt_insight) row.insertBefore(insightDetails(x.receipt_insight, Boolean(x.receipt_review)), lines);
+    if (x.receipt_insight) row.insertBefore(insightDetails(x.receipt_insight), lines);
     if (x.receipt_issue) row.insertBefore(el("p", x.receipt_issue, "attention"), lines);
     if (x.gift || x.external_paid) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {
