@@ -1,5 +1,9 @@
 ﻿# hxy-diy 当前状态
 
+## 2026-12-23 票面核对默认折叠展示
+
+[二店尊享卡收银](https://hexiaoyue.com/card/) 已发布 `receipt-compact-20261223-42abfd9`，业务提交 `42abfd960e14985e04adaf51144cfc1785e29c11`。记录卡的「票面核对」默认折叠，只显示纸张数、结账单号、卡扣金额及不一致项数；点击后仍可查看分纸明细和逐项比对，展开后的字段比对改为紧凑多列布局。仅调整展示，不改识别、核对统计、台账或人工复核。
+
 ## 2026-12-23 小票分纸抄录、字段比对与明细自动展示
 
 [二店尊享卡收银](https://hexiaoyue.com/card/) 已发布 `receipt-sep-20261223-13e58aaca0`，业务提交 `13e58aaca0561a91d75fd09ab65270102bd8a90e`（分支 `codex/card-cashier/consumption-stats`）。识别结果按物理纸张分开抄录到 `papers`（门店结账单、预览单、尊享卡消费小票），记录卡新增只读「票面拆分与字段核对」区，逐张展示项目、时长、钟类、技师、份数、折免、实收与门店付款方式，并逐项比对票面字段与当前记录（一致/不一致/票面补填/票面未载）。只有严格核平的结果写入 `receipt_review` 消费统计；未核平或已更正的旧缓存只进 `receipt_insight` 展示，不改扣款金额、卡余额、手工复核或 `receipt-reviews.json`。参见[票据核对与统计契约](contracts/hetang-transferred-card-cashier.md#小票自动核对)。
