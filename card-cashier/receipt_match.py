@@ -34,18 +34,49 @@ def integer(value, limit=MAX_AMOUNT_FEN):
     return value if type(value) is int and 0 <= value <= limit else None
 
 
+PHOTO_ISSUES = {"clear", "blur", "cropped", "glare", "multiple"}
+TAG_SPLIT = re.compile(r"[+、,，/\s]+")
+
+
+def ordered_tags(value):
+    if isinstance(value, list):
+        parts = [piece for item in value for piece in TAG_SPLIT.split(str(item or ""))]
+    else:
+        parts = TAG_SPLIT.split(str(value or ""))
+    result = []
+    for part in parts:
+        token = text(str(part or ""), 20)
+        if token and token not in result:
+            result.append(token)
+    return result
+
+
+def tag_key(value):
+    return sorted(set(ordered_tags(value)))
+
+
+def clean_hand(value):
+    cleaned = (value or "").rstrip(" ，,").strip()
+    return re.sub(r"\s*[+]\s*", "、", cleaned)
+
+
+def yuan(cents):
+    return f"{cents / 100:.2f} 元" if type(cents) is int else "未读清"
+
+
 def extract(raw):
     """Keep the model away from the order data and whitelist typed evidence."""
     rows = raw.get("lines")
     document = text(raw.get("document"))
     local_id = raw.get("local_id")
+    issue = text(raw.get("photo_issue"), 12)
     detail = dict(document=document if document in ("card", "store") else "unclear",
-                  photo_issue=text(raw.get("photo_issue"), 12),
+                  photo_issue=issue if issue in PHOTO_ISSUES or not issue else "clear",
                   local_id=text(str(local_id or ""), 20), day=text(raw.get("day"), 10),
                   bill=text(raw.get("bill_no"), 80), room=text(raw.get("room"), 40),
-                  hand_tag=text(raw.get("hand_tag"), 40), payment=text(raw.get("payment_label"), 40),
+                  hand_tag=clean_hand(text(raw.get("hand_tag"), 40)), payment=text(raw.get("payment_label"), 40),
                   obscured=bool(raw.get("warnings")),
-                  high=raw.get("confidence") == "high" and not raw.get("warnings"),
+                  high=raw.get("confidence") in ("high", "medium") and not raw.get("warnings"),
                   products_only=raw.get("confidence") in ("high","medium") and raw.get("warnings") == ["商品名"],
                   due=integer(raw.get("due_cents")), paid=integer(raw.get("total_cents")), lines=[])
     if not isinstance(rows, list) or not 1 <= len(rows) <= 80:
@@ -58,11 +89,231 @@ def extract(raw):
             detail["lines"] = []
             break
         tech = text(str(row.get("tech") or ""), 20)
+        tech = tech if re.fullmatch(r"[A-Za-z0-9-]{1,10}", tech) else ""
+        minutes = integer(row.get("minutes"), 999)
+        mode = text(row.get("mode"))
+        if mode in ("未知", "") and minutes is None and not tech:
+            mode = "商品"
         detail["lines"].append(dict(
-            name=text(row.get("name")), mode=text(row.get("mode")), qty=integer(row.get("qty"), 999),
-            minutes=integer(row.get("minutes"), 999), tech=tech if re.fullmatch(r"[A-Za-z0-9-]{1,10}", tech) else "",
+            name=text(row.get("name")), mode=mode, qty=integer(row.get("qty"), 999),
+            minutes=minutes, tech=tech,
             due=integer(row.get("due")), paid=integer(row.get("paid"))))
     return detail
+
+
+def _paper(raw, base=None):
+    base = base or extract(raw)
+    if base["document"] == "card":
+        raw_id = str(raw.get("local_id") or "").strip()
+        tail = str(raw.get("tail") or "").strip()
+        return dict(kind="card", local_id=raw_id if re.fullmatch(r"[0-9]{1,10}", raw_id) else "",
+                    bill=base["bill"], tail=tail if re.fullmatch(r"[0-9]{4}", tail) else "",
+                    card_paid=integer(raw.get("card_paid_cents")), hand_tag=clean_hand(base["hand_tag"]),
+                    room=base["room"], day=base["day"], payment_label=base["payment"],
+                    technicians=ordered_tags(text(raw.get("technician"), 80)), preview=False,
+                    tenders=[], due=None, paid=None, lines=[], high=base["high"], photo_issue=base["photo_issue"])
+    if base["document"] == "store":
+        raw_bill = text(raw.get("bill_no"), 80) or (text(raw.get("bill"), 80) if "bill_no" not in raw else "")
+        preview = bool(raw.get("preview")) or settlements.number(raw_bill) == "0"
+        lines = [dict(name=x["name"], mode=x["mode"], qty=x["qty"], minutes=x["minutes"],
+                      tech=x["tech"], due=x["due"], paid=x["paid"]) for x in base["lines"]]
+        techs = []
+        for x in lines:
+            if x["mode"] in (*MODES, "加") and x["tech"] and x["tech"] not in techs:
+                techs.append(x["tech"])
+        tenders = []
+        if isinstance(raw.get("payments"), list):
+            for t in raw["payments"][:20]:
+                if isinstance(t, dict) and text(t.get("label"), 30):
+                    tenders.append(dict(label=text(t.get("label"), 30), amount=integer(t.get("amount_cents"))))
+        return dict(kind="store", bill="" if preview else base["bill"], local_id="", tail="", card_paid=None,
+                    preview=preview, hand_tag=clean_hand(base["hand_tag"]), room=base["room"], day=base["day"],
+                    payment_label=base["payment"], technicians=techs or ordered_tags(text(raw.get("technician"), 80)),
+                    tenders=tenders, due=base["due"], paid=base["paid"], lines=lines, high=base["high"],
+                    products_only=base["products_only"], obscured=base["obscured"], photo_issue=base["photo_issue"])
+    return None
+
+
+def _paper_view(p):
+    return dict(document=p["kind"], photo_issue=p.get("photo_issue", ""), bill_no=p.get("bill", ""),
+                local_id=p.get("local_id", ""), day=p.get("day", ""), room=p.get("room", ""),
+                hand_tag=p.get("hand_tag", ""), payment_label=p.get("payment_label", ""),
+                due_cents=p.get("due"), total_cents=p.get("paid"), confidence="high" if p.get("high") else "medium",
+                warnings=["商品名"] if p.get("products_only") else ([] if p.get("high") else ["明细"]), lines=p.get("lines", []))
+
+
+def papers_of(data):
+    """Return separated paper evidence; tolerate legacy cached details without papers."""
+    if isinstance(data.get("papers"), list) and data["papers"]:
+        return data["papers"]
+    papers = []
+    if data.get("document") == "store":
+        bills = data.get("bills") if isinstance(data.get("bills"), list) and len(data["bills"]) > 1 else [data.get("bill", "")]
+        for bill in bills:
+            lines = [dict(name=x.get("name"), mode=x.get("mode"), qty=x.get("qty"), minutes=x.get("minutes"),
+                          tech=x.get("tech", ""), due=x.get("due"), paid=x.get("paid"))
+                     for x in data.get("lines", []) if not data.get("bills") or settlements.number(x.get("bill", "")) == settlements.number(bill)]
+            techs = []
+            for x in lines:
+                if x["tech"] and x["tech"] not in techs:
+                    techs.append(x["tech"])
+            papers.append(dict(kind="store", bill=bill or "", local_id="", tail="", card_paid=None, preview=False,
+                               hand_tag=clean_hand(data.get("hand_tag", "")), room=data.get("room", ""),
+                               day=data.get("day", ""), payment_label=data.get("payment", ""), technicians=techs,
+                               tenders=[], due=sum(x["due"] for x in lines) if all(type(x["due"]) is int for x in lines) else data.get("due"),
+                               paid=sum(x["paid"] for x in lines) if all(type(x["paid"]) is int for x in lines) else data.get("paid"),
+                               lines=lines, high=data.get("high", True), photo_issue=data.get("photo_issue", "")))
+    elif data.get("document") == "card":
+        papers.append(dict(kind="card", local_id=data.get("local_id", ""), bill=data.get("bill", ""), tail=data.get("card_tail", ""),
+                           card_paid=data.get("card_paid"), hand_tag=clean_hand(data.get("hand_tag", "")),
+                           room=data.get("room", ""), day=data.get("day", ""), payment_label=data.get("payment", ""),
+                           technicians=[], preview=False, tenders=[], due=None, paid=None, lines=[]))
+    return papers
+
+
+def _conflict(papers=()):
+    return dict(extract({}), conflict=True, papers=list(papers), preview=False)
+
+
+def parse_payload(raw):
+    """Parse separated per-paper JSON (and legacy bundles) into cached detail evidence."""
+    if not isinstance(raw, dict):
+        return _conflict()
+    if "tickets" not in raw:
+        detail = extract(raw)
+        paper = _paper(raw, detail)
+        detail["papers"] = [paper] if paper else []
+        detail["preview"] = bool(paper and paper.get("preview"))
+        detail["technicians"] = paper["technicians"] if paper and paper["kind"] == "store" else []
+        detail["tenders"] = paper["tenders"] if paper and paper["kind"] == "store" else []
+        if paper and paper["kind"] == "card":
+            detail["card_tail"], detail["card_paid"] = paper["tail"], paper["card_paid"]
+        return detail
+    tickets = raw.get("tickets")
+    if not isinstance(tickets, list) or not 1 <= len(tickets) <= 4:
+        return _conflict()
+    if any(not isinstance(t, dict) or "tickets" in t or t.get("document") not in ("store", "card", "other") for t in tickets):
+        return _conflict()
+
+    top_issue = text(raw.get("photo_issue"), 12)
+    top_issue = top_issue if top_issue in PHOTO_ISSUES else ""
+    entries = []
+    for t in tickets:
+        if t["document"] == "other":
+            continue
+        effective = dict(t)
+        if not effective.get("photo_issue"):
+            effective["photo_issue"] = top_issue or ("clear" if t["document"] == "store" else "")
+        if effective.get("confidence") is None and raw.get("confidence") is not None:
+            effective["confidence"] = raw["confidence"]
+        if effective.get("warnings") is None and raw.get("warnings") is not None:
+            effective["warnings"] = raw["warnings"]
+        base = extract(effective)
+        paper = _paper(effective, base)
+        if paper:
+            entries.append((t, base, paper))
+    papers = [p for _, _, p in entries]
+    if top_issue in ("blur", "cropped", "glare", "multiple"):
+        bad = extract({"photo_issue": top_issue, "photo_issue_keep": top_issue})
+        bad.update(document="store", photo_issue=top_issue, lines=[], papers=papers, preview=False)
+        return bad
+
+    cards = [p for p in papers if p["kind"] == "card"]
+    stores = [p for p in papers if p["kind"] == "store"]
+    formal = [e for e in entries if e[2]["kind"] == "store" and not e[2]["preview"]]
+    previews = [p for p in stores if p["preview"]]
+    ids = {c["local_id"] for c in cards if c["local_id"]}
+    if raw.get("local_id"):
+        ids.add(str(raw["local_id"]).strip())
+    card_local_id = next(iter(ids)) if len(ids) == 1 else ""
+    card_label = next((c["payment_label"] for c in cards if c["payment_label"]), "")
+    card_tail = next((c["tail"] for c in cards if c["tail"]), "")
+    card_paid = next((c["card_paid"] for c in cards if c["card_paid"] is not None), None)
+    card_bills = {settlements.number(c["bill"]) for c in cards if c["bill"]}
+    formal_bills = {settlements.number(p["bill"]) for p in [e[2] for e in formal] if p["bill"]}
+
+    if (len(ids) > 1 or any(not re.fullmatch(r"[0-9]{1,10}", i) for i in ids) or len(card_bills) > 1
+            or (card_bills and formal_bills and not card_bills.issubset(formal_bills))):
+        return _conflict(papers)
+    extra = dict(papers=papers, card_tail=card_tail, card_paid=card_paid,
+                 preview=not formal and bool(previews))
+    if not formal:
+        if previews:
+            p0 = previews[0]
+            base0 = next(e[1] for e in entries if e[2] is p0)
+            return dict(base0, **extra, bill="", local_id=card_local_id, payment=card_label,
+                        technicians=p0["technicians"], tenders=p0["tenders"])
+        detail = dict(extract({"document": "card" if cards else "unclear"}), **extra, local_id=card_local_id, payment=card_label)
+        if top_issue and top_issue != "clear":
+            detail["photo_issue"] = top_issue
+        return detail
+
+    formal_stores = [e[1] for e in formal]
+    p_first = formal[0][2]
+    common_extra = dict(extra, preview=False, tenders=p_first["tenders"],
+                        technicians=p_first["technicians"],
+                        payment=card_label or formal_stores[0]["payment"])
+    if len(formal_stores) == 1:
+        detail = dict(formal_stores[0], local_id=card_local_id, **common_extra)
+        if top_issue and top_issue != "clear":
+            detail["photo_issue"] = top_issue
+        if raw.get("warnings") and raw["warnings"] != ["商品名"]:
+            detail["obscured"], detail["high"] = True, False
+        return detail
+
+    # Two formal store bills: keep strict legacy verification before merging.
+    if len(formal_stores) > 2:
+        return _conflict(papers)
+    two = [e[1] for e in formal]
+    for idx, ticket in enumerate(two):
+        paper = formal[idx][2]
+        merged_ticket = dict(ticket, bill=paper["bill"], lines=paper["lines"], due=paper["due"], paid=paper["paid"])
+        if retake_reason(merged_ticket):
+            issue = paper.get("photo_issue") or "multiple"
+            return dict(extract({}), photo_issue=issue if issue in PHOTO_ISSUES else "multiple", papers=papers, preview=False)
+        if (not paper["high"] or paper.get("photo_issue") != "clear"
+                or not settlements.valid_bill(settlements.number(paper["bill"]))
+                or any(sum(line[k] for line in paper["lines"]) != paper[k] for k in ("due", "paid"))):
+            return _conflict(papers)
+    one, other = two[0], two[1]
+    p_second = formal[1][2]
+    if (one["day"] != other["day"] or normalized(one["payment"]) != normalized(other["payment"])
+            or (raw.get("warnings") and raw["warnings"] != ["商品名"])):
+        return _conflict(papers)
+    if settlements.number(p_first["bill"]) == settlements.number(p_second["bill"]):
+        def signature(lines):
+            return sorted(json.dumps(row, sort_keys=True) for row in lines)
+        if (signature(p_first["lines"]) != signature(p_second["lines"])
+                or p_first["room"] != p_second["room"] or p_first["hand_tag"] != p_second["hand_tag"]):
+            return _conflict(papers)
+        one_papers = [p_first, *cards] if cards else [p_first]
+        return dict(formal_stores[0], **dict(common_extra, papers=one_papers, bill=p_first["bill"],
+                                             local_id=card_local_id, payment=card_label or formal_stores[0]["payment"]))
+    try:
+        date.fromisoformat(one["day"])
+    except ValueError:
+        return _conflict(papers)
+    two_bills = [p_first["bill"], p_second["bill"]]
+    techs = list(p_first["technicians"])
+    for t in p_second["technicians"]:
+        if t not in techs:
+            techs.append(t)
+    return dict(formal_stores[0], bill="", bills=two_bills, local_id=card_local_id,
+                room=p_first["room"] if p_first["room"] == p_second["room"] else "",
+                hand_tag=p_first["hand_tag"] if p_first["hand_tag"] == p_second["hand_tag"] else "",
+                due=formal_stores[0]["due"] + formal_stores[1]["due"],
+                paid=formal_stores[0]["paid"] + formal_stores[1]["paid"],
+                payment=card_label or one["payment"], papers=papers, card_tail=card_tail, card_paid=card_paid,
+                preview=False, tenders=[*p_first["tenders"], *p_second["tenders"]], technicians=techs,
+                lines=[dict(line, bill=p["bill"]) for p, t in ((p_first, two[0]), (p_second, two[1]))
+                       for line in t["lines"]])
+
+
+def bundle(raw):
+    """Separate evidence before considering the posted basket. Never sum two copies."""
+    if not isinstance(raw, dict):
+        return _conflict()
+    return parse_payload(raw)
 
 
 def retake_reason(data):
@@ -81,6 +332,8 @@ def retake_reason(data):
         return reason
     if data["document"] != "store" or not data["lines"]:
         return "没有看清门店结账单的项目明细，请把整张票拍清楚。"
+    if data.get("preview"):
+        return "这张照片是预览单，没有正式结账单号，请补拍正式门店结账单。"
     if not data["bill"] and not data.get("bills"):
         return "票头的结账单号看不清，请拍全票头。"
     if data["paid"] is None or data["due"] is None:
@@ -93,56 +346,6 @@ def retake_reason(data):
     if not data["high"] and (data.get("photo_issue") != "clear" or data.get("obscured")):
         return "票面有看不清的内容，请对焦后重新拍摄。"
     return ""
-
-
-def bundle(raw):
-    """Separate evidence before considering the posted basket. Never sum two copies."""
-    tickets = raw.get("tickets")
-    conflict = dict(extract({}), conflict=True)
-    if not isinstance(tickets, list) or not 1 <= len(tickets) <= 2:
-        return conflict
-    if raw.get("warnings") or raw.get("photo_issue") not in (None, "clear"):
-        return conflict
-    if any(not isinstance(t, dict) or "tickets" in t for t in tickets):
-        return conflict
-    parts = [extract(t) for t in tickets]
-    ids = {str(t["local_id"]).strip() for t in [raw, *tickets] if t.get("local_id")}
-    if len(ids) > 1 or any(not re.fullmatch(r"[0-9]{1,10}", i) for i in ids):
-        return conflict
-    if any(t["document"] == "unclear" for t in parts):
-        return conflict
-    stores = [t for t in parts if t["document"] == "store"]
-    if not stores:
-        return extract({"document": "card"})
-    one = dict(stores[0], local_id=next(iter(ids), ""))
-    if len(stores) == 1:
-        return one
-    two = stores[1]
-    for ticket in stores:
-        if retake_reason(ticket):
-            return dict(extract({}), photo_issue=ticket["photo_issue"] or "multiple")
-        if (not ticket["high"] or ticket["photo_issue"] != "clear"
-                or not settlements.valid_bill(settlements.number(ticket["bill"]))
-                or any(sum(line[k] for line in ticket["lines"]) != ticket[k] for k in ("due", "paid"))):
-            return conflict
-    if one["day"] != two["day"] or normalized(one["payment"]) != normalized(two["payment"]):
-        return conflict
-    if settlements.number(one["bill"]) == settlements.number(two["bill"]):
-        def signature(ticket):
-            return sorted(json.dumps(row, sort_keys=True) for row in ticket["lines"])
-        if (signature(one) != signature(two) or any(one[k] != two[k] for k in ("room", "hand_tag"))):
-            return conflict
-        return one
-    try:
-        date.fromisoformat(one["day"])
-    except ValueError:
-        return conflict
-    # Keep each ticket's number attached to its lines, including free products.
-    return dict(one, bill="", bills=[t["bill"] for t in stores],
-                room=one["room"] if one["room"] == two["room"] else "",
-                hand_tag=one["hand_tag"] if one["hand_tag"] == two["hand_tag"] else "",
-                due=one["due"] + two["due"], paid=one["paid"] + two["paid"],
-                lines=[dict(line, bill=t["bill"]) for t in stores for line in t["lines"]])
 
 
 def path(state, key, digest):
@@ -164,6 +367,13 @@ def save(state, key, digest, revision, detail):
             os.unlink(out.name)
             raise
     try:
+        st = dest.stat() if dest.exists() else None
+        if st is not None and hasattr(os, "chown"):
+            try:
+                os.chown(out.name, st.st_uid, st.st_gid)
+            except PermissionError:
+                pass
+        os.chmod(out.name, 0o600)
         os.replace(out.name, dest)
     finally:
         Path(out.name).unlink(missing_ok=True)
@@ -282,6 +492,8 @@ def evaluate(row, data):
     reason = retake_reason(data) if "photo_issue" in data else ""
     if reason and not (data.get("products_only") and data.get("photo_issue") in ("", "clear")):
         raise Difference("请重拍门店结账单。" + reason)
+    if data.get("preview"):
+        raise Difference("票面是预览单，请补拍正式门店结账单。")
     if data["document"] != "store":
         raise Difference("请上传包含逐行明细的门店结账单。")
     bills = [settlements.number(v) for v in data.get("bills", [data["bill"]])]
@@ -292,7 +504,12 @@ def evaluate(row, data):
     if len(bills) > 1 and not row["day"] and data["day"] != dict(row).get("posted_day"):
         raise Difference("两张门店结账单的日期与收银日不符，请核对原图。")
     if data["local_id"] and data["local_id"] != str(row["id"]):
-        raise Difference("照片中的收银单号与本单不符，请核对原图。")
+        # Legacy caches sometimes copied the store bill number into local_id.
+        if not (data["local_id"] in bills and len(data["local_id"]) >= 5):
+            raise Difference("照片中的收银单号与本单不符，请核对原图。")
+    row_tail = dict(row).get("row_tail") or dict(row).get("card_tail") or ""
+    if data.get("card_tail") and row_tail and data["card_tail"] != row_tail:
+        raise Difference("消费小票上的卡尾号与本单不符，请核对原图。")
     if row["day"] and data["day"] and row["day"] != data["day"]:
         raise Difference("营业日和票面日期不同，请核对原图。")
     if row["payment"] and data["payment"] and normalized(row["payment"]) != normalized(data["payment"]):
@@ -308,6 +525,10 @@ def evaluate(row, data):
 def candidates(db, where, args):
     return db.execute("""
         SELECT d.id,d.request_key,d.card_id,sc.store,sc.ticket_total,substr(d.created,1,10) AS posted_day,
+               d.amount AS amount, c.tail AS row_tail, sc.business_day AS business_day,
+               m.hand_tag AS m_hand, m.room AS m_room, m.technician AS m_tech, m.payment_label AS m_pay,
+               (SELECT COALESCE(SUM(x.amount),0) FROM debits x WHERE x.root_id=d.id) AS supplements,
+               (SELECT COALESCE(SUM(cr.amount),0) FROM credits cr WHERE cr.debit_id=d.id) AS refund_amount,
                s.sha256,coalesce(r.id,0) AS revision,coalesce(r.proposed,d.lines) AS basket,
                coalesce(sc.outside,g.external_paid,0) AS outside,coalesce(nullif(sc.bill,''),m.bill_no) AS bill,
                coalesce(nullif(sc.payment_store,''),m.payment_label) AS payment,
@@ -315,6 +536,7 @@ def candidates(db, where, args):
                (SELECT COUNT(*) FROM receipt_scans other JOIN debits x ON x.request_key=other.order_key
                       WHERE other.sha256=s.sha256 AND x.root_id IS NULL) AS copies
         FROM debits d JOIN receipt_scans s ON s.order_key=d.request_key
+        JOIN cards c ON c.id=d.card_id
         LEFT JOIN sale_context sc ON sc.debit_id=d.id
         LEFT JOIN manual_debit_meta m ON m.order_key=d.request_key
         LEFT JOIN gift_tenders g ON g.order_key=d.request_key
@@ -322,12 +544,21 @@ def candidates(db, where, args):
         WHERE d.root_id IS NULL AND (""" + where + ")", args)
 
 
-def read_detail(state, row):
+def read_cached(state, row):
     file = path(state, row["request_key"], row["sha256"])
     record = json.loads(file.read_text(encoding="utf8"))
-    if (record["version"], record["sha256"], record["revision"]) != (VERSION, row["sha256"], row["revision"]):
+    detail = record.get("detail")
+    if record.get("sha256") != row["sha256"] or not isinstance(detail, dict):
         raise Difference("图片或项目已变更，请重新核对。")
-    return record["detail"]
+    current = (record.get("version") == VERSION and record.get("revision") == row["revision"])
+    return detail, current
+
+
+def read_detail(state, row):
+    detail, current = read_cached(state, row)
+    if not current:
+        raise Difference("图片或项目已变更，请重新核对。")
+    return detail
 
 
 def evaluate_group(rows, details):
@@ -386,3 +617,208 @@ def include(db, state, where, args, reviews, issues=None):
         except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):
             if issues is not None:
                 issues.update((row["id"], "暂未取得有效识别结果，请重试或核对原图。") for row in rows)
+
+
+def _join_unique(values):
+    result = []
+    for v in values:
+        if v and v not in result:
+            result.append(v)
+    return result
+
+
+def build_insight(row, detail, current=True, matched=False, issue=""):
+    """Read-only per-paper transcription and field comparison; never changes basket or ledger."""
+    r = dict(row)
+    raw_papers = papers_of(detail)
+    papers = []
+    for p in raw_papers:
+        if p.get("kind") == "card":
+            techs = p.get("technicians") or []
+            papers.append(dict(
+                kind="card", title="尊享卡消费小票" + (f" {p.get('local_id')}" if p.get("local_id") else ""),
+                local_id=p.get("local_id") or "", bill=p.get("bill") or "", tail=p.get("tail") or "",
+                card_paid=p.get("card_paid"), payment_label=p.get("payment_label") or "",
+                room=p.get("room") or "", hand_tag=clean_hand(p.get("hand_tag") or ""), day=p.get("day") or "",
+                technicians=techs, technician_text="/".join(techs), lines=[], preview=False, tenders=[]))
+        elif p.get("kind") == "store":
+            lines = []
+            for x in p.get("lines") or []:
+                mode = x.get("mode") or ""
+                lines.append(dict(name=x.get("name") or "未辨认产品", minutes=x.get("minutes"), mode=mode,
+                                  tech=x.get("tech") or "", qty=x.get("qty"), due=x.get("due"), paid=x.get("paid")))
+            line_paid_sum = (sum(x["paid"] for x in lines)
+                             if lines and all(type(x["paid"]) is int for x in lines) else None)
+            line_due_sum = (sum(x["due"] for x in lines)
+                            if lines and all(type(x["due"]) is int for x in lines) else None)
+            paid = p.get("paid")
+            discrepancy = bool(lines) and (paid is None or (line_paid_sum is not None and paid != line_paid_sum))
+            total_note = ""
+            if lines and discrepancy:
+                total_note = ("票底合计数字未读清，下方合计按逐行实收汇总展示。" if paid is None else
+                              f"票底合计 {yuan(paid)} 与逐行实收汇总 {yuan(line_paid_sum)} 不一致，已按逐行实收展示，请核对原图。")
+            techs = list(p.get("technicians") or [])
+            if not techs:
+                for x in lines:
+                    if x["tech"] and x["mode"] in (*MODES, "加") and x["tech"] not in techs:
+                        techs.append(x["tech"])
+            if p.get("preview"):
+                title = "门店预览单（无正式结账单号）"
+            else:
+                title = f"门店结账单 {p['bill']}" if p.get("bill") else "门店结账单（票号未读清）"
+            papers.append(dict(
+                kind="store", title=title, bill=p.get("bill") or "", preview=bool(p.get("preview")),
+                day=p.get("day") or "", room=p.get("room") or "", hand_tag=clean_hand(p.get("hand_tag") or ""),
+                technicians=techs, technician_text="/".join(techs), tenders=p.get("tenders") or [],
+                due=p.get("due") if p.get("due") is not None else line_due_sum, paid=paid,
+                line_paid_sum=line_paid_sum, total_discrepancy=discrepancy, total_note=total_note, lines=lines))
+
+    store_papers = [p for p in papers if p["kind"] == "store"]
+    formal_papers = [p for p in store_papers if not p["preview"]]
+    card_papers = [p for p in papers if p["kind"] == "card"]
+    fields = []
+
+    def add_field(label, ticket_text, recorded_text, ok, note="", ticket_only=False, record_only=False):
+        if ticket_only:
+            status = "ticket_only"
+        elif record_only:
+            status = "record_only"
+        else:
+            status = "match" if ok else "diff"
+        fields.append(dict(label=label, ticket=ticket_text, recorded=recorded_text, status=status, note=note))
+
+    rec_bill = r.get("bill") or ""
+    formal_bills = _join_unique(p["bill"] for p in formal_papers if p["bill"])
+    has_preview = any(p["preview"] for p in store_papers)
+    if formal_bills:
+        rec_bill_num = settlements.number(rec_bill) if rec_bill else ""
+        ok = bool(rec_bill_num) and rec_bill_num in [settlements.number(b) for b in formal_bills]
+        note = "照片含多张结账单，本单号对应其中一张，各张明细已分开抄录。" if ok and len(formal_bills) > 1 else (
+            "当前记录填写的结账单号不在票面结账单中。" if rec_bill and not ok else "")
+        add_field("结账单号", " / ".join(formal_bills), rec_bill or "（原记录未填）", ok, note=note,
+                  ticket_only=not rec_bill)
+    elif has_preview:
+        add_field("结账单号", "预览单（无正式结账单号）", rec_bill or "（原记录未填）", not rec_bill,
+                  note="预览单不能作为正式结账凭证，请补拍正式门店结账单。" if not rec_bill else "照片是预览单，原记录已有正式结账单号。",
+                  ticket_only=not rec_bill)
+    elif rec_bill:
+        add_field("结账单号", "（票面未读到）", rec_bill, False, record_only=True)
+
+    c_ids = _join_unique(p["local_id"] for p in card_papers if p["local_id"])
+    if c_ids:
+        ok = str(r.get("id")) in c_ids
+        add_field("收银单号", " / ".join(c_ids), str(r.get("id")), ok,
+                  note="消费小票的收银单号与本单编号不同，请确认是否关联了别单照片。" if not ok else "",
+                  ticket_only=False)
+
+    tails = _join_unique(p["tail"] for p in card_papers if p["tail"])
+    if tails:
+        rec_tail = r.get("row_tail") or ""
+        add_field("卡尾号", " / ".join(tails), rec_tail or "（未读到卡号）", rec_tail in tails, ticket_only=not rec_tail)
+
+    def cross_paper_field(label, s_values, c_values, recorded, note_conflict, note_diff):
+        rec_clean = recorded or ""
+        if not s_values and not c_values:
+            if rec_clean:
+                add_field(label, "（票面未读到）", rec_clean, False, record_only=True)
+            return
+        if s_values and c_values and tag_key(s_values) != tag_key(c_values):
+            t_text = f"结账单 {'/'.join(s_values)} ｜ 消费小票 {'/'.join(c_values)}"
+            add_field(label, t_text, rec_clean or "（原记录未填）", False, note=note_conflict)
+            return
+        chosen = s_values or c_values
+        t_text = " / ".join(chosen)
+        ok = bool(rec_clean) and tag_key(chosen) == tag_key(rec_clean)
+        add_field(label, t_text, rec_clean or "（原记录未填）", ok, note="" if ok or not rec_clean else note_diff,
+                  ticket_only=not rec_clean)
+
+    cross_paper_field("手牌", _join_unique(p["hand_tag"] for p in store_papers if p["hand_tag"]),
+                      _join_unique(p["hand_tag"] for p in card_papers if p["hand_tag"]),
+                      clean_hand(r.get("m_hand") or ""), "结账单与消费小票的手牌号不同，请核对原图。",
+                      "票面手牌与原记录填写的手牌不一致。")
+    cross_paper_field("房间", _join_unique(p["room"] for p in store_papers if p["room"]),
+                      _join_unique(p["room"] for p in card_papers if p["room"]),
+                      r.get("m_room") or "", "结账单与消费小票上的房间不同，请核对实际服务房间。",
+                      "票面房间与原记录填写的房间不一致。")
+
+    s_techs = []
+    for p in (formal_papers or store_papers):
+        for t in p["technicians"]:
+            if t not in s_techs:
+                s_techs.append(t)
+    c_techs = next((p["technicians"] for p in card_papers if p["technicians"]), [])
+    rec_tech = r.get("m_tech") or ""
+    if s_techs or c_techs:
+        if s_techs and c_techs and tag_key(s_techs) != tag_key(c_techs):
+            t_text = f"结账单 {'/'.join(s_techs)} ｜ 消费小票 {'/'.join(c_techs)}"
+            add_field("技师", t_text, "/".join(ordered_tags(rec_tech)) or "（原记录未填）", False,
+                      note="结账单与消费小票技师不一致，技师统计以门店结账单逐行为准。")
+        else:
+            chosen = s_techs or c_techs
+            ok = bool(rec_tech) and tag_key(chosen) == tag_key(rec_tech)
+            add_field("技师", "/".join(chosen), "/".join(ordered_tags(rec_tech)) or "（原记录未填）", ok,
+                      ticket_only=not rec_tech)
+    elif rec_tech:
+        add_field("技师", "（票面未读到技师）", "/".join(ordered_tags(rec_tech)), False, record_only=True)
+
+    c_pay = next((p["payment_label"] for p in card_papers if p["payment_label"]), "")
+    rec_pay = r.get("payment") or r.get("m_pay") or ""
+    if c_pay or rec_pay:
+        add_field("付款门店", c_pay or "（票面未载付款门店）", rec_pay or "（原记录未填）",
+                  bool(c_pay and rec_pay and normalized(c_pay) == normalized(rec_pay)),
+                  ticket_only=bool(c_pay and not rec_pay), record_only=bool(rec_pay and not c_pay))
+
+    t_day = next((p["day"] for p in formal_papers if p["day"]), "") or next(
+        (p["day"] for p in card_papers if p["day"]), "") or next((p["day"] for p in store_papers if p["day"]), "")
+    rec_day = r.get("business_day") or r.get("day") or r.get("posted_day") or ""
+    if t_day:
+        preview_date = has_preview and not formal_papers and not any(p["day"] == t_day for p in card_papers)
+        add_field("消费日期", t_day, rec_day or "（未填营业日）", t_day == rec_day, ticket_only=not rec_day,
+                  note="预览单取打印日期，非正式结账营业日。" if preview_date else "")
+
+    card_paid = next((p["card_paid"] for p in card_papers if type(p.get("card_paid")) is int), None)
+    net = (r["amount"] + (r.get("supplements") or 0) - (r.get("refund_amount") or 0)
+           if type(r.get("amount")) is int else None)
+    if card_paid is not None:
+        add_field("消费小票卡扣", yuan(card_paid), yuan(net) if net is not None else "（未读到净扣）",
+                  net is not None and card_paid == net,
+                  note="" if net is None or card_paid == net else "小票实际扣款与本单当前净扣（含补扣、退款）不一致，请核对。")
+
+    notes = []
+    if has_preview:
+        notes.append("照片包含门店预览单，预览单不作为正式结账依据；已分开抄录票面项目，补拍正式结账单后可重新自动核对。")
+    if not current:
+        notes.append("原单在识别后发生过更正或退回，以下按当时识别结果分列展示，不替换当前统计。")
+    store_line_paid = sum(p["line_paid_sum"] for p in formal_papers) if formal_papers and all(
+        type(p["line_paid_sum"]) is int for p in formal_papers) else None
+    if matched:
+        notes.append("票面项目、钟类、技师、数量与折免已核对通过并自动填入核对统计，各张纸原始内容如下。")
+    else:
+        if detail.get("conflict"):
+            notes.append("同框票据字段存在冲突，已分列展示各张纸内容，暂不并入核对统计。")
+        elif not formal_papers and not has_preview:
+            notes.append("照片未提供可核对的正式门店结账单明细（可能只有消费小票），已把识别到的票面内容单独列出。")
+        if net is not None and store_line_paid is not None and store_line_paid != net:
+            notes.append(f"门店票面逐行实收合计 {store_line_paid / 100:.2f} 元，本单当前净扣 {net / 100:.2f} 元，差额请结合付款方式与原单核对。")
+        notes.append("以上为票面逐项抄录与原记录比对，未改动扣款金额、余额或手工复核结论。")
+
+    return dict(source="AI 识别", auto_matched=bool(matched), current=bool(current), note=" ".join(notes),
+                papers=papers, fields=fields)
+
+
+def load_insights(db, state, where, args, reviews, insights, issues=None):
+    """Attach per-paper evidence to records even when auto reconciliation is incomplete."""
+    if not (Path(state) / DIRECTORY).is_dir():
+        return
+    for row in candidates(db, where, args):
+        try:
+            detail, current = read_cached(state, row)
+        except (OSError, ValueError, KeyError, Difference):
+            continue
+        review = reviews.get(row["id"])
+        try:
+            insights[row["id"]] = build_insight(
+                row, detail, current=current, matched=bool(review and not review.get("partial")),
+                issue=(issues or {}).get(row["id"], ""))
+        except Exception:
+            continue

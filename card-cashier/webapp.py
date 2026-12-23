@@ -611,8 +611,12 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
                 "pending_receipts": pending_receipts, "overdue_receipts": overdue_receipts,
                 "pending_claims": pending_claims, "pending_requests": pending_requests, "recent": recent}
 
-    def reviewed_items(db, staff, warnings=None, issues=None):
-        return receipt_reviews.load(db, state, *ledger_reports.scope(staff, [], []), warnings=warnings, issues=issues)
+    def reviewed_items(db, staff, warnings=None, issues=None, insights=None):
+        scope = ledger_reports.scope(staff, [], [])
+        reviews = receipt_reviews.load(db, state, *scope, warnings=warnings, issues=issues)
+        if insights is not None:
+            receipt_match.load_insights(db, state, *scope, reviews, insights, issues=issues)
+        return reviews
 
     @api("history")
     def history(db, staff):
@@ -620,8 +624,8 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         if not 0 < before < 2**63:
             raise RuleError("分页位置无效")
         db.execute("BEGIN")
-        warnings, issues = [], {}
-        reviews = reviewed_items(db, staff, warnings, issues)
+        warnings, issues, insights = [], {}, {}
+        reviews = reviewed_items(db, staff, warnings, issues, insights=insights)
         conditions, args = ledger_reports.search_filter(*record_filter(), reviews=reviews)
         extra, extra_args = history_filters(db, staff, reviews)
         base_conditions, base_args = [*conditions, *extra], [*args, *extra_args]
@@ -635,8 +639,10 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             for item in result["items"]:
                 token = receipt_reviews.check_token(db, item["id"]) if item["has_receipt_image"] else None
                 item["reviewed"] = receipt_reviews.complete(reviews.get(item["id"])) or receipt_reviews.checked(db, item["id"], token)
-                if item["id"] in issues and not item["reviewed"]:
+                if item["id"] in issues and not item["reviewed"] and item.get("net"):
                     item["receipt_issue"] = issues[item["id"]]
+                if item["id"] in insights and item["has_receipt_image"]:
+                    item["receipt_insight"] = insights[item["id"]]
                 if token and staff["role"] == "admin":
                     item["check_token"] = token
                 if item["id"] in reviews:

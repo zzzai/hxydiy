@@ -286,3 +286,230 @@ class UploadTests(CashierHttpCase):
         with cashier.read(self.state) as db:
             self.assertEqual(tuple(db.execute("SELECT count(*),sum(amount) FROM debits").fetchone()), (1,7990))
             self.assertIsNotNone(receipt_reviews.check_token(db,1))
+
+
+class SeparatedPapersTests(unittest.TestCase):
+    def pair_raw(self):
+        store = dict(document="store", preview=False, bill_no="944042", local_id="", tail="", card_paid_cents=None,
+                     hand_tag="6009,", room="备用10", day="2026-12-21", payment_label="",
+                     payments=[dict(label="郑州2店", amount_cents=51980)], technician="616/686",
+                     due_cents=51980, total_cents=51980,
+                     lines=[dict(name="高级国医", minutes=70, tech="616", mode="排", qty=1, due=25990, paid=25990),
+                            dict(name="高级国医", minutes=70, tech="686", mode="排", qty=1, due=25990, paid=25990),
+                            dict(name="菊花茶", minutes=None, tech="", mode="未知", qty=2, due=0, paid=0)],
+                     confidence="high", warnings=[], photo_issue="clear")
+        card = dict(document="card", local_id="35", bill_no="944042", tail="8499", card_paid_cents=51980,
+                    payment_label="青春里", hand_tag="6009", room="808", technician="616+686",
+                    day="2026-12-21", preview=False, lines=[], payments=[], due_cents=None, total_cents=None)
+        return store, card
+
+    def test_store_and_card_bridge_fields_and_insight(self):
+        store_raw, card_raw = self.pair_raw()
+        raw = {"tickets": [store_raw, card_raw], "photo_issue": "clear", "confidence": "high", "warnings": []}
+        with patch("receipt_scan.urllib.request.urlopen") as request:
+            response = request.return_value.__enter__.return_value
+            response.read.return_value = json.dumps({"choices": [{"message": {"content": json.dumps(raw)}}]}).encode()
+            scan = receipt_scan.scan(bytes.fromhex("ffd8ff00"), "test")
+        detail = scan["detail"]
+        self.assertEqual(scan["bill_no"], "944042")
+        self.assertEqual(scan["hand_tag"], "6009")
+        self.assertEqual(scan["payment_label"], "青春里")
+        self.assertEqual(scan["technician"], "616/686")
+        self.assertEqual(detail["local_id"], "35")
+        self.assertEqual(detail["bill"], "944042")
+        self.assertEqual(detail["room"], "备用10")
+        self.assertEqual(detail["payment"], "青春里")
+        self.assertEqual(len(detail["papers"]), 2)
+        kinds = sorted(p["kind"] for p in detail["papers"])
+        self.assertEqual(kinds, ["card", "store"])
+        card_paper = next(p for p in detail["papers"] if p["kind"] == "card")
+        store_paper = next(p for p in detail["papers"] if p["kind"] == "store")
+        self.assertEqual(card_paper["lines"], [])
+        self.assertEqual(card_paper["technicians"], ["616", "686"])
+        self.assertEqual(store_paper["lines"][2]["mode"], "商品")
+        self.assertEqual(store_paper["tenders"], [dict(label="郑州2店", amount=51980)])
+
+        basket, total = catalog.calculate([dict(sku="advanced70", qty=2, extra=0)])
+        self.assertEqual(total, 51980)
+        row = dict(id=35, bill="944042", day="2026-12-21", business_day="2026-12-21", payment="青春里",
+                   posted_day="2026-12-21", outside=0, ticket_total=total, basket=json.dumps(basket),
+                   amount=total, supplements=0, refund_amount=0, row_tail="8499", m_hand="6009",
+                   m_room="808", m_tech="616+686")
+        review = match.evaluate(row, detail)
+        self.assertEqual(review["bill"], "944042")
+        self.assertEqual(len(review["lines"]), 3)
+        self.assertEqual(receipt_reviews.complete(review), True)
+
+        insight = match.build_insight(row, detail, matched=True)
+        self.assertTrue(insight["auto_matched"])
+        by_label = {f["label"]: f for f in insight["fields"]}
+        for label in ("结账单号", "收银单号", "卡尾号", "手牌", "技师", "付款门店", "消费日期", "消费小票卡扣"):
+            self.assertEqual(by_label[label]["status"], "match", (label, by_label[label]))
+        self.assertEqual(by_label["房间"]["status"], "diff")
+        self.assertIn("备用10", by_label["房间"]["ticket"])
+        self.assertIn("808", by_label["房间"]["ticket"])
+        self.assertIn("房间", by_label["房间"]["note"])
+        self.assertEqual(by_label["技师"]["ticket"], "616/686")
+
+    def test_legacy_local_id_leak_card_tail_and_multi_tender_totals(self):
+        items = [line("修脚", "点", 7990, 30)]
+        row = order([dict(sku="feet", qty=1, extra=0)], bill="000123", day="2026-12-03")
+        legacy = photo(items, local_id="000123")
+        self.assertEqual(match.evaluate(row, legacy)["bill"], "000123")
+        with self.assertRaises(match.Difference):
+            match.evaluate(dict(row, row_tail="1111"), dict(photo(items), card_tail="2222"))
+
+        store = dict(document="store", preview=False, bill_no="944550", hand_tag="8027、333", room="803",
+                     day="2026-12-22", payment_label="", payments=[dict(label="扫码支付", amount_cents=15590),
+                     dict(label="郑州2店", amount_cents=34400)], due_cents=269530, total_cents=269530,
+                     lines=[dict(name="足疗一", minutes=60, tech="208", mode="点", qty=1, due=100000, paid=100000),
+                            dict(name="足疗二", minutes=90, tech="688", mode="排", qty=1, due=108930, paid=108930)],
+                     confidence="high", warnings=[], photo_issue="clear")
+        card = dict(document="card", local_id="36", bill_no="944550", tail="8499", card_paid_cents=64200,
+                    payment_label="青春里", hand_tag="8027+333", room="803", technician="", day="2026-12-22")
+        detail = match.parse_payload({"tickets": [store, card], "photo_issue": "clear", "warnings": []})
+        self.assertEqual(detail["payment"], "青春里")
+        store_only = match.parse_payload({"tickets": [store], "photo_issue": "clear", "warnings": []})
+        self.assertEqual(store_only["payment"], "")
+        with self.assertRaises(match.Difference):
+            match.project([], store_only)
+        insight = match.build_insight(dict(id=36, amount=64200, supplements=0, refund_amount=0, row_tail="8499",
+                                           basket="[]", outside=0), detail, matched=False, issue="项目名称不符")
+        sp = next(p for p in insight["papers"] if p["kind"] == "store")
+        self.assertTrue(sp["total_discrepancy"])
+        self.assertEqual(sp["line_paid_sum"], 208930)
+        self.assertIn("2089.30", sp["total_note"])
+        self.assertEqual(len(sp["tenders"]), 2)
+        cp = next(p for p in insight["papers"] if p["kind"] == "card")
+        self.assertEqual(cp["local_id"], "36")
+        self.assertEqual(cp["lines"], [])
+        self.assertEqual({f["label"]: f["status"] for f in insight["fields"]}["消费小票卡扣"], "match")
+
+    def test_preview_and_card_only_never_invent_store_lines(self):
+        store = dict(document="store", preview=True, bill_no="0", hand_tag="8012", room="601", day="2026-12-21",
+                     lines=[dict(name="初级专业", minutes=70, tech="616", mode="选", qty=1, due=19990, paid=19990)],
+                     due_cents=19990, total_cents=19990, confidence="high", warnings=[])
+        detail = match.parse_payload({"tickets": [store], "photo_issue": "clear", "warnings": []})
+        self.assertTrue(detail["preview"])
+        self.assertIn("预览单", match.retake_reason(detail))
+        self.assertIn("正式门店结账单", match.retake_reason(detail))
+        with self.assertRaises(match.Difference):
+            match.evaluate(order([dict(sku="basic70", qty=1, extra=0)], day="2026-12-21"), detail)
+        insight = match.build_insight(dict(id=26, amount=19990, basket="[]"), detail, matched=False)
+        self.assertIn("预览单", insight["note"])
+        self.assertEqual(insight["papers"][0]["lines"][0]["name"], "初级专业")
+
+        card = dict(document="card", local_id="40", bill_no="", tail="6914", card_paid_cents=11990,
+                    payment_label="青春里", day="2026-12-21")
+        card_detail = match.parse_payload({"tickets": [card], "photo_issue": "clear"})
+        self.assertEqual(card_detail["document"], "card")
+        self.assertIn("消费小票", match.retake_reason(card_detail))
+        c_insight = match.build_insight(dict(id=40, amount=11990, basket="[]"), card_detail)
+        self.assertEqual(len(c_insight["papers"]), 1)
+        self.assertEqual(c_insight["papers"][0]["lines"], [])
+        self.assertIn("消费小票", c_insight["note"])
+
+    def test_tag_list_split_and_medium_confidence_high_flag(self):
+        self.assertEqual(match.ordered_tags(["8027、333"]), ["8027", "333"])
+        self.assertEqual(match.tag_key(["8027、333"]), match.tag_key("333+8027"))
+        detail = match.extract({"document": "store", "bill_no": "944042", "hand_tag": "6009,",
+                                "confidence": "medium", "warnings": [], "photo_issue": "clear"})
+        self.assertTrue(detail["high"])
+        self.assertEqual(detail["hand_tag"], "6009")
+        flagged = match.extract({"document": "store", "bill_no": "944042", "hand_tag": "6009",
+                                 "confidence": "medium", "warnings": ["合计"], "photo_issue": "clear"})
+        self.assertFalse(flagged["high"])
+
+    def test_tickets_inherit_top_level_confidence_and_warnings(self):
+        store = {"document": "store", "bill_no": "944042", "hand_tag": "6009", "room": "备用10",
+                 "day": "2026-12-21", "due_cents": 73980, "total_cents": 73980, "preview": False,
+                 "payments": [{"label": "郑州2店", "amount_cents": 73980}],
+                 "lines": [{"name": "明星足疗", "minutes": 90, "tech": "616", "mode": "排", "qty": 1,
+                            "due": 36990, "paid": 36990}]}
+        card = {"document": "card", "local_id": "35", "bill_no": "944042", "tail": "8499",
+                "card_paid_cents": 73980, "payment_label": "青春里", "room": "808", "day": "2026-12-21"}
+        clear = match.parse_payload({"tickets": [store, card], "photo_issue": "clear",
+                                     "confidence": "high", "warnings": []})
+        self.assertTrue(clear["high"])
+        self.assertFalse(clear["obscured"])
+        self.assertEqual(clear["retake_reason"] if "retake_reason" in clear else match.retake_reason(clear), "")
+        uncertain = match.parse_payload({"tickets": [store, card], "photo_issue": "clear",
+                                         "confidence": "medium", "warnings": ["合计"]})
+        self.assertFalse(uncertain["high"])
+        self.assertTrue(uncertain["obscured"])
+
+
+class InsightHttpTests(CashierHttpCase):
+    def upload(self, user, order, detail, image=b"\x89PNG\r\n\x1a\ntest"):
+        client, csrf = self.users[user]
+        with patch("receipt_storage.upload"), patch("receipt_scan.scan") as scan:
+            scan.return_value = {"detail": detail, "bill_no": "000123", "total_cents": 7990}
+            return client.post("/card/api/receipts/scan", base_url=self.origin,
+                               data=dict(key=order, receipt=(io.BytesIO(image), "ticket.png")),
+                               headers={"Origin": self.origin, "X-Card-CSRF": csrf})
+
+    def body_for(self, key, items, expected):
+        return dict(key=key, card="000010002", items=items, before=60000,
+                    funding="principal", expected_total=expected, verified=True, reason="Synthetic slip",
+                    ticket=dict(store="Test store", number="000123"), evidence_type="signed_receipt", evidence_ref="000123")
+
+    def test_history_shows_separated_insight_without_polluting_stats(self):
+        key = str(uuid.uuid4())
+        self.assertEqual(self.post("till", "manual-debits", self.body_for(key, [dict(sku="feet", qty=1, extra=0)], 7990)).status_code, 200)
+        first = self.get("boss", "history").json["items"][0]
+        biz_day = first["ticket"]["business_day"]
+        store_raw = dict(document="store", preview=False, bill_no="000123", hand_tag="6009,", room="801",
+                         day=biz_day, payment_label="",
+                         payments=[dict(label="郑州2店", amount_cents=7990)],
+                         due_cents=7990, total_cents=7990,
+                         lines=[dict(name="修脚", minutes=30, tech="616", mode="点", qty=1, due=7990, paid=7990),
+                                dict(name="菊花茶", minutes=None, tech="", mode="商品", qty=2, due=0, paid=0)],
+                         confidence="high", warnings=[])
+        card_raw = dict(document="card", local_id=str(first["id"]), bill_no="000123", tail=first["tail"],
+                        card_paid_cents=7990, payment_label="青春里", hand_tag="6009", room="801",
+                        technician="", day=biz_day)
+        detail = match.parse_payload({"tickets": [store_raw, card_raw], "photo_issue": "clear", "warnings": []})
+        res = self.upload("till", key, detail, b"\x89PNG\r\n\x1a\ninsight-one")
+        self.assertTrue(res.json["matched"], res.json)
+        item = self.get("boss", "history").json["items"][0]
+        self.assertTrue(item["reviewed"])
+        self.assertIn("receipt_insight", item)
+        self.assertEqual(sorted(p["kind"] for p in item["receipt_insight"]["papers"]), ["card", "store"])
+        self.assertEqual(item["receipt_review"]["room"], "801")
+
+        key2 = str(uuid.uuid4())
+        body2 = self.body_for(key2, [dict(sku="feet", qty=1, extra=0)], 7990)
+        body2["before"] = first["after"]
+        body2["ticket"] = dict(store="Test store", number="000124")
+        body2["evidence_ref"] = "000124"
+        self.assertEqual(self.post("till", "manual-debits", body2).status_code, 200)
+        second = next(x for x in self.get("boss", "history").json["items"] if x["id"] != item["id"])
+        store2 = dict(store_raw, bill_no="000124",
+                      lines=[dict(name="票面另一项目", minutes=60, tech="999", mode="选", qty=1, due=7990, paid=7990)])
+        card2 = dict(card_raw, local_id=str(second["id"]), bill_no="000124")
+        detail2 = match.parse_payload({"tickets": [store2, card2], "photo_issue": "clear", "warnings": []})
+        res2 = self.upload("till", key2, detail2, b"\x89PNG\r\n\x1a\ninsight-two")
+        self.assertFalse(res2.json["matched"])
+        report = self.get("boss", "history").json
+        record2 = next(x for x in report["items"] if x["id"] == second["id"])
+        self.assertNotIn("receipt_review", record2)
+        self.assertIn("receipt_insight", record2)
+        self.assertEqual(record2["receipt_insight"]["papers"][0]["lines"][0]["name"], "票面另一项目")
+        self.assertIn("项目", record2["receipt_issue"])
+        printed = self.get("till", f"receipts/{second['id']}/print").get_data(as_text=True)
+        self.assertNotIn("票面另一项目", printed)
+
+        # Stale cache after an approved correction still renders read-only per-paper insight.
+        with cashier.read(self.state) as db:
+            sha, = db.execute("SELECT sha256 FROM receipt_scans WHERE order_key=?", (key,)).fetchone()
+        cache_file = match.path(self.state, key, sha)
+        cached = json.loads(cache_file.read_text(encoding="utf8"))
+        cached["revision"] += 99
+        cache_file.write_text(json.dumps(cached, ensure_ascii=False), encoding="utf8")
+        stale_item = next(x for x in self.get("boss", "history").json["items"] if x["id"] == item["id"])
+        self.assertIn("receipt_insight", stale_item)
+        self.assertFalse(stale_item["receipt_insight"]["current"])
+        self.assertIn("更正或退回", stale_item["receipt_insight"]["note"])
+        with cashier.read(self.state) as db:
+            self.assertEqual(tuple(db.execute("SELECT count(*),sum(amount) FROM debits WHERE root_id IS NULL").fetchone()), (2, 15980))
+

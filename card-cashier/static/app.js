@@ -1298,6 +1298,7 @@ async function scanReceipt() {
     $("scan-difference").hidden = !ui.scanMismatch;
     if (data.total_cents > total) $("ticket-total").value = (data.total_cents / 100).toFixed(2);
     const parts = ["照片已上传。入账后将自动核对项目和钟类。"];
+    if (data.items_summary) parts.push("识别明细：" + data.items_summary + "。");
     if (data.total_cents) parts.push("票面合计 " + money(data.total_cents) + (data.total_cents === total ? "，与本单一致" : "，与本单 " + money(total) + " 不一致"));
     if (data.warnings?.length) parts.push("注意：" + data.warnings.join("；"));
     $("admin-scan-status").classList.toggle("mismatch", ui.scanMismatch);
@@ -1844,6 +1845,77 @@ function receiptDetails(ticket) {
   if (ticket.note) box.append(el("p", ticket.note, "muted"));
   return box;
 }
+function insightDetails(insight, hasReview) {
+  const fields = insight.fields || [];
+  const papers = insight.papers || [];
+  const hasDiff = fields.some((f) => f.status === "diff");
+  const box = el("details", undefined, "receipt-insight");
+  box.open = hasDiff || !hasReview;
+  box.append(el("summary", "票面拆分与字段核对 · " + (papers.length || 1) + " 张纸" + (hasDiff ? "（有不一致项）" : "")));
+  for (const p of papers) {
+    if (p.kind === "card") {
+      const card = el("div", undefined, "insight-card");
+      const meta = [
+        p.local_id && "收银单号 " + p.local_id,
+        p.tail && "原卡尾号 " + p.tail,
+        p.card_paid != null && "实际扣款 " + money(p.card_paid),
+        p.bill && "结账单号 " + p.bill,
+        p.hand_tag && "手牌 " + p.hand_tag,
+        p.room && "房间 " + p.room,
+        p.technician_text && "技师 " + p.technician_text,
+        p.payment_label && "付款门店 " + p.payment_label,
+        p.day,
+      ].filter(Boolean).join(" · ");
+      card.append(el("strong", p.title));
+      if (meta) card.append(el("div", meta, "insight-meta"));
+      box.append(card);
+      continue;
+    }
+    const paper = el("details", undefined, "insight-paper");
+    paper.open = true;
+    const sumLabel = p.line_paid_sum != null ? " · 逐行实收 " + money(p.line_paid_sum)
+      : (p.paid != null ? " · 票面合计 " + money(p.paid) : "");
+    paper.append(el("summary", p.title + sumLabel));
+    const meta = [p.day, p.room && "房间 " + p.room, p.hand_tag && "手牌 " + p.hand_tag,
+      p.technician_text && "技师 " + p.technician_text].filter(Boolean).join(" · ");
+    if (meta) paper.append(el("div", meta, "insight-meta"));
+    if (p.tenders?.length)
+      paper.append(el("div", "付款方式：" + p.tenders.map((t) => t.label + (t.amount != null ? " " + money(t.amount) : "（未读清）")).join("，"), "insight-meta"));
+    for (const line of p.lines || []) {
+      const parts = [line.name + (line.minutes ? " " + line.minutes + " 分钟" : "")];
+      if (line.tech) parts.push("技师 " + line.tech);
+      if (line.mode === "排" || line.mode === "点" || line.mode === "选")
+        parts.push({ 排: "排钟", 点: "点钟", 选: "选钟" }[line.mode] + " " + (line.qty ?? 1) + " 份");
+      else if (line.mode === "加") parts.push("加钟 " + (line.qty ?? 1) + " 次");
+      else parts.push((line.mode && line.mode !== "商品" ? line.mode + " · " : "") + (line.qty ?? 1) + " 件");
+      if (line.due != null && line.paid != null && line.due > line.paid) parts.push("折免 " + money(line.due - line.paid));
+      parts.push(line.paid != null ? "实收 " + money(line.paid) : "实收未读清");
+      paper.append(el("div", parts.join(" · "), "insight-line"));
+    }
+    if (p.total_note) paper.append(el("div", p.total_note, "insight-note"));
+    box.append(paper);
+  }
+  if (fields.length) {
+    const wrap = el("div", undefined, "insight-fields");
+    wrap.append(el("div", "票面信息与当前记录逐项比对", "insight-meta"));
+    const labels = { match: "一致", diff: "不一致", ticket_only: "票面补填", record_only: "票面未载" };
+    for (const f of fields) {
+      const row = el("div", undefined, "insight-field");
+      row.append(el("span", labels[f.status] || f.status, "insight-tag tag-" + f.status));
+      let text = f.label + "：";
+      if (f.status === "match") text += f.ticket;
+      else if (f.status === "ticket_only") text += "票面 " + f.ticket + "（原记录未填）";
+      else if (f.status === "record_only") text += "当前记录 " + f.recorded + "（票面未读到）";
+      else text += "票面 " + f.ticket + "；当前记录 " + f.recorded;
+      row.append(el("span", text, "insight-value"));
+      if (f.note) row.append(el("small", f.note, "insight-field-note"));
+      wrap.append(row);
+    }
+    box.append(wrap);
+  }
+  if (insight.note) box.append(el("p", insight.note, "insight-note muted"));
+  return box;
+}
 function debitBalances(debit) {
   const balances = el("div", undefined, "debit-balances");
   balances.append(el("span", "扣前 " + money(debit.before)), el("b", "扣后 " + money(debit.after)));
@@ -2038,18 +2110,19 @@ async function historyPage(append) {
     if (x.parent && x.returned)
       row.append(el("small", "原补扣 " + money(x.amount) + " · 其中已退回 " + money(x.returned)));
     if (x.receipt_review) row.insertBefore(receiptDetails(x.receipt_review), lines);
-    if (x.receipt_issue) row.append(el("p", x.receipt_issue, "attention"));
+    if (x.receipt_insight) row.insertBefore(insightDetails(x.receipt_insight, Boolean(x.receipt_review)), lines);
+    if (x.receipt_issue) row.insertBefore(el("p", x.receipt_issue, "attention"), lines);
     if (x.gift || x.external_paid) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {
       const meta = x.manual_meta || {};
       const parts = [
         meta.bill_no ? "结账单号 " + meta.bill_no : "",
-        meta.hand_tag ? "手牌 " + meta.hand_tag : "",
+        meta.hand_tag ? "手牌 " + meta.hand_tag.replace(/[+,，]/g, "、") : "",
         meta.room ? "房间 " + meta.room : "",
-        meta.technician ? "技师 " + meta.technician : "",
+        meta.technician ? "技师 " + meta.technician.replace(/\+/g, "/") : "",
         meta.payment_label ? "付款门店 " + meta.payment_label : "",
       ].filter(Boolean);
-      row.append(el("p", "经办：" + x.manual_operator + (parts.length ? "　" + parts.join("　") : "") +
+      row.append(el("p", "原记录填写 · 经办 " + x.manual_operator + (parts.length ? "　" + parts.join("　") : "") +
         (meta.note ? "　备注：" + meta.note : "") + "　说明：" + x.manual_reason, "muted"));
     }
     if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items)) {

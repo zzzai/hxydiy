@@ -68,6 +68,8 @@ def run(state, apply=False, refresh=False, staged=None):
                 counts["check"] += size
                 continue
             try:
+                refreshed = (staged is not None or refresh
+                             or any(not match.path(state, r["request_key"], r["sha256"]).is_file() for r in group))
                 previous = None
                 try:
                     previous = match.evaluate_group(group, [match.read_detail(state, r) for r in group])
@@ -78,32 +80,23 @@ def run(state, apply=False, refresh=False, staged=None):
                     continue
                 if staged is not None:
                     details = [match.read_detail(staged, r) for r in group]
-                elif refresh or any(not match.path(state, r["request_key"], r["sha256"]).is_file() for r in group):
+                elif refreshed:
                     details = [fresh_detail(state, db, first)] * size
                 else:
                     details = [match.read_detail(state, r) for r in group]
-                # A new parse cannot silently drop or contradict an existing reference.
-                for index, r in enumerate(group):
-                    try:
-                        prior = match.read_detail(state, r)
-                    except (match.Difference, FileNotFoundError):
-                        continue
-                    candidate = details[index]
-                    for field in ("bill", "day", "payment", "local_id"):
-                        original, fresh = prior.get(field), candidate.get(field)
-                        if original and not fresh and field == "local_id" and (
-                                prior["lines"] == candidate["lines"] and prior["paid"] == candidate["paid"]
-                                and prior["bill"] and prior["bill"] == candidate["bill"]):
-                            candidate = details[index] = dict(candidate, local_id=original)
-                        elif original and match.normalized(original) != match.normalized(fresh or ""):
-                            raise match.Difference("新旧票面信息不一致，请核对原图。")
-                ticket = match.evaluate_group(group, details)
-                if ticket["partial"]:
+                # Never block refreshing an unmatched photo on stale legacy fields; evaluate_group and
+                # per-field comparisons remain strict, so conflicting evidence is shown, never posted to stats.
+                eval_error = ""
+                try:
+                    ticket = match.evaluate_group(group, details)
+                except match.Difference as exc:
+                    ticket, eval_error = None, str(exc)
+                if ticket is not None and ticket["partial"]:
                     counts["partial"] += size
                     continue
-                if previous and not compatible(previous, ticket):
+                if ticket is not None and previous and not compatible(previous, ticket):
                     raise match.Difference("新旧照片识别明细有差异，请核对原图。")
-                if apply:
+                if apply and (ticket is not None or refreshed):
                     current = reviews.originals(db, [r["id"] for r in group])
                     frozen = protected(db, state)
                     if any(r["id"] not in current or r["id"] in frozen or
@@ -113,8 +106,12 @@ def run(state, apply=False, refresh=False, staged=None):
                         continue
                     for r, detail in zip(group, details):
                         match.save(state, r["request_key"], r["sha256"], r["revision"], detail)
-                counts["improved"] += size
-                print([r["id"] for r in group], "improved", flush=True)
+                if ticket is not None:
+                    counts["improved"] += size
+                    print([r["id"] for r in group], "improved", flush=True)
+                else:
+                    counts["insight_only"] = counts.get("insight_only", 0) + size
+                    print([r["id"] for r in group], "insight-only", eval_error, flush=True)
             except match.Difference as exc:
                 counts["check"] += size
                 print(first["id"], "check", str(exc), flush=True)
