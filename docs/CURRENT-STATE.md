@@ -1,5 +1,9 @@
 ﻿# hxy-diy 当前状态
 
+## 2026-12-23 小票分纸抄录、字段比对与明细自动展示
+
+[二店尊享卡收银](https://hexiaoyue.com/card/) 已发布 `receipt-sep-20261223-13e58aaca0`，业务提交 `13e58aaca0561a91d75fd09ab65270102bd8a90e`（分支 `codex/card-cashier/consumption-stats`）。识别结果按物理纸张分开抄录到 `papers`（门店结账单、预览单、尊享卡消费小票），记录卡新增只读「票面拆分与字段核对」区，逐张展示项目、时长、钟类、技师、份数、折免、实收与门店付款方式，并逐项比对票面字段与当前记录（一致/不一致/票面补填/票面未载）。只有严格核平的结果写入 `receipt_review` 消费统计；未核平或已更正的旧缓存只进 `receipt_insight` 展示，不改扣款金额、卡余额、手工复核或 `receipt-reviews.json`。参见[票据核对与统计契约](contracts/hetang-transferred-card-cashier.md#小票自动核对)。
+
 ## 2026-12-19 双票核对与扣款总览
 
 [二店尊享卡收银](https://hexiaoyue.com/card/) 已发布 `receipt-pair-1219-45121a351a`，业务提交 `2fb2f2d`。扣款记录合并为「扣款与跨店消费总览」。收银员和店长均可见全店剩余主卡金和赠卡金，订单筛选及明细权限不变。两联相同只计一次，不同门店结账单独立核平后与原单逐项比对，固定服务按目录及已入账项目唯一识别时长。参见[票据核对与统计契约](contracts/hetang-transferred-card-cashier.md#小票自动核对)。
