@@ -279,11 +279,29 @@ async function run(origin, width) {
     assert.equal(await id("after").innerText(), "¥220.30");
     assert.equal(await id("basket").locator(".cart-row").count(), 2);
     assert.deepEqual(writes, []);
+    for (const missing of [3, 4]) {
+      await page.route("**/api/pending-counts?receipts=1", async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        assert.equal(data.receipts.threshold, 3);
+        await route.fulfill({response, json: {...data, receipts: {...data.receipts, missing}}});
+      }, {times: 1});
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await id("receipt-reminder").getByText(new RegExp("你有 " + missing + " 张小票待补")).waitFor();
+      assert.equal(await id("receipt-reminder-open").isVisible(), true);
+      assert.equal(await id("receipt-reminder").evaluate(node => node.classList.contains("urgent")), missing > 3);
+      assert.equal(await id("send-code").isEnabled(), true);
+      assert.equal(await id("admin-manual-open").isEnabled(), true);
+    }
     await id("send-code").click();
     await id("sms-code").fill("654321");
     await id("charge").click();
     await id("receipt").getByText("已扣款 ¥379.70").waitFor();
-    await id("tab-history").click();
+    await id("receipt-reminder").getByText(/你有 1 张小票待补/).waitFor();
+    await id("receipt-reminder-open").click();
+    await id("history-pending-receipt").evaluate(node => {
+      if (node.getAttribute("aria-pressed") !== "true") throw new Error("Missing receipt filter inactive");
+    });
     const firstSms = page.locator('[data-receipt-id="1"] .debit-sms');
     await firstSms.getByText("短信发送记录").waitFor();
     const checkOverview = async () => {

@@ -538,7 +538,10 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
         counts = db.execute("SELECT (SELECT COUNT(*) FROM requests WHERE status='pending'" + own + "),"
                             "(SELECT COUNT(*) FROM member_claims WHERE status='pending'" + own + ")",
                             args + args).fetchone()
-        return {"manual": 0, "requests": counts[0], "claims": counts[1]}
+        result = {"manual": 0, "requests": counts[0], "claims": counts[1]}
+        if request.args.get("receipts") == "1":
+            result["receipts"] = cashier.receipt_backlog(db, staff["id"])
+        return result
 
     def selected_request():
         if "id" not in request.args:
@@ -588,13 +591,9 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     def admin_overview(db, staff):
         db.execute("BEGIN")
         today = cashier.now()[:10]
-        pending_receipts = db.execute(
-            "SELECT COUNT(*) FROM debits d WHERE d.root_id IS NULL AND NOT EXISTS "
-            "(SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)").fetchone()[0]
-        overdue_receipts = db.execute(
-            "SELECT COUNT(*) FROM debits d WHERE d.root_id IS NULL AND NOT EXISTS "
-            "(SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key) "
-            "AND d.created < strftime('%Y-%m-%dT%H:%M:%S', datetime('now','+8 hours','-1 day'))").fetchone()[0]
+        pending_receipts, overdue_receipts = db.execute(
+            "SELECT COUNT(*), COUNT(CASE WHEN d.created < strftime('%Y-%m-%dT%H:%M:%S', "
+            "datetime('now','+8 hours','-1 day')) THEN 1 END) FROM debits d WHERE " + cashier.MISSING_RECEIPT).fetchone()
         pending_claims = db.execute(
             "SELECT COUNT(*) FROM member_claims WHERE status='pending'").fetchone()[0]
         pending_requests = db.execute(
@@ -660,9 +659,9 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
     def history_filters(db, staff, reviews):
         conditions, args = [], []
         if request.args.get("receipt") == "pending":
-            conditions.append("d.root_id IS NULL AND NOT EXISTS (SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)")
+            conditions.append(cashier.MISSING_RECEIPT)
         elif request.args.get("receipt") == "unreviewed":
-            where, values = ledger_reports.scope(staff, ["d.root_id IS NULL"], [])
+            where, values = ledger_reports.scope(staff, [cashier.OPEN_SALE], [])
             rows = db.execute("SELECT d.id FROM debits d JOIN receipt_scans rs ON rs.order_key=d.request_key WHERE " + where, values)
             ids = [row[0] for row in rows if not receipt_reviews.complete(reviews.get(row[0])) and not receipt_reviews.checked(
                 db, row[0], receipt_reviews.check_token(db, row[0]))]

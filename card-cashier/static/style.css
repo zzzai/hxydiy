@@ -1882,6 +1882,24 @@ details {
   background: #ec921f;
 }
 .ticket-state .record-verified::before { background: #2d9a6a; }
+#receipt-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+#receipt-reminder[hidden] { display: none; }
+#receipt-reminder.urgent {
+  padding: 8px 16px;
+  border-radius: 12px;
+  color: var(--receipt-red);
+  background: #fff0ef;
+  font-weight: 600;
+}
+#receipt-reminder .quiet { color: inherit; text-decoration: underline; }
 #history-rows .receipt-missing,
 #overview-stats .overview-card.receipt-missing :is(span,strong),
 #overview-recent .receipt-missing { color: var(--receipt-red); }

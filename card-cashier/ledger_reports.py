@@ -235,7 +235,7 @@ def summarize(db, staff, conditions=(), extra_args=(), exact=False):
                COUNT(DISTINCT CASE WHEN d.amount>p.returned THEN d.card_id END) AS members,
                COALESCE(SUM(CASE WHEN gt.order_key IS NULL THEN d.amount-p.returned ELSE 0 END),0) AS principal_debit,
                COALESCE(SUM(CASE WHEN gt.order_key IS NOT NULL THEN d.amount-p.returned ELSE 0 END),0) AS gift_debit,
-               COUNT(CASE WHEN d.root_id IS NULL AND rs.order_key IS NULL THEN 1 END) AS pending_receipts
+               COUNT(CASE WHEN d.root_id IS NULL AND d.amount > p.returned AND rs.order_key IS NULL THEN 1 END) AS pending_receipts
         FROM debits d JOIN cards c ON c.id=d.card_id JOIN posted_amounts p ON p.id=d.id
         LEFT JOIN gift_tenders gt ON gt.order_key=d.request_key
         LEFT JOIN receipt_scans rs ON rs.order_key=d.request_key WHERE """ + where, args).fetchone()
@@ -322,6 +322,8 @@ def sheet_text(value):
 def receipt_status(db, row, reviews):
     if row["root_id"]:
         return "随原单"
+    if row["amount"] + row["supplements"] <= row["refund_amount"]:
+        return "已全退"
     if not row["has_receipt_image"]:
         return "待补"
     token = receipt_reviews.check_token(db, row["id"])
@@ -419,7 +421,7 @@ def handover(db, day, reviews):
     for d in db.execute("""
             SELECT d.id,d.root_id,d.amount,t.order_key IS NOT NULL AS gift,
                    coalesce(t.external_paid,sc.outside,0) AS outside,sc.bill,sc.business_day,sc.store,
-                   rs.order_key IS NULL AS pending,d.lines,coalesce(sc.payment_store,mm.payment_label) AS payment
+                   rs.order_key IS NULL AND d.amount > (SELECT returned FROM posted_amounts WHERE id=d.id) AS pending,d.lines,coalesce(sc.payment_store,mm.payment_label) AS payment
             FROM debits d LEFT JOIN sale_context sc ON sc.debit_id=coalesce(d.root_id,d.id)
             JOIN debits original ON original.id=coalesce(d.root_id,d.id)
             LEFT JOIN manual_debit_meta mm ON mm.order_key=original.request_key
@@ -499,7 +501,8 @@ def closing_file(db):
     for row in db.execute("""
             SELECT c.id,c.tail,c.opening,p.available,coalesce(g.opening,0),coalesce(g.available,0),
                 (SELECT group_concat(d.id,' / ') FROM debits d LEFT JOIN receipt_scans rs ON rs.order_key=d.request_key
-                 WHERE d.card_id=c.id AND d.root_id IS NULL AND rs.order_key IS NULL),
+                 WHERE d.card_id=c.id AND d.root_id IS NULL AND rs.order_key IS NULL
+                   AND d.amount > (SELECT returned FROM posted_amounts WHERE id=d.id)),
                 (SELECT group_concat(r.id,' / ') FROM requests r JOIN debits d ON d.id=r.debit_id
                  WHERE d.card_id=c.id AND r.status='pending'),
                 (SELECT group_concat(m.id,' / ') FROM member_claims m WHERE m.card_id=c.id AND m.status='pending')

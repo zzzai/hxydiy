@@ -163,6 +163,17 @@ def can_spend(db, card):
         raise RuleError("原卡资料尚未导入，请联系管理员核对。", 409)
 
 
+# posted_amounts assigns refunds to supplements first. A fully returned root has no net sale.
+RECEIPT_REMINDER_THRESHOLD = 3
+OPEN_SALE = "d.root_id IS NULL AND d.amount > (SELECT returned FROM posted_amounts WHERE id=d.id)"
+MISSING_RECEIPT = OPEN_SALE + " AND NOT EXISTS (SELECT 1 FROM receipt_scans s WHERE s.order_key=d.request_key)"
+
+
+def receipt_backlog(db, actor):
+    count = db.execute("SELECT COUNT(*) FROM debits d WHERE d.staff_id=? AND " + MISSING_RECEIPT, (actor,)).fetchone()[0]
+    return {"missing": count, "threshold": RECEIPT_REMINDER_THRESHOLD}
+
+
 def record(db, card, actor, key, fingerprint, amount, lines, parent=None, *, gift=None, external_paid=0):
     before = gift["available"] if gift else balance(db, card["id"])
     if amount <= 0 or amount > before:

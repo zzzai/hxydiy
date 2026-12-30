@@ -33,6 +33,33 @@ class ManualGiftDebitTests(CashierHttpCase):
             "verified": True,
         }
 
+    def test_missing_receipt_reminder_is_scoped_and_never_blocks_checkout(self):
+        def pending(who="till"):
+            return self.get(who, "pending-counts?receipts=1").json["receipts"]
+        def body(index):
+            bill = str(910001 + index)
+            return dict(self.debit, before=60000-6998*index, key=str(uuid.uuid4()), evidence_ref=bill,
+                        ticket=dict(self.debit["ticket"], number=bill), meta=dict(self.debit["meta"], bill_no=bill))
+        for i in range(4):
+            sale = body(i)
+            posted = self.post("till", "manual-debits", sale)
+            self.assertEqual(posted.status_code, 200, posted.json)
+        self.assertEqual(pending(), {"missing": 4, "threshold": 3})
+        self.assertEqual(pending("other")["missing"], 0)
+        self.assertEqual(pending("boss")["missing"], 0)
+        self.assertEqual(self.post("till", "manual-debits", sale).json["id"], posted.json["id"])
+        self.assertFalse(self.messages)
+        self.assertEqual(len(self.get("till","history?receipt=pending").json["items"]), 4)
+        with cashier.write(self.state) as db:
+            db.execute("INSERT INTO receipt_scans(order_key,sha256,mime,created) VALUES(?,?,?,?)",
+                       (sale["key"], "a"*64, "image/jpeg", cashier.now()))
+        self.assertEqual(pending()["missing"], 3)
+        self.assertEqual(len(self.get("till","history?receipt=unreviewed").json["items"]), 1)
+        for index in (4, 5):
+            confirmed = self.post("till","manual-debits",body(index))
+            self.assertEqual(confirmed.status_code, 200, confirmed.json)
+        self.assertEqual(pending()["missing"], 5)
+
     def test_cashier_can_post_one_audited_gift_debit_without_sms(self):
         response = self.post("till", "manual-debits", self.debit)
         self.assertEqual(response.status_code, 200, response.json)

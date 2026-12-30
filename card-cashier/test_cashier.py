@@ -476,6 +476,10 @@ class CashierTests(unittest.TestCase):
         history = self.manager.get("/card/api/history",base_url="https://store.test").json
         self.assertEqual(history["summary"]["amount"],0)
         self.assertEqual(history["summary"]["principal_debit"],0)
+        self.assertEqual(summary["pending_receipts"], 1)
+        self.assertEqual(history["summary"]["pending_receipts"], 0)
+        for path in ("history?receipt=pending", "history?receipt=unreviewed"):
+            self.assertEqual(self.client.get("/card/api/"+path, base_url="https://store.test").json["items"], [])
         self.assertEqual([r["effective_amount"] for r in history["items"]],[0,0])
         self.assertEqual([[m["purpose"] for m in r["sms_records"]] for r in history["items"]], [["review"],["debit"]])
         self.assertEqual([r["sms_records"][0]["amount"] for r in history["items"]],[7990,37970])
@@ -680,6 +684,8 @@ class CashierTests(unittest.TestCase):
                 current = cashier.balance(db, 1)
             sale = {**self.charge_body(), "before": current, "items": [{"sku":"feet","qty":1,"extra":0}]}
             self.assertEqual(self.post(self.client, "debits", self.authorized(sale), self.ct).status_code, 200)
+        counts = self.client.get("/card/api/pending-counts?receipts=1", base_url="https://store.test").json
+        self.assertEqual(counts["receipts"], {"missing": 6, "threshold": 3})
         data = {"card": selection}
         first = self.post(self.client, "member", data, self.ct).json
         self.assertEqual(first["balance"], 60000 - 6*7990)

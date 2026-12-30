@@ -108,6 +108,7 @@ async function api(path, data) {
 }
 function signedOut() {
   ui.user = null;
+  $("receipt-reminder").hidden = true;
   clearSmsLog();
   resetSale();
   ui.csrf = "";
@@ -1053,6 +1054,7 @@ async function showSelectedMember(selection, c) {
 }
 function receiptView(r) {
   resetSale(true);
+  refreshCounts();
   const box = el("div", undefined, "receipt-banner");
   box.dataset.orderKey = r.request_key;
   box.dataset.postedId = r.id;
@@ -1347,6 +1349,7 @@ function pickReceipt(orderKey, done) {
         done = () => openTab("history", Number(banner.dataset.postedId));
       }
       if (!response.ok || data.error) throw new Error(data.error || "上传失败");
+      if (done) refreshCounts();
       if (data.retake_reason) {
         notify("请重拍门店结账单。" + data.retake_reason);
         promptRetake(data, () => pickReceipt(orderKey, done), done);
@@ -1606,10 +1609,7 @@ async function loadOverview() {
       card.append(el("span", label), el("strong", value), el("small", hint));
       card.addEventListener("click", () => {
         if (target === "pending") {
-          openTab("history").then(() => {
-            setReceiptFilter("pending");
-            historyPage(false);
-          });
+          openTab("history", null, "pending");
         } else {
           openTab(target);
         }
@@ -1623,7 +1623,7 @@ async function loadOverview() {
       row.append(
         el("strong", money(r.amount) + " · 卡尾号 " + r.tail),
         el("span", r.at.slice(0, 16).replace("T", " ") + " · " + r.verification),
-        r.parent ? el("span", "随原单") :
+        r.parent ? el("span", "随原单") : r.net === 0 ? el("span", "已全退") :
           !r.has_receipt_image ? el("span", "小票待补", "record-pending receipt-missing") :
           r.reviewed ? el("span", r.automatic ? "AI 已核对" : "票面已复核", "record-verified") :
           el("span", "已上传 · 待核对", "record-pending"),
@@ -1636,7 +1636,7 @@ async function loadOverview() {
     recent.textContent = "";
   }
 }
-async function openTab(id, focusId = null) {
+async function openTab(id, focusId = null, filter = "") {
   if (locked()) return;
   if (ui.correction) {
     if (
@@ -1655,15 +1655,15 @@ async function openTab(id, focusId = null) {
   ui.focusId = focusId;
   if (id === "history") {
     ui.historyQuery = "";
-    setReceiptFilter("");
+    setReceiptFilter(filter === "mine" ? "pending" : filter);
     ui.historyRange = "";
     ui.historySource = "";
     ui.historyStore = "";
-    ui.historyStaff = "";
+    ui.historyStaff = filter === "mine" && ui.user.role === "admin" ? ui.user.username : "";
     $("history-range").value = "";
     $("history-source").value = "";
     $("history-store").value = "";
-    $("history-staff").value = "";
+    $("history-staff").value = ui.historyStaff;
     $("history-query").value = focusId || "";
   }
   if (focusId && id === "manual") ui.manualPending = false;
@@ -1696,6 +1696,15 @@ async function openTab(id, focusId = null) {
   return true;
 }
 
+function showReceiptReminder({missing, threshold}) {
+  const banner = $("receipt-reminder");
+  banner.hidden = !missing;
+  banner.classList.toggle("urgent", missing > threshold);
+  $("receipt-reminder-text").textContent = "你有 " + missing + " 张小票待补" +
+    (missing > threshold ? "，已超过 " + threshold + " 张，请尽快补传。" : "");
+}
+on("receipt-reminder-open", "click", () => openTab("history", null, "mine"));
+
 async function refreshCounts() {
   const seq = ++ui.countSeq,
     user = ui.user;
@@ -1705,8 +1714,9 @@ async function refreshCounts() {
     $(id).title = count === undefined ? "进入查看申请" : "待处理 " + count + " 笔";
   }
   try {
-    const counts = await api("pending-counts");
+    const counts = await api("pending-counts?receipts=1");
     if (seq !== ui.countSeq || ui.user !== user) return;
+    if (counts.receipts) showReceiptReminder(counts.receipts);
     label("tab-manual", "会员认领", counts.claims);
     label("tab-requests", "更正申请", counts.requests);
   } catch {
@@ -2154,7 +2164,14 @@ async function historyPage(append) {
     if (x.has_receipt_image) actions.append(receiptFigure(x.receipt_image_url));
     const print = receiptPrintLink(x.id);
     actions.append(print);
-    if (x.parent && !x.has_receipt_image) {
+    if (!x.parent && x.net === 0) {
+      status.append(el("span", "已全退", "muted"));
+      if (x.has_receipt_image) {
+        const link = el("a", "查看原图", "report-link");
+        link.href = x.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
+        actions.append(link);
+      }
+    } else if (x.parent && !x.has_receipt_image) {
       status.append(el("span", "小票随原单", "muted"));
     } else if (x.has_receipt_image) {
       const link = el("a", "查看原图", "report-link");
@@ -2186,7 +2203,7 @@ async function historyPage(append) {
     const verify = el("div", undefined, "debit-verification");
     if (sms) verify.append(sms);
     else verify.append(el("span", "核验方式"), el("strong", x.verification));
-    const amounts = receiptAmounts(x);
+    const amounts = x.net === 0 ? null : receiptAmounts(x);
     const papers = x.receipt_insight?.papers || [];
     const previewOnly = papers.some(p => p.preview) && !papers.some(p => p.kind === "store" && !p.preview);
     const sub = previewOnly ? "缺正式小票" : amounts?.gap ? amounts.label + " " + money(amounts.gap) :
@@ -2212,11 +2229,11 @@ async function historyPage(append) {
     row.append(heading);
     if (x.gift || x.external_paid) row.append(el("small", fundingText(x), "muted"));
     const panels = el("div", undefined, "debit-panels");
-    const issue = x.receipt_issue || x.receipt_insight?.funding_issue;
+    const issue = x.net !== 0 && (x.receipt_issue || x.receipt_insight?.funding_issue);
     if (issue) row.append(el("p", issue, "attention"));
     if (amounts?.reviewed) row.append(el("small", "复核补记另收 " + money(amounts.reviewed), "muted"));
     if (x.receipt_review?.entry_notice) row.append(el("p", x.receipt_review.entry_notice, "attention"));
-    if (x.receipt_insight?.current && !issue) {
+    if (x.net !== 0 && x.receipt_insight?.current && !issue) {
       const differences = (x.receipt_insight.fields || []).filter(f => f.status === "diff")
         .map(f => f.label + "（小票 " + f.ticket + "，原单 " + f.recorded + "）");
       if (differences.length) row.append(el("p", "请核对" + differences.join("、"), "attention"));
