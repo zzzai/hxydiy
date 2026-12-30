@@ -1602,6 +1602,7 @@ async function loadOverview() {
     for (const [label, value, hint, target] of cards) {
       const card = el("button", undefined, "overview-card");
       card.type = "button";
+      if (target === "pending" && data.pending_receipts > 0) card.classList.add("receipt-missing");
       card.append(el("span", label), el("strong", value), el("small", hint));
       card.addEventListener("click", () => {
         if (target === "pending") {
@@ -1622,7 +1623,10 @@ async function loadOverview() {
       row.append(
         el("strong", money(r.amount) + " · 卡尾号 " + r.tail),
         el("span", r.at.slice(0, 16).replace("T", " ") + " · " + r.verification),
-        r.parent ? el("span", "随原单") : r.has_receipt_image ? el("span", r.reviewed ? (r.automatic ? "AI 已核对" : "票面已复核") : "已上传 · 待核对", "record-verified") : el("span", "小票待补", "record-pending"),
+        r.parent ? el("span", "随原单") :
+          !r.has_receipt_image ? el("span", "小票待补", "record-pending receipt-missing") :
+          r.reviewed ? el("span", r.automatic ? "AI 已核对" : "票面已复核", "record-verified") :
+          el("span", "已上传 · 待核对", "record-pending"),
         button("查看记录", () => openTab("history", r.id), "quiet"),
       );
       recent.append(row);
@@ -2161,7 +2165,7 @@ async function historyPage(append) {
         }, "soft"));
     } else {
       actions.append(receiptUploadButton(x, "补传小票"));
-      status.append(el("span", "小票待补", "record-pending"));
+      status.append(el("span", "小票待补", "record-pending receipt-missing"));
     }
     const order = el("div", undefined, "debit-order");
     order.append(identity, el("time", x.at.slice(0, 16).replace("T", " ")));

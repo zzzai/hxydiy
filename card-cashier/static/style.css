@@ -1,5 +1,6 @@
 :root {
   color-scheme: light;
+  --receipt-red: #c22b24;
   --green: #144e3c;
   --soft: #e6f2ed;
   --paper: #fff;
@@ -1089,7 +1090,6 @@ details {
 .receipt-block { margin: 8px 0 4px; display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .receipt-preview { display: inline-block; width: 110px; max-height: 145px; overflow: hidden; border: 1px solid var(--line, #d8ddd7); border-radius: 7px; background: #fff; }
 .receipt-preview img { display: block; width: 100%; height: auto; max-height: 145px; object-fit: contain; }
-#history-pending-receipt[aria-pressed="true"] { background: var(--green); color: #fff; }
 .receipt-preview:hover { border-color: var(--green, #1d5c45); }
 
 .record > a, .record > button { margin: 4px 8px 4px 0; }
@@ -1882,6 +1882,17 @@ details {
   background: #ec921f;
 }
 .ticket-state .record-verified::before { background: #2d9a6a; }
+#history-rows .receipt-missing,
+#overview-stats .overview-card.receipt-missing :is(span,strong),
+#overview-recent .receipt-missing { color: var(--receipt-red); }
+.ticket-state .receipt-missing::before { background: currentColor; }
+#overview-recent .receipt-missing,
+#history-search #history-pending-receipt[aria-pressed=false] { background: #fff0ef; color: var(--receipt-red); }
+#history-search #history-pending-receipt[aria-pressed=true] {
+  background: var(--receipt-red);
+  color: white;
+  box-shadow: none;
+}
 #history-rows .debit-balances { text-align: right; }
 #history-rows .debit-balances b { font-size: 13px; font-weight: 500; }
 #history-rows .debit-amount { color: var(--ink); font-size: 23px; line-height: 1.25; letter-spacing: -.035em; }
