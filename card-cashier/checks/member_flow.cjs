@@ -281,7 +281,8 @@ async function run(origin, width) {
     assert.equal(await id("after").innerText(), "¥220.30");
     assert.equal(await id("basket").locator(".cart-row").count(), 2);
     assert.deepEqual(writes, []);
-    for (const missing of [3, 4]) {
+    assert(await id("receipt-reminder").isHidden());
+    for (const missing of [2, 3, 4, 3, 2, 4]) {
       await page.route("**/api/pending-counts?receipts=1", async route => {
         const response = await route.fetch();
         const data = await response.json();
@@ -291,7 +292,13 @@ async function run(origin, width) {
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await id("receipt-reminder").getByText(new RegExp("你有 " + missing + " 张小票待补")).waitFor();
       assert.equal(await id("receipt-reminder-open").isVisible(), true);
-      assert.equal(await id("receipt-reminder").evaluate(node => node.classList.contains("urgent")), missing > 3);
+      const urgent = missing >= 3;
+      const notice = "你有 " + missing + " 张小票待补" +
+        (urgent ? "。请及时补小票，超过3张小票缺少将无法收银。" : "");
+      assert.equal(await id("receipt-reminder-text").innerText(), notice);
+      assert.equal(await id("receipt-reminder").evaluate(node => node.classList.contains("urgent")), urgent);
+      const color = await id("receipt-reminder-text").evaluate(node => getComputedStyle(node).color);
+      assert.equal(color === "rgb(194, 43, 36)", urgent);
       assert.equal(await id("send-code").isEnabled(), true);
       assert.equal(await id("admin-manual-open").isEnabled(), true);
     }

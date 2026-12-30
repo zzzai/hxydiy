@@ -1693,9 +1693,10 @@ async function openTab(id, focusId = null, filter = "") {
 function showReceiptReminder({missing, threshold}) {
   const banner = $("receipt-reminder");
   banner.hidden = !missing;
-  banner.classList.toggle("urgent", missing > threshold);
+  const urgent = missing >= threshold;
+  banner.classList.toggle("urgent", urgent);
   $("receipt-reminder-text").textContent = "你有 " + missing + " 张小票待补" +
-    (missing > threshold ? "，已超过 " + threshold + " 张，请尽快补传。" : "");
+    (urgent ? "。请及时补小票，超过" + threshold + "张小票缺少将无法收银。" : "");
 }
 on("receipt-reminder-open", "click", () => openTab("history", null, "mine"));
 
