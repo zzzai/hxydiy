@@ -36,6 +36,69 @@ def order(items, **values):
                      store="A", card_id=1, copies=1, ticket_total=total, basket=json.dumps(basket)), **values)
 
 
+class ReceiptEntryTests(unittest.TestCase):
+    def setUp(self):
+        self.base = dict(sku="model", qty=2, extra=4)
+        self.extra = dict(sku="custom-price", qty=1, extra=0, description="加钟", kind="service", amount_fen=19990)
+        self.row = order([self.base, self.extra], amount=197600, outside=2330)
+        self.lines = [line("模特SPA", "排", 49990, 90), line("模特SPA", "排", 49990, 90, tech="102"),
+                      line("模特SPA", "加", 99950, 90, qty=5, tech="102"), line("大麦茶", "商品", tech="")]
+        self.data = match.parse_payload(ticket(self.lines, payments=[
+            dict(label="手码支付", amount_cents=2330), dict(label="郑州2店", amount_cents=197600)]))
+
+    def test_custom_extra_is_reported_and_only_normalized_for_statistics(self):
+        before = json.dumps([self.row, self.data])
+        review = match.evaluate_group([self.row], [self.data])
+        self.assertIn("小票加钟 5 次", review["entry_notice"])
+        self.assertIn("4 次加钟和 1 条自定义", review["entry_notice"])
+        self.assertEqual(sum(x["queued"] for x in review["lines"]), 2)
+        self.assertEqual(sum(x["extra"] for x in review["lines"]), 5)
+        self.assertEqual(sum(x["amount"] for x in review["lines"]), 199930)
+        self.assertEqual([x["name"] for x in review["lines"] if x["kind"] == "product"], ["大麦茶"])
+        self.assertEqual(json.dumps([self.row, self.data]), before)
+
+    def test_reclassification_needs_unique_catalog_and_ticket_evidence(self):
+        for bad in (dict(description="加项"), dict(kind="product", units=1)):
+            with self.subTest(bad=bad), self.assertRaises(match.Difference):
+                match.evaluate(order([self.base, dict(self.extra, **bad)], amount=197600, outside=2330), self.data)
+        for bad in (dict(tech="999"), dict(qty=4), dict(name="SPA")):
+            with self.subTest(bad=bad), self.assertRaises(match.Difference):
+                match.evaluate(self.row, photo([*self.lines[:2], dict(self.lines[2], **bad)]))
+        for bad in (dict(copies=2), dict(ticket_total=199931), dict(amount=None)):
+            with self.subTest(bad=bad), self.assertRaises(match.Difference):
+                match.evaluate(dict(self.row, **bad), self.data)
+        for bad in (dict(high=False), dict(preview=True), dict(card_paid=197599)):
+            with self.subTest(bad=bad), self.assertRaises(match.Difference):
+                match.evaluate(self.row, dict(self.data, **bad))
+        other = dict(sku="spa70", qty=1, extra=0)
+        with self.assertRaises(match.Difference):
+            match.evaluate(order([self.base, self.extra, other], amount=237920),
+                           photo([*self.lines, line("SPA", "排", 37990, 70)]))
+
+    def test_different_payment_split_and_unrecorded_scan_stay_pending(self):
+        wrong = dict(self.row, outside=2331, amount=197599)
+        with self.assertRaisesRegex(match.Difference, "小票扫码 23.30 元，收银登记另收 23.31 元"):
+            match.evaluate(wrong, self.data)
+        self.assertIn("另收金额不一致", match.build_insight(wrong, self.data)["funding_issue"])
+        self.assertFalse(match.build_insight(self.row, self.data)["funding_issue"])
+        data = match.parse_payload(ticket([line("高级国医", "排", 24000, 90, discount=5990)], payments=[
+            dict(label="对公POS机扫码", amount_cents=5800), dict(label="郑州2店", amount_cents=18200),
+            dict(label="折免", amount_cents=5990), dict(label="餐券折免", amount_cents=7000)]))
+        with self.assertRaisesRegex(match.Difference, "小票扫码 58.00 元，收银登记另收 0.00 元"):
+            match.evaluate(order([dict(self.extra, description="国医", amount_fen=18200)], amount=18200), data)
+
+    def test_detail_mismatch_shows_both_values_even_if_total_matches(self):
+        row = order([dict(sku="star-ear", qty=1, extra=0)], amount=11990)
+        with self.assertRaisesRegex(match.Difference, "明星采耳.*119 分钟.*收银录入.*明星采耳.*30 分钟"):
+            match.evaluate(row, photo([line("明星采耳", "排", 11990, 119)]))
+        with self.assertRaisesRegex(match.Difference, "数量.*小票 2 份，收银录入 1 份"):
+            match.evaluate(row, photo([line("明星采耳", "排", 11990, 30, qty=2)]))
+        basket = json.loads(row["basket"])
+        basket[0].update(named_qty=1, selected_qty=0)
+        with self.assertRaisesRegex(match.Difference, "点钟.*小票 0 份，收银录入 1 份"):
+            match.evaluate(dict(row, basket=json.dumps(basket)), photo([line("明星采耳", "排", 11990, 30)]))
+
+
 class FlexibleReceiptTests(unittest.TestCase):
     def test_only_resolve_supported_specs_and_never_change_order(self):
         row = order([dict(sku="model", qty=2, extra=0), dict(sku="star-ear", qty=2, extra=0)])

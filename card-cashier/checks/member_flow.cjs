@@ -8,6 +8,7 @@ const { chromium } = require("playwright");
 async function checkReceiptLayout(page, width) {
   const list = page.locator("#history-rows");
   const rows = list.locator("article.record");
+  let registered = false;
   await page.route("**/sample-slip.svg", route => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="56" viewBox="0 0 42 56"><rect width="42" height="56" fill="#f3efe8"/><path stroke="#847b73" stroke-width="2" d="M9 8h24M5 14h32M5 20h32M5 26h32M5 32h32M5 39h32M24 46h13"/></svg>',
@@ -54,10 +55,17 @@ async function checkReceiptLayout(page, width) {
           {label: "消费日期", status: "match", ticket: day},
         ],
       };
-      if (index) x.receipt_issue = "票面实收与本单项目金额不符，请核对分扣或另收。";
+      if (index && !registered) x.receipt_issue = "票面实收与本单项目金额不符，请核对分扣或另收。";
+      if (index && registered) {
+        x.external_paid = extra;
+        x.reviewed = true;
+        x.receipt_review = {ids: [x.id], lines: [], source: "AI 识别", automatic: true,
+          entry_notice: "录入差异 · 小票加钟 1 次，收银录入 1 条自定义「加钟」。"};
+        x.receipt_insight.fields[2] = {label: "房间", status: "diff", ticket: "808", recorded: "809"};
+      }
     });
     await route.fulfill({response, json: data});
-  }, {times: 1});
+  }, {times: 2});
   await page.locator("#history-query").press("Enter");
   const disclosures = list.locator(".receipt-insight");
   await disclosures.nth(1).waitFor({state: "attached"});
@@ -97,6 +105,21 @@ async function checkReceiptLayout(page, width) {
   assert.equal(await list.locator(".debit-meta:visible").count(), 1);
   await rows.nth(1).locator(".order-toggle").click();
   assert.equal(await list.locator(".debit-panels:visible").count(), 0);
+
+  registered = true;
+  await page.locator("#history-query").press("Enter");
+  const row = rows.nth(1);
+  await row.getByText("组合支付 · 金额一致").waitFor();
+  assert.equal(await row.getByText(/录入差异.*小票加钟/).isVisible(), true);
+  assert.equal(await row.getByText(/请核对房间.*808.*809/).isVisible(), true);
+  assert.equal(await row.locator(".debit-panels:visible").count(), 0);
+  await row.locator(".order-toggle").click();
+  const summary = row.locator(".receipt-insight > summary");
+  if (!await row.locator(".comparison-amounts").isVisible()) await summary.click();
+  assert.deepEqual(await row.locator(".comparison-amounts:visible b").allTextContents(),
+    ["¥437.70", "¥379.70", "¥58.00", "¥0.00"]);
+  assert.equal(await row.locator(".comparison-amounts.has-gap").count(), 0);
+  assert(await rows.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)));
 }
 
 async function run(origin, width) {

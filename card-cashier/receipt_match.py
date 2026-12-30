@@ -411,6 +411,84 @@ def service_spec(line, basket):
     return dict(line, name=spec["name"], minutes=line["minutes"] if extra else spec["minutes"])
 
 
+def posted_net(row):
+    r = dict(row)
+    if type(r.get("amount")) is int:
+        return r["amount"] + (r.get("supplements") or 0) - (r.get("refund_amount") or 0)
+
+
+def check_payments(row, data):
+    """Check recorded funding independently of item matching. Never infer a missing payment."""
+    r = dict(row)
+    net = posted_net(r)
+    if net is None or r.get("copies", 1) != 1:
+        return
+    outside = r.get("outside") or 0
+    card_paid = data.get("card_paid")
+    if card_paid is not None and card_paid != net:
+        raise Difference(f"卡扣金额不一致。消费小票 {yuan(card_paid)}，收银净扣 {yuan(net)}，请核对补扣或退款。")
+    paid = data.get("paid")
+    # Compare a single scan to the entered outside amount. Discounts are not payments.
+    parts = [t for t in data.get("tenders", []) if "折免" not in t["label"]]
+    scans = [t for t in parts if "扫码" in t["label"] or t["label"] == "手码支付"]
+    if (len(parts) == 2 and len(scans) == 1 and all(type(t.get("amount")) is int for t in parts)
+            and sum(t["amount"] for t in parts) == paid and scans[0]["amount"] != outside):
+        raise Difference(f"另收金额不一致。小票扫码 {yuan(scans[0]['amount'])}，收银登记另收 {yuan(outside)}，请核对分扣或漏登。")
+    if paid is not None and paid != net + outside:
+        raise Difference(f"实收金额不一致。小票 {yuan(paid)}，收银净扣 {yuan(net)}、另收 {yuan(outside)}，请核对分扣或另收。")
+
+
+def project_custom_extra(row, basket, data):
+    """Try an exact, one-to-one reclassification on a copy, then run all ordinary checks."""
+    r = dict(row)
+    if (not data["high"] or data.get("conflict") or r.get("copies", 1) != 1
+            or len(data.get("bills", [data["bill"]])) != 1
+            or r.get("ticket_total") not in (None, data["paid"]) or posted_net(r) is None):
+        return None
+    custom = [b for b in basket if b["sku"] == CUSTOM_SKU and normalized(b.get("description", "")) == "加钟"]
+    if not custom or any(b.get("kind") != "service" or "named_qty" in b or b["qty"] != 1 or b["extra"]
+                         or b["price"] != b["subtotal"] for b in custom):
+        return None
+    services = [b for b in basket if b["sku"] != CUSTOM_SKU and b["extra_price"]
+                and all(b["extra_price"] == c["price"] for c in custom)]
+    if len(services) != 1:
+        return None
+    service = services[0]
+    if service["sku"] not in CATALOG or not all(service[k] == CATALOG[service["sku"]][k] for k in ("price", "name", "minutes", "extra_price")):
+        return None
+    for raw in data["lines"]:
+        if raw["mode"] != "加":
+            continue
+        x = service_spec(raw, basket)
+        if normalized(x["name"]) == normalized(service["name"]) and x["paid"] != x["qty"] * service["extra_price"]:
+            return None
+    count = service["extra"] + len(custom)
+    if count > 99 or any(normalized(x["name"]) == "加钟" for x in data["lines"]):
+        return None
+    merged = dict(service, extra=count, subtotal=service["subtotal"] + sum(b["subtotal"] for b in custom))
+    revised = [merged if b is service else b for b in basket if b not in custom]
+    lines = project(revised, data)
+    notice = (f"录入差异 · {service['name']} {service['minutes']} 分钟：小票加钟 {count} 次，"
+              f"收银录入 {service['extra']} 次加钟和 {len(custom)} 条自定义「加钟」。已按小票统计，原单未改。")
+    return lines, notice
+
+
+def item_description(name, kind, minutes):
+    label = "产品" if kind == "product" else "服务" if kind == "service" else "项目"
+    return f"{label}「{name}」" + (f" {minutes} 分钟" if minutes else "")
+
+
+def item_mismatch(item, name, kind, remaining):
+    recorded = item_description(name, kind, item.get("minutes"))
+    same = [x for x in remaining if normalized(x["name"]) == normalized(name)]
+    candidates = same or [x for x in remaining if x["amount"] == item["subtotal"]]
+    if len(candidates) == 1:
+        x = candidates[0]
+        ticket = item_description(x["name"], x["kind"], x["minutes"])
+        return f"项目不一致。小票识别为{ticket}，收银录入{recorded}，请核对原图和原单。"
+    return f"项目未匹配。收银录入{recorded}，小票未找到相同名称、类别和规格，请核对原图。"
+
+
 def project(basket, data):
     """All paid lines must reconcile by identity, duration, units and amount in fen."""
     if data["document"] == "card":
@@ -463,19 +541,29 @@ def project(basket, data):
         found = [line for line in remaining if normalized(line["name"]) == normalized(name)
                  and (not kind or line["kind"] == kind) and (custom or line["minutes"] == item["minutes"])]
         if not found:
-            raise Difference("项目名称、类别或时长与原单不符，请核对原图。")
+            raise Difference(item_mismatch(item, name, kind, remaining))
         product = found[0]["kind"] == "product"
         if any(x["kind"] != found[0]["kind"] for x in found):
             raise Difference("同名服务与产品无法区分，请核对原图。")
         def total(key):
             return sum(line[key] for line in found)
-        if (total("quantity") != item.get("units", item["qty"]) or total("amount") != item["subtotal"]
-                or total("extra") != item["extra"] or total("extra_amount") != item["extra_price"] * item["extra"]):
-            raise Difference("项目数量、单价或加钟与原单不符，请核对原图。")
-        if "waived_fen" in item and total("waived") != item["waived_fen"]:
-            raise Difference("折免金额与原单不符，请核对原图。")
-        if "named_qty" in item and (total("named") != item["named_qty"] or total("selected") != item.get("selected_qty", 0)):
-            raise Difference("已登记的钟类与票面不同，请核对原图。")
+        unit = "件" if product else "份"
+        checks = [
+            ("数量", "quantity", item.get("units", item["qty"]), unit),
+            ("加钟", "extra", item["extra"], "次"),
+            ("加钟金额", "extra_amount", item["extra_price"] * item["extra"], ""),
+            ("项目实收", "amount", item["subtotal"], ""),
+        ]
+        if "waived_fen" in item:
+            checks.append(("折免", "waived", item["waived_fen"], ""))
+        if "named_qty" in item:
+            checks.extend([("点钟", "named", item["named_qty"], "份"),
+                           ("选钟", "selected", item.get("selected_qty", 0), "份")])
+        for title, field, recorded, suffix in checks:
+            actual = total(field)
+            if actual != recorded:
+                a, b = (f"{actual} {suffix}", f"{recorded} {suffix}") if suffix else (yuan(actual), yuan(recorded))
+                raise Difference(f"项目「{name}」{title}不一致。小票 {a}，收银录入 {b}，请核对原图。")
         for line in found:
             if not product and (line["amount"]-line["extra_amount"] != line["quantity"]*item["price"]
                                 or line["extra_amount"] != line["extra"]*item["extra_price"]):
@@ -483,7 +571,8 @@ def project(basket, data):
             line["name"] = name
             remaining.remove(line)
     if any(x["kind"] != "product" or x["amount"] for x in remaining):
-        raise Difference("门店小票有原单未匹配的收费项目，请核对原图。")
+        missing = next(x for x in remaining if x["kind"] != "product" or x["amount"])
+        raise Difference(f"小票项目「{missing['name']}」实收 {yuan(missing['amount'])}，收银未匹配，请核对是否漏录。")
     return result
 
 
@@ -514,9 +603,18 @@ def evaluate(row, data):
         raise Difference("营业日和票面日期不同，请核对原图。")
     if row["payment"] and data["payment"] and normalized(row["payment"]) != normalized(data["payment"]):
         raise Difference("付款门店与票面不符，请核对原图。")
-    lines = project(json.loads(row["basket"]), data)
+    check_payments(row, data)
+    basket = json.loads(row["basket"])
+    entry_notice = ""
+    try:
+        lines = project(basket, data)
+    except Difference:
+        alternative = project_custom_extra(row, basket, data)
+        if not alternative:
+            raise
+        lines, entry_notice = alternative
     partial = data.get("products_only", False) or any(x["name"] == "未辨认产品" for x in lines)
-    return dict(ids=[row["id"]], bill=" / ".join(bills), bills=bills, source="AI 识别", lines=lines, partial=partial,
+    return dict(ids=[row["id"]], bill=" / ".join(bills), bills=bills, source="AI 识别", lines=lines, partial=partial, entry_notice=entry_notice,
                 note="商品名称待核对，已按可辨数量和金额统计。" if partial else "",
                 outside=row["outside"], automatic=True, payment=data["payment"], room=data["room"],
                 day=data["day"], hand_tag=data["hand_tag"])
@@ -777,8 +875,7 @@ def build_insight(row, detail, current=True, matched=False, issue=""):
                   note="预览单取打印日期，非正式结账营业日。" if preview_date else "")
 
     card_paid = next((p["card_paid"] for p in card_papers if type(p.get("card_paid")) is int), None)
-    net = (r["amount"] + (r.get("supplements") or 0) - (r.get("refund_amount") or 0)
-           if type(r.get("amount")) is int else None)
+    net = posted_net(r)
     if card_paid is not None:
         add_field("消费小票卡扣", yuan(card_paid), yuan(net) if net is not None else "（未读到净扣）",
                   net is not None and card_paid == net,
@@ -789,8 +886,15 @@ def build_insight(row, detail, current=True, matched=False, issue=""):
         notes.append("照片包含门店预览单，预览单不作为正式结账依据；已分开抄录票面项目，补拍正式结账单后可重新自动核对。")
     if not current:
         notes.append("原单在识别后发生过更正或退回，以下按当时识别结果分列展示，不替换当前统计。")
-    store_line_paid = sum(p["line_paid_sum"] for p in formal_papers) if formal_papers and all(
-        type(p["line_paid_sum"]) is int for p in formal_papers) else None
+    shared = r.get("copies", 1) > 1
+    funding_issue = ""
+    if shared:
+        notes.append("同图关联多笔扣款，请按整票核对。")
+    elif current and formal_papers and not detail.get("conflict"):
+        try:
+            check_payments(r, detail)
+        except Difference as exc:
+            funding_issue = str(exc)
     if matched:
         notes.append("票面项目、钟类、技师、数量与折免已核对通过并自动填入核对统计，各张纸原始内容如下。")
     else:
@@ -798,12 +902,11 @@ def build_insight(row, detail, current=True, matched=False, issue=""):
             notes.append("同框票据字段存在冲突，已分列展示各张纸内容，暂不并入核对统计。")
         elif not formal_papers and not has_preview:
             notes.append("照片未提供可核对的正式门店结账单明细（可能只有消费小票），已把识别到的票面内容单独列出。")
-        if net is not None and store_line_paid is not None and store_line_paid != net:
-            notes.append(f"门店票面逐行实收合计 {store_line_paid / 100:.2f} 元，本单当前净扣 {net / 100:.2f} 元，差额请结合付款方式与原单核对。")
         notes.append("以上为票面逐项抄录与原记录比对，未改动扣款金额、余额或手工复核结论。")
 
     return dict(source="AI 识别", auto_matched=bool(matched), current=bool(current), note=" ".join(notes),
-                papers=papers, fields=fields)
+                papers=papers, fields=fields, shared=shared, conflict=bool(detail.get("conflict")),
+                funding_issue=funding_issue)
 
 
 def load_insights(db, state, where, args, reviews, insights, issues=None):

@@ -450,6 +450,7 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
             reviews = receipt_reviews.load(db, state, *ledger_reports.scope(staff, [], []), issues=issues)
             result["matched"] = receipt_reviews.complete(reviews.get(posted[0]))
             result["issue"] = issues.get(posted[0], "")
+            result["entry_notice"] = reviews.get(posted[0], {}).get("entry_notice", "")
         return {**result, "key": key, "image_url": "/card/api/receipts/" + key + "/image"}
 
     @api("receipts/<uuid:order_key>/image")

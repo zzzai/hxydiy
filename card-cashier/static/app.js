@@ -1352,7 +1352,7 @@ function pickReceipt(orderKey, done) {
         promptRetake(data, () => pickReceipt(orderKey, done), done);
         return;
       }
-      notify(data.unavailable ? scanUnavailable(data) : data.matched ? "已自动核对，票面明细已记入统计。" :
+      notify(data.unavailable ? scanUnavailable(data) : data.matched ? data.entry_notice || "已自动核对，票面明细已记入统计。" :
         data.issue || data.warnings?.[0] || "小票已上传，结账后自动核对。");
       if (done) done(data);
     } catch (err) {
@@ -1859,13 +1859,18 @@ function receiptDetails(ticket) {
 // A preview or a card copy must never contribute to the store receipt total.
 function receiptAmounts(debit) {
   const insight = debit.receipt_insight;
-  if (!insight?.current || debit.parent) return null;
+  if (!insight?.current || insight.shared || insight.conflict || debit.parent) return null;
   const stores = (insight.papers || []).filter(p => p.kind === "store" && !p.preview);
   const net = debit.amount + (debit.supplements ?? 0) - (debit.refund_amount ?? 0);
-  if (!stores.length || !Number.isSafeInteger(net) ||
-      !stores.every(p => Number.isSafeInteger(p.line_paid_sum))) return null;
+  const outside = debit.external_paid ?? 0;
+  if (!stores.length || !Number.isSafeInteger(net) || !Number.isSafeInteger(outside) ||
+      !stores.every(p => !p.total_discrepancy && Number.isSafeInteger(p.line_paid_sum))) return null;
   const paid = stores.reduce((sum, p) => sum + p.line_paid_sum, 0);
-  return { net, paid, gap: Math.abs(paid - net) };
+  const difference = paid - (net + outside);
+  const gap = Math.abs(difference);
+  const label = difference < 0 ? "票面少于登记" : difference > 0 ? "票面多于登记" :
+    insight.funding_issue ? "合计差额" : "金额一致";
+  return { net, outside, paid, gap, label };
 }
 
 function paperPayments(paper, current) {
@@ -1911,9 +1916,12 @@ function insightDetails(debit, amounts) {
   if (storePapers.length === 1 && storePapers[0].tenders?.length)
     audit.append(paperPayments(storePapers[0], insight.current));
   if (amounts) {
-    const { paid, net, gap } = amounts;
+    const { paid, net, outside, label, gap } = amounts;
     const totals = el("div", undefined, "comparison-amounts");
-    for (const [label, value] of [["票面逐行实收", paid], ["本单净扣", net], [paid < net ? "票面少于净扣" : "差额", gap]]) {
+    const entries = [["票面逐行实收", paid], ["本单净扣", net]];
+    if (outside) entries.push(["登记另收", outside]);
+    entries.push([label, gap]);
+    for (const [label, value] of entries) {
       const part = el("div");
       part.append(el("span", label), el("b", money(value)));
       totals.append(part);
@@ -2179,7 +2187,8 @@ async function historyPage(append) {
     const amounts = receiptAmounts(x);
     const papers = x.receipt_insight?.papers || [];
     const previewOnly = papers.some(p => p.preview) && !papers.some(p => p.kind === "store" && !p.preview);
-    const sub = previewOnly ? "缺正式小票" : amounts?.gap ? "差额 " + money(amounts.gap) :
+    const sub = previewOnly ? "缺正式小票" : amounts?.gap ? amounts.label + " " + money(amounts.gap) :
+      x.receipt_insight?.funding_issue ? "付款构成待核对" : amounts?.outside ? "组合支付 · 金额一致" :
       papers.length ? papers.length + " 张小票" : "";
     if (sub) status.append(el("small", sub));
     const toggle = el("button", undefined, "order-toggle");
@@ -2200,7 +2209,14 @@ async function historyPage(append) {
     row.append(heading);
     if (x.gift || x.external_paid) row.append(el("small", fundingText(x), "muted"));
     const panels = el("div", undefined, "debit-panels");
-    if (x.receipt_issue) row.append(el("p", x.receipt_issue, "attention"));
+    const issue = x.receipt_issue || x.receipt_insight?.funding_issue;
+    if (issue) row.append(el("p", issue, "attention"));
+    if (x.receipt_review?.entry_notice) row.append(el("p", x.receipt_review.entry_notice, "attention"));
+    if (x.receipt_insight?.current && !issue) {
+      const differences = (x.receipt_insight.fields || []).filter(f => f.status === "diff")
+        .map(f => f.label + "（小票 " + f.ticket + "，原单 " + f.recorded + "）");
+      if (differences.length) row.append(el("p", "请核对" + differences.join("、"), "attention"));
+    }
     if (x.receipt_review) panels.append(receiptDetails(x.receipt_review));
     if (x.receipt_insight) panels.append(insightDetails(x, amounts));
     panels.append(lines);
