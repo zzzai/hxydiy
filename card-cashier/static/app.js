@@ -1619,7 +1619,7 @@ async function loadOverview() {
     if (!data.recent.length) recent.append(el("p", "今天还没有扣款记录。", "muted"));
     for (const r of data.recent) {
       const row = el("div", undefined, "overview-recent-row");
-      row.append(cardThumbnail(r.tail),
+      row.append(
         el("strong", money(r.amount) + " · 卡尾号 " + r.tail),
         el("span", r.at.slice(0, 16).replace("T", " ") + " · " + r.verification),
         r.parent ? el("span", "随原单") : r.has_receipt_image ? el("span", r.reviewed ? (r.automatic ? "AI 已核对" : "票面已复核") : "已上传 · 待核对", "record-verified") : el("span", "小票待补", "record-pending"),
@@ -2182,7 +2182,7 @@ async function historyPage(append) {
     toggle.type = "button";
     toggle.setAttribute("aria-label", "展开或收起收银单 " + x.id);
     toggle.setAttribute("aria-expanded", "false");
-    heading.append(cardThumbnail(x.tail), order, card, verify, status, debitBalances(x), toggle);
+    heading.append(order, card, verify, status, debitBalances(x), toggle);
     const meta = el("div", undefined, "debit-meta");
     meta.append(el("span", "扣前 " + money(x.before)), el("span", "核验：" + x.verification));
     if (x.parent) meta.append(el("span", "对应原单 " + x.parent));

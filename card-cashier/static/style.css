@@ -1533,10 +1533,9 @@ details {
     background: transparent;
     box-shadow: none;
   }
-  .lookup-panel #lookup { display: grid; grid-template-columns: 1fr minmax(350px,1.4fr); align-items: center; gap: 6px 20px; margin-bottom: 24px; }
-  #lookup > label { color: var(--ink); font-size: 32px; font-weight: 600; margin: 0; line-height: 1.22; letter-spacing: -.025em; }
-  #lookup-hint { margin: 0; font-size: 14px; }
-  .search-controls { grid-column: 2; grid-row: 1 / 3; position: relative; }
+  .lookup-panel #lookup { margin-bottom: 20px; }
+  #lookup > label, #lookup-hint { display: none; }
+  .search-controls { position: relative; }
   .search-controls .ui-icon { position: absolute; left: 16px; color: #737379; width: 20px; height: 20px; top: calc(50% - 10px); pointer-events: none; }
   .search-controls #card-no { min-height: 49px; padding-inline: 46px 14px; font-size: 18px; background: white; border-color: transparent; border-radius: 14px; }
   .search-controls #card-no::placeholder { font-size: 16px; }
@@ -1777,15 +1776,14 @@ details {
   .handover-line strong { font-size: 16px; }
   .handover-line:not(:first-child) { border-bottom: 1px solid var(--line); }
   #overview-recent .overview-recent-row {
-    grid-template-columns: 68px 1fr 1.35fr .85fr auto;
+    grid-template-columns: 1fr 1.35fr .85fr auto;
     gap: 16px;
     padding-block: 14px;
     border-color: var(--line);
   }
   #overview-recent .overview-recent-row > strong { font-size: 16px; }
-  #overview-recent .overview-recent-row > span:not(.card-thumbnail) { font-size: 14px; }
+  #overview-recent .overview-recent-row > span { font-size: 14px; }
   #overview-recent .overview-recent-row:last-child { border-bottom: 0; }
-  #overview-recent .card-thumbnail span { color: white; font-size: 9px; }
   .history-heading .actions > *, #history-jump { color: var(--link); font-size: 14px; background: transparent; border: 0; padding-inline: 9px; }
   #history h1 { margin: 0; }
   #workspace > #history { padding-inline: 25px; }
@@ -1853,7 +1851,7 @@ details {
 }
 #history-rows .debit-heading {
   display: grid;
-  grid-template-columns: 68px 1fr 1fr 1.32fr .85fr 1fr 20px;
+  grid-template-columns: 1fr 1fr 1.32fr .85fr 1fr 20px;
   gap: 16px;
   min-height: 80px;
   padding: 13px 0;
@@ -2057,7 +2055,6 @@ details {
 }
 @media (max-width: 1010px) {
   #history-rows .debit-heading { grid-template-columns: 1fr .85fr 1.2fr .85fr .9fr 18px; gap: 10px; }
-  .debit-heading .card-thumbnail { display: none; }
   .ticket-comparison { grid-template-columns: 1fr; }
   .ticket-audit { border: none; padding: 0; }
 }
