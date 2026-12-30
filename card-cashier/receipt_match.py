@@ -725,7 +725,7 @@ def _join_unique(values):
     return result
 
 
-def build_insight(row, detail, current=True, matched=False, issue=""):
+def build_insight(row, detail, current=True, matched=False, issue="", review=None):
     """Read-only per-paper transcription and field comparison; never changes basket or ledger."""
     r = dict(row)
     raw_papers = papers_of(detail)
@@ -887,12 +887,17 @@ def build_insight(row, detail, current=True, matched=False, issue=""):
     if not current:
         notes.append("原单在识别后发生过更正或退回，以下按当时识别结果分列展示，不替换当前统计。")
     shared = r.get("copies", 1) > 1
+    # A validated historical review records payments beyond the original basket.
+    # An automatic review instead repeats the outside amount already entered at checkout.
+    reviewed_extra = 0
+    if current and matched and not shared and review and not review.get("automatic") and review["ids"] == [r["id"]]:
+        reviewed_extra = review["outside"]
     funding_issue = ""
     if shared:
         notes.append("同图关联多笔扣款，请按整票核对。")
     elif current and formal_papers and not detail.get("conflict"):
         try:
-            check_payments(r, detail)
+            check_payments(dict(r, outside=(r.get("outside") or 0) + reviewed_extra), detail)
         except Difference as exc:
             funding_issue = str(exc)
     if matched:
@@ -906,7 +911,7 @@ def build_insight(row, detail, current=True, matched=False, issue=""):
 
     return dict(source="AI 识别", auto_matched=bool(matched), current=bool(current), note=" ".join(notes),
                 papers=papers, fields=fields, shared=shared, conflict=bool(detail.get("conflict")),
-                funding_issue=funding_issue)
+                funding_issue=funding_issue, reviewed_extra=reviewed_extra)
 
 
 def load_insights(db, state, where, args, reviews, insights, issues=None):
@@ -922,6 +927,6 @@ def load_insights(db, state, where, args, reviews, insights, issues=None):
         try:
             insights[row["id"]] = build_insight(
                 row, detail, current=current, matched=bool(review and not review.get("partial")),
-                issue=(issues or {}).get(row["id"], ""))
+                issue=(issues or {}).get(row["id"], ""), review=review)
         except Exception:
             continue

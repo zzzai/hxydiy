@@ -57,6 +57,19 @@ class ReceiptEntryTests(unittest.TestCase):
         self.assertEqual([x["name"] for x in review["lines"] if x["kind"] == "product"], ["大麦茶"])
         self.assertEqual(json.dumps([self.row, self.data]), before)
 
+    def test_only_use_validated_historical_outside_once(self):
+        review = dict(ids=[self.row["id"]], outside=2330)
+        row = dict(self.row, outside=0)
+        historical = match.build_insight(row, self.data, matched=True, review=review)
+        self.assertEqual(historical["reviewed_extra"], 2330)
+        self.assertFalse(historical["funding_issue"])
+        for changes in (dict(current=False), dict(matched=False), dict(review=dict(review, ids=[7, 8]))):
+            options = dict(dict(matched=True, review=review), **changes)
+            self.assertEqual(match.build_insight(row, self.data, **options)["reviewed_extra"], 0)
+        automatic = match.build_insight(self.row, self.data, matched=True, review=dict(review, automatic=True))
+        self.assertEqual(automatic["reviewed_extra"], 0)
+        self.assertFalse(automatic["funding_issue"])
+
     def test_reclassification_needs_unique_catalog_and_ticket_evidence(self):
         for bad in (dict(description="加项"), dict(kind="product", units=1)):
             with self.subTest(bad=bad), self.assertRaises(match.Difference):

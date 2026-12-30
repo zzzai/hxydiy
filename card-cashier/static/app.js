@@ -1863,14 +1863,15 @@ function receiptAmounts(debit) {
   const stores = (insight.papers || []).filter(p => p.kind === "store" && !p.preview);
   const net = debit.amount + (debit.supplements ?? 0) - (debit.refund_amount ?? 0);
   const outside = debit.external_paid ?? 0;
-  if (!stores.length || !Number.isSafeInteger(net) || !Number.isSafeInteger(outside) ||
+  const reviewed = insight.reviewed_extra ?? 0;
+  if (!stores.length || ![net, outside, reviewed].every(Number.isSafeInteger) ||
       !stores.every(p => !p.total_discrepancy && Number.isSafeInteger(p.line_paid_sum))) return null;
   const paid = stores.reduce((sum, p) => sum + p.line_paid_sum, 0);
-  const difference = paid - (net + outside);
+  const difference = paid - (net + outside + reviewed);
   const gap = Math.abs(difference);
   const label = difference < 0 ? "票面少于登记" : difference > 0 ? "票面多于登记" :
     insight.funding_issue ? "合计差额" : "金额一致";
-  return { net, outside, paid, gap, label };
+  return { net, outside, reviewed, paid, gap, label };
 }
 
 function paperPayments(paper, current) {
@@ -1916,10 +1917,11 @@ function insightDetails(debit, amounts) {
   if (storePapers.length === 1 && storePapers[0].tenders?.length)
     audit.append(paperPayments(storePapers[0], insight.current));
   if (amounts) {
-    const { paid, net, outside, label, gap } = amounts;
+    const { paid, net, outside, reviewed, label, gap } = amounts;
     const totals = el("div", undefined, "comparison-amounts");
     const entries = [["票面逐行实收", paid], ["本单净扣", net]];
     if (outside) entries.push(["登记另收", outside]);
+    if (reviewed) entries.push(["复核补记另收", reviewed]);
     entries.push([label, gap]);
     for (const [label, value] of entries) {
       const part = el("div");
@@ -2188,7 +2190,8 @@ async function historyPage(append) {
     const papers = x.receipt_insight?.papers || [];
     const previewOnly = papers.some(p => p.preview) && !papers.some(p => p.kind === "store" && !p.preview);
     const sub = previewOnly ? "缺正式小票" : amounts?.gap ? amounts.label + " " + money(amounts.gap) :
-      x.receipt_insight?.funding_issue ? "付款构成待核对" : amounts?.outside ? "组合支付 · 金额一致" :
+      x.receipt_insight?.funding_issue ? "付款构成待核对" :
+      amounts?.outside || amounts?.reviewed ? "组合支付 · 金额一致" :
       papers.length ? papers.length + " 张小票" : "";
     if (sub) status.append(el("small", sub));
     const toggle = el("button", undefined, "order-toggle");
@@ -2211,6 +2214,7 @@ async function historyPage(append) {
     const panels = el("div", undefined, "debit-panels");
     const issue = x.receipt_issue || x.receipt_insight?.funding_issue;
     if (issue) row.append(el("p", issue, "attention"));
+    if (amounts?.reviewed) row.append(el("small", "复核补记另收 " + money(amounts.reviewed), "muted"));
     if (x.receipt_review?.entry_notice) row.append(el("p", x.receipt_review.entry_notice, "attention"));
     if (x.receipt_insight?.current && !issue) {
       const differences = (x.receipt_insight.fields || []).filter(f => f.status === "diff")

@@ -9,6 +9,7 @@ async function checkReceiptLayout(page, width) {
   const list = page.locator("#history-rows");
   const rows = list.locator("article.record");
   let registered = false;
+  let historical = false;
   await page.route("**/sample-slip.svg", route => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="56" viewBox="0 0 42 56"><rect width="42" height="56" fill="#f3efe8"/><path stroke="#847b73" stroke-width="2" d="M9 8h24M5 14h32M5 20h32M5 26h32M5 32h32M5 39h32M24 46h13"/></svg>',
@@ -62,10 +63,15 @@ async function checkReceiptLayout(page, width) {
         x.receipt_review = {ids: [x.id], lines: [], source: "AI 识别", automatic: true,
           entry_notice: "录入差异 · 小票加钟 1 次，收银录入 1 条自定义「加钟」。"};
         x.receipt_insight.fields[2] = {label: "房间", status: "diff", ticket: "808", recorded: "809"};
+        if (historical) {
+          x.external_paid = 0;
+          x.receipt_review = {ids: [x.id], lines: [], source: "历史复核", outside: extra};
+          x.receipt_insight.reviewed_extra = extra;
+        }
       }
     });
     await route.fulfill({response, json: data});
-  }, {times: 2});
+  }, {times: 3});
   await page.locator("#history-query").press("Enter");
   const disclosures = list.locator(".receipt-insight");
   await disclosures.nth(1).waitFor({state: "attached"});
@@ -120,6 +126,14 @@ async function checkReceiptLayout(page, width) {
     ["¥437.70", "¥379.70", "¥58.00", "¥0.00"]);
   assert.equal(await row.locator(".comparison-amounts.has-gap").count(), 0);
   assert(await rows.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)));
+
+  historical = true;
+  await page.locator("#history-query").press("Enter");
+  await row.getByText("复核补记另收 ¥58.00", {exact: true}).waitFor();
+  assert.equal(await row.getByText("组合支付 · 金额一致").isVisible(), true);
+  assert.equal(await row.locator(".comparison-amounts.has-gap").count(), 0);
+  assert.deepEqual(await row.locator(".comparison-amounts b").allTextContents(),
+    ["¥437.70", "¥379.70", "¥58.00", "¥0.00"]);
 }
 
 async function run(origin, width) {
