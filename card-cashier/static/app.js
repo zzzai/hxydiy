@@ -30,6 +30,7 @@ const ui = {
   tab: "sale",
   historyQuery: "",
   receiptFilter: "",
+  receiptThreshold: 3,
   historyRange: "",
   historySource: "",
   historyStore: "",
@@ -1691,6 +1692,7 @@ async function openTab(id, focusId = null, filter = "") {
 }
 
 function showReceiptReminder({missing, threshold}) {
+  ui.receiptThreshold = threshold;
   const banner = $("receipt-reminder");
   banner.hidden = !missing;
   const urgent = missing >= threshold;
@@ -2032,8 +2034,14 @@ function reportMoney(fen) {
 function showHistorySummary(data, warnings) {
   $("history-count").textContent = "当前筛选 " + data.count + " 笔";
   const missing = $("history-missing");
-  missing.textContent = "小票待补 " + data.pending_receipts + " 笔";
-  missing.classList.toggle("has-missing", data.pending_receipts > 0);
+  const count = data.pending_receipts;
+  const urgent = count >= ui.receiptThreshold;
+  missing.disabled = !count;
+  missing.classList.toggle("urgent", urgent);
+  missing.textContent = urgent
+    ? "有 " + count + " 笔扣款待补小票，请及时补传，方便交班核对。"
+    : "小票待补 " + count + " 笔";
+  if (count) missing.append(el("span", "查看待补 ›"));
   inlineStatus("history-warnings", warnings?.join(" "));
   $("history-members").textContent = data.members ?? "—";
   $("history-cleared-members").textContent = data.cleared_members ?? "—";
@@ -2111,7 +2119,7 @@ function showConsumption(data, stores) {
 function receiptUploadButton(order, label) {
   return button(label, () => pickReceipt(order.request_key, () => historyPage(false)), "quiet receipt-upload");
 }
-async function historyPage(append) {
+async function historyPage(append, jumpToRows = false) {
   const seq = ++ui.historySeq,
     query = new URLSearchParams();
   if (ui.focusId) query.set("id", ui.focusId);
@@ -2331,6 +2339,7 @@ async function historyPage(append) {
     ui.historyBefore = x.id;
   }
   $("history-more").hidden = !r.more;
+  if (jumpToRows) focusHistoryRows();
 }
 function projectComparison(request) {
   const pair = el("div", undefined, "project-comparison");
@@ -2974,9 +2983,15 @@ on("overview-sale", "click", () => openTab("sale"));
 on("overview-history", "click", () => openTab("history"));
 on("overview-claims", "click", () => openTab("manual"));
 on("overview-requests", "click", () => openTab("requests"));
-on("history-jump", "click", () => {
+function focusHistoryRows() {
   $("history-rows").focus({preventScroll: true});
   $("history-rows").scrollIntoView({block: "start"});
+}
+on("history-jump", "click", focusHistoryRows);
+on("history-missing", "click", () => {
+  if (ui.receiptFilter === "pending" || ui.focusId) return focusHistoryRows();
+  setReceiptFilter("pending");
+  return historyPage(false, true);
 });
 on("history-claims", "click", () => openTab("manual"));
 on("history-requests", "click", () => openTab("requests"));

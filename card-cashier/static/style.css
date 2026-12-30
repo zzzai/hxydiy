@@ -1208,7 +1208,20 @@ details {
   color: var(--muted);
 }
 .history-overview-head h2 { margin: 0; font-size: 19px; color: var(--ink); }
-.history-overview-head .has-missing { color: #b32922; font-weight: 600; }
+#history-missing {
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--receipt-red);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+#history-missing:disabled { color: var(--muted); font-weight: 400; opacity: 1; cursor: default; }
+#history-missing.urgent { background: #fff0ef; padding: 5px 11px; border-radius: 8px; }
+#history-missing span { margin-left: 10px; white-space: nowrap; }
+#history-missing:hover span { text-decoration: underline; text-underline-offset: 3px; }
 #item-export { margin-left: auto; padding: 0; }
 #history-warnings { margin: 10px 0 0; color: var(--accent); font-size: 14px; }
 #history-summary {
