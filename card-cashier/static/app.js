@@ -2196,7 +2196,7 @@ async function historyPage(append) {
     row.append(heading);
     if (x.gift || x.external_paid) row.append(el("small", fundingText(x), "muted"));
     const panels = el("div", undefined, "debit-panels");
-    if (x.receipt_issue) row.append(el("p", x.receipt_issue, amounts?.gap ? "attention receipt-note" : "attention"));
+    if (x.receipt_issue) row.append(el("p", x.receipt_issue, "attention"));
     if (x.receipt_review) panels.append(receiptDetails(x.receipt_review));
     if (x.receipt_insight) panels.append(insightDetails(x, amounts));
     panels.append(lines);

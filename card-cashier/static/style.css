@@ -1947,7 +1947,6 @@ details {
 #history-rows .record-actions > :is(a.report-link,button):hover { text-decoration: underline; text-underline-offset: 3px; }
 #history-rows .record-actions > button.soft { color: var(--green); font-weight: 600; }
 #history-rows .record-actions .request-change { color: #55565d; }
-.record:has(> .debit-panels[hidden]) > .receipt-note { display: none; }
 .debit-panels { padding: 13px 0 17px; border-top: 1px solid var(--line); }
 .debit-panels > details { padding: 0; margin: 0; border: 0; }
 #history-rows .debit-panels > details > summary {
