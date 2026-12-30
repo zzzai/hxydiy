@@ -177,6 +177,122 @@ class RepairTests(CashierHttpCase):
                 member_claims.check_phone(db, self.key, card, "13900001234")
         self.assertEqual(self.post("till", "debit-code", self.sale()).status_code, 409)
 
+    def test_sms_history_is_card_and_sender_scoped_without_payment_secrets(self):
+        card = self.selected()
+        other_card = self.post("till", "search", {"query":"000010002"}).json["matches"][0]["selection"]
+        body = {"card":card}
+        self.assertEqual(self.post("till", "sms-history", {"card":self.card}).status_code, 400)
+        self.assertEqual(self.post("other", "sms-history", {**body,"staff_id":1}).status_code, 400)
+        order = self.sale()
+        sent = self.post("till", "debit-code", order).json
+        sms = self.post("till", "sms-history", body).json["items"][0]
+        self.assertEqual(set(sms), {"created","operator","purpose","amount","phone_tail","verification","delivery"})
+        self.assertEqual((sms["purpose"],sms["phone_tail"],sms["amount"],sms["verification"],sms["delivery"]),
+                         ("debit","1234",7990,"unused","accepted"))
+        self.assertEqual(self.post("other","sms-history",body).json["items"], [])
+        self.assertEqual(self.post("boss","sms-history",{"card":other_card}).json["items"], [])
+        self.assertEqual(self.post("till","debits",dict(order, verified=True,
+                         challenge=sent["challenge"], code=self.messages[-1][1])).status_code, 200)
+        with cashier.write(self.state) as db:
+            db.execute("UPDATE sms_challenges SET created=created-90000")
+        self.assertEqual(self.post("other", "debit-code", dict(self.sale(),before=52010)).status_code, 200)
+        records = self.post("boss", "sms-history", body).json["items"]
+        self.assertEqual([x["operator"] for x in records], ["other","till"])
+        self.assertEqual((records[1]["verification"],records[1]["delivery"]),("used","unavailable"))
+        self.assertNotIn(sent["challenge"], str(records))
+        self.assertNotIn(self.messages[0][0], str(records))
+        self.assertEqual(len(self.messages),2)
+        self.assertEqual(len(self.get("boss","history").json["items"]),1)
+
+    def test_debit_sms_is_bound_to_one_order_through_resends_and_archive(self):
+        order = self.sale()
+        with patch("sms.RESEND",0):
+            # Same member, same value, different order.
+            self.assertEqual(self.post("till","debit-code",self.sale()).status_code,200)
+            # Reusing a draft key with different items does not link that old quote.
+            changed = dict(order,items=[dict(sku="basic70",qty=1,extra=0)])
+            self.assertEqual(self.post("till","debit-code",changed).status_code,200)
+            self.assertEqual(self.post("till","debit-code",order).status_code,200)
+            sent = self.post("till","debit-code",order).json
+        posted = self.post("till","debits",dict(order,verified=True,challenge=sent["challenge"],code=self.messages[-1][1]))
+        self.assertEqual(posted.status_code,200,posted.json)
+        def records(who):
+            return self.get(who,"history").json["items"][0]["sms_records"]
+        for who in ("till","boss"):
+            items = records(who)
+            self.assertEqual([item["verification"] for item in items], ["used","replaced"])
+            self.assertTrue(all(item["amount"] == 7990 and item["phone_tail"] == "1234" for item in items))
+            self.assertNotIn(sent["challenge"],str(items))
+            self.assertNotIn("order_tag",str(items))
+        with cashier.write(self.state) as db:
+            db.execute("UPDATE sms_challenges SET created=created-90000")
+        self.assertEqual(self.post("till","debit-code",dict(self.sale(),before=52010)).status_code,200)
+        self.assertEqual([item["verification"] for item in records("till")],["used","replaced"])
+        self.assertEqual(self.get("other","history").json["items"],[])
+
+    def test_sms_log_pagination_and_filters(self):
+        with cashier.write(self.state) as db:
+            for i in range(23):
+                db.execute("""INSERT INTO sms_challenges
+                    (id,staff_id,card_id,phone_hash,debit_key,fingerprint,amount,proof,created,status)
+                    SELECT ?,u.id,c.id,p.phone_hash,?,'private-fp',?,'secret-proof',1700000000,'failed'
+                    FROM staff u,cards c JOIN card_phones p ON p.card_id=c.id
+                    WHERE u.username=? AND c.tail='0001'""",
+                    (f"seq-{i}",str(i),100+i,"other" if i==22 else "till"))
+        for invalid in ({"tail":"12"},{"tail":"13900001234"},{"day":"2026-02-31"},{"day":[]},
+                        {"before":1},{"delivery":"invalid"},{"staff_id":2}):
+            self.assertEqual(self.post("till","sms-log",invalid).status_code,400)
+        self.assertEqual(self.post("boss","sms-log",{}).json["count"],23)
+        self.assertEqual(self.post("other","sms-log",{}).json["count"],1)
+        self.assertEqual(self.post("till","sms-log",{"tail":"0002"}).json["count"],0)
+        self.assertEqual(self.post("till","sms-log",{"day":"2023-11-14"}).json["count"],0)
+        self.assertEqual(self.post("till","sms-log",{"delivery":"delivered"}).json["count"],0)
+        first = self.post("till","sms-log",{"day":"2023-11-15","tail":"1234","delivery":"unconfirmed"}).json
+        self.assertEqual((len(first["items"]),first["count"]),(20,22))
+        self.assertTrue(all(row["card_tail"]=="0001" and row["operator"]=="till" for row in first["items"]))
+        for sensitive in ("secret-proof","private-fp","seq-","phone_hash","challenge",self.card,"13900001234"):
+            self.assertNotIn(sensitive, str(first["items"]))
+        self.assertEqual(self.get("till","history").json["items"], [])
+        self.assertEqual(self.messages,[])
+        # A new send archives the previous rows while the cashier is paging through results.
+        self.assertEqual(self.post("till","debit-code",self.sale()).status_code,200)
+        second = self.post("till","sms-log",{"before":first["before"],"tail":"0001"}).json
+        self.assertIsNone(second["before"])
+        self.assertEqual(sorted(row["amount"] for row in first["items"]+second["items"]),list(range(100,122)))
+
+    def test_sms_summaries_survive_cleanup_but_credentials_do_not(self):
+        body = {"card":self.selected()}
+        with cashier.write(self.state) as db:
+            for i, (status, delivery) in enumerate([("used","delivered"),("replaced","failed"),("sent","waiting"),
+                                                     ("failed",None)]):
+                db.execute("""INSERT INTO sms_challenges
+                    (id,staff_id,card_id,phone_hash,debit_key,fingerprint,amount,proof,created,status)
+                    SELECT ?,u.id,c.id,p.phone_hash,?,'private-fp',7990,'secret-proof',?,?
+                    FROM staff u,cards c JOIN card_phones p ON p.card_id=c.id
+                    WHERE u.username='till' AND c.tail='0001'""",
+                    (f"test-id-{i}", "review-42" if i == 2 else str(i), 1700000000+i, status))
+                if delivery:
+                    db.execute("INSERT INTO sms_dispatches(challenge,business_id,phone,delivery) VALUES(?,?,?,?)",
+                               (f"test-id-{i}","private-id",b"private-phone",delivery))
+        self.assertEqual(self.post("till", "debit-code", self.sale()).status_code, 200)
+        with cashier.read(self.state) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM sms_dispatches").fetchone()[0],0)
+            self.assertEqual(db.execute("SELECT count(*) FROM sms_challenges").fetchone()[0],2)
+            archived = db.execute("SELECT ref FROM audit WHERE action='sms_summary'").fetchall()
+            self.assertEqual(len(archived),4)
+            for field in ("private","secret","test-id","phone_hash","review-42"):
+                self.assertNotIn(field, str([row[0] for row in archived]))
+        saved = self.post("boss", "sms-history", body).json["items"]
+        self.assertEqual(len(saved),5)
+        self.assertEqual(self.post("till","sms-log",{}).json["count"],5)
+        self.assertEqual(self.post("other","sms-log",{}).json["count"],0)
+        self.assertEqual(self.post("boss","sms-log",{"delivery":"failed"}).json["count"],1)
+        self.assertEqual([x["delivery"] for x in saved[1:]],["unconfirmed","unavailable","failed","delivered"])
+        self.assertEqual([x["verification"] for x in saved[1:]],["inactive","expired","replaced","used"])
+        self.assertEqual(saved[2]["purpose"],"review")
+        self.assertEqual(self.post("till", "sms-history", body).json["items"],saved)
+        self.assertEqual(self.post("other", "sms-history", body).json["items"],[])
+
     def test_delivery_status_is_scoped_cached_and_independent_of_payment(self):
         calls = []
 
@@ -202,6 +318,31 @@ class RepairTests(CashierHttpCase):
         for who in ("boss", "till"):
             self.assertEqual(self.post(who, "sms-status", {"card": card}).json["delivery"], "delivered")
         self.assertEqual(len(calls), 1)
+        with cashier.write(self.state) as db:
+            db.execute("UPDATE sms_challenges SET created=created-65")
+        self.assertEqual(self.post("till", "debit-code", self.sale()).status_code,200)
+        data = self.post("till", "sms-history", {"card": card}).json["items"]
+        self.assertEqual([x["delivery"] for x in data],["waiting","delivered"])
+        self.assertNotIn("synthetic-business-id",str(data))
+        self.assertEqual(len(calls),1)
+        target = {"card":card,"record":data[0]["record"]}
+        self.assertEqual(self.post("other", "sms-status", target).json["delivery"],"none")
+        self.assertEqual(self.post("till", "sms-status", dict(target,record="")).status_code,400)
+        self.assertEqual(len(calls),1)
+        pending = self.post("till","sms-log",{"delivery":"waiting"}).json["items"]
+        self.assertEqual(len(pending),1)
+        scoped = {"record":pending[0]["record"]}
+        self.assertEqual(self.post("other","sms-log/status",scoped).json["delivery"],"none")
+        for invalid in ({}, {"record":None}, {"record":""}, {"record":123}):
+            self.assertEqual(self.post("till","sms-log/status",invalid).status_code,400)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(self.post("boss","sms-log/status",scoped).json["delivery"],"delivered")
+        self.assertEqual(self.post("boss", "sms-status", target).json["delivery"],"delivered")
+        self.assertEqual(len(calls),2)
+        with cashier.write(self.state) as db:
+            db.execute("UPDATE card_phones SET phone_hash='new-binding',tail='9999'")
+        records = self.post("boss", "sms-history", {"card": card}).json["items"]
+        self.assertEqual([item["phone_tail"] for item in records], ["1234","1234"])
         self.assertEqual(self.get("boss", "history").json["items"], [])
 
     def test_cashier_left_assignment_is_scoped_consumed_and_reports_only_delta(self):
@@ -221,7 +362,10 @@ class RepairTests(CashierHttpCase):
         self.assertEqual(self.post("boss", "assign", assign).status_code, 200)
         self.assertEqual(self.post("boss", "assign", assign).status_code, 200)
         self.assertEqual(self.get("other", "requests").json["assigned"][0]["debit_id"], ticket)
-        self.assertTrue(self.get("other", f"history?id={ticket}").json["items"][0]["can_request_change"])
+        assigned = self.get("other", f"history?id={ticket}").json["items"][0]
+        self.assertTrue(assigned["can_request_change"])
+        self.assertEqual(assigned["sms_records"],[])
+        self.assertEqual(len(self.get("boss", f"history?id={ticket}").json["items"][0]["sms_records"]),1)
         self.assertEqual(self.get("other", "history").json["items"], [])
         req = dict(
             debit_id=ticket,

@@ -75,14 +75,17 @@ async function run(origin, width) {
     await content(till, "receipt", "已扣款 ¥79.90");
     await click(admin, "tab-history");
     const original = admin.locator('[data-receipt-id="1"]');
+    await original.locator(".order-toggle").click();
     await original.getByText("指派接手", {exact:true}).click();
     await original.getByLabel("接手收银员").selectOption({label:"relief"});
     await original.getByLabel("指派原因").fill("原经手收银员已下班");
     await original.getByRole("button", {name:"确认指派"}).click();
     await original.getByText(/接手人 relief/).waitFor();
     const relief = await login("relief");
-    await click(relief, "tab-requests");
+    await click(relief, "tab-history");
+    await click(relief, "history-requests");
     await relief.getByRole("button", {name:/办理原单 1/}).click();
+    await relief.locator('[data-receipt-id="1"] .order-toggle').click();
     await relief.locator('[data-receipt-id="1"]').getByRole("button", {name:"申请更正"}).click();
     await content(relief, "correction-title", "更正收银单 1");
     for (const page of [till, admin, relief])

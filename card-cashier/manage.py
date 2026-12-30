@@ -17,6 +17,7 @@ import manual_debits
 import member_profile
 import phonebook
 import reviewed_contacts
+import receipt_match
 
 
 def main():
@@ -165,6 +166,15 @@ def main():
             if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise RuntimeError("Backup verification failed")
         shutil.copy2(state / "lookup.key", dest / "lookup.key")
+        supplement = state / "receipt-reviews.json"
+        if supplement.is_file():
+            shutil.copy2(supplement, dest / supplement.name)
+        directory = state / receipt_match.DIRECTORY
+        if directory.is_dir():
+            target = dest / receipt_match.DIRECTORY
+            target.mkdir(mode=0o700)
+            for path in directory.glob("*.json"):
+                shutil.copy2(path, target / path.name)
         print(dest.name)
 
 

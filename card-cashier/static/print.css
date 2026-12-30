@@ -89,6 +89,25 @@ thead {
   size: A4 landscape;
   margin: 10mm;
 }
+@media screen {
+  html { background: #f5f5f7; }
+  body {
+    margin: 28px auto;
+    background: white;
+    color: #1d1d1f;
+    border-radius: 18px;
+    padding: 24px;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, "PingFang SC", "MiSans", "Microsoft YaHei", sans-serif;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 2px 12px #13131b08;
+  }
+  body.ticket { max-width: 410px; }
+  .toolbar { text-align: right; border-bottom: 1px solid #e7e7eb; padding-bottom: 16px; }
+  .toolbar button { border-radius: 12px; background: #106348; padding: 10px 18px; font: inherit; color: white; }
+  .toolbar button:hover { background: #0b513c; }
+  th, td { padding: 12px 8px; border-color: #e7e7eb; }
+  th { color: #686870; font-weight: 500; }
+}
 @media print {
   body {
     padding: 0;

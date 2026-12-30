@@ -123,6 +123,11 @@ class ClaimTests(test_manual_sales.CashierHttpCase):
         with patch("sms.secrets.randbelow", return_value=682347):
             challenge = self.post("till", "claim-code", form).json["challenge"]
         self.assertEqual(self.messages, [("13955556666", "682347")])
+        selection = self.post("till","search",{"query":form["card"]}).json["matches"][0]["selection"]
+        rows = self.post("boss","sms-history",{"card":selection}).json["items"]
+        self.assertEqual((rows[0]["purpose"],rows[0]["amount"]),("claim",None))
+        self.assertNotIn("13955556666",str(rows))
+        self.assertNotIn("682347",str(rows))
         self.assertEqual(
             self.post("till", "claims", {**form, "challenge": challenge, "code": "000000"}).status_code, 422
         )

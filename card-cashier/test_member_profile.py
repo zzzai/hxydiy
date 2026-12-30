@@ -134,7 +134,11 @@ class MemberProfileTests(unittest.TestCase):
                 self.assertIn("no-store", res.headers["Cache-Control"])
                 detail = res.json
                 fields = {k: v for group in detail["groups"] for k, v in group["fields"]}
-                self.assertEqual(fields, original)
+                expected = original.copy()
+                if role == "cashier":
+                    expected["手机号"] = "139****1234"
+                    self.assertNotIn("13900001234", str(detail))
+                self.assertEqual(fields, expected)
                 self.assertEqual((detail["opening"], detail["balance"], detail["spent"], detail["debit_count"]),
                                  (60000, 60000, 0, 0))
                 self.assertEqual(bool(detail["checkout_blocked"]), original["手机号"].startswith("139*"))

@@ -74,6 +74,10 @@ def detail(db, key, card, *, role):
     count, gift_spent = db.execute("SELECT COUNT(*),COALESCE(SUM(CASE WHEN t.order_key IS NOT NULL THEN d.amount END),0) "
                                   "FROM debits d LEFT JOIN gift_tenders t ON t.order_key=d.request_key WHERE d.card_id=?",
                                   (card["id"],)).fetchone()
+    if role == "cashier" and fields:
+        if len(registered) == 11:
+            registered = registered[:3] + "****" + registered[-4:]
+        fields["手机号"] = registered
     view.update(opening=card["opening"], spent=card["opening"] - view["balance"], debit_count=count, gift_spent=gift_spent,
                 name=fields["会员姓名"] if fields else "",
                 registered_phone=registered, phone_review=review["status"] if review else None,
@@ -88,6 +92,8 @@ def detail(db, key, card, *, role):
         reason = ""
     promo = gifts.source(db, card) if profile else None
     view["gift_balance"] = promo["available"] if promo else None
+    if promo:
+        view["gift_spent"] = promo["opening"] - promo["available"]
     view["gift_checkout"] = role == "cashier" and not reason and view["balance"] == 0 and bool(promo and promo["available"] > 0)
     if not reason and view["balance"] == 0 and not (promo and promo["available"] > 0):
         reason = "本店可扣余额为零。"
