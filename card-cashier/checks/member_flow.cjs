@@ -456,7 +456,7 @@ async function run(origin, width) {
     await checkOverview("2", "¥579.60");
     const reminder = id("history-missing");
     assert((await reminder.innerText()).includes("小票待补 1 笔"));
-    assert(!(await reminder.innerText()).includes("交班"));
+    assert(!(await reminder.innerText()).includes("无法继续收银"));
     await id("history-source").selectOption("gift");
     await reminder.filter({hasText:"小票待补 0 笔"}).waitFor();
     assert(await reminder.isDisabled());
@@ -469,7 +469,7 @@ async function run(origin, width) {
       await route.fulfill({response, json:data});
     }, {times:1});
     await id("history-source").selectOption("principal");
-    await reminder.filter({hasText:"有 3 笔扣款待补小票，请及时补传，方便交班核对。"}).waitFor();
+    await reminder.filter({hasText:"小票待补 3 笔。请及时补齐，超过 3 笔未补将无法继续收银。"}).waitFor();
     assert(await reminder.evaluate(node => node.classList.contains("urgent")));
     await reminder.click();
     await id("history-rows").locator("article").waitFor();
@@ -477,7 +477,7 @@ async function run(origin, width) {
     assert.equal(await id("history-pending-receipt").getAttribute("aria-pressed"), "true");
     assert.equal(await id("history-source").inputValue(), "principal");
     assert(await id("history-rows").evaluate(node => document.activeElement === node));
-    assert(!(await reminder.innerText()).includes("交班"));
+    assert(!(await reminder.innerText()).includes("无法继续收银"));
     await reminder.click();
     assert.equal(await id("history-pending-receipt").getAttribute("aria-pressed"), "true");
     await id("history-reset").click();

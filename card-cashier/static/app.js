@@ -2039,7 +2039,7 @@ function showHistorySummary(data, warnings) {
   missing.disabled = !count;
   missing.classList.toggle("urgent", urgent);
   missing.textContent = urgent
-    ? "有 " + count + " 笔扣款待补小票，请及时补传，方便交班核对。"
+    ? "小票待补 " + count + " 笔。请及时补齐，超过 " + ui.receiptThreshold + " 笔未补将无法继续收银。"
     : "小票待补 " + count + " 笔";
   if (count) missing.append(el("span", "查看待补 ›"));
   inlineStatus("history-warnings", warnings?.join(" "));
