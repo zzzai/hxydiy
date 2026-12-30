@@ -41,13 +41,24 @@ async function run(origin, width) {
     const one=await station("cashier"), two=await station("relief");
     const {page,id}=one;
     await sale(one,"000010002","70");
+    const more = id("ticket-panel").getByText("更多操作", {exact:true});
+    assert(await id("ticket-fields").isHidden());
+    await more.click();
+    await id("ticket-store").fill("测试店");
+    await id("admin-evidence-ref").fill("A-11");
+    await id("ticket-check").click();
+    await id("ticket-status").getByText(/尚未登记/).waitFor();
+    await more.click();
+    assert(await id("ticket-fields").isHidden());
     await id("admin-manual-open").click();
+    assert.equal(await id("admin-evidence-ref").inputValue(),"A-11");
     await evidence(one,"A-11");
     await id("admin-receipt-file").setInputFiles({name:"fake.png",mimeType:"image/png",buffer:Buffer.from("synthetic")});
     await id("admin-manual-close").click();
     page.once("dialog",dialog=>dialog.accept());
     await id("switch-card").click();
     await sale(one,"000010001","50");
+    assert(await id("ticket-fields").isHidden());
     await id("admin-manual-open").click();
     for (const field of ["admin-evidence-ref","admin-payment-label","admin-reason","admin-receipt-file"])
       assert.equal(await id(field).inputValue(),"");
