@@ -6,10 +6,10 @@
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
     <link rel="icon" type="image/png" href="/card/assets/hetang-mark.png" />
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261230-after-sale-v1" />
-    <script src="/card/assets/app.js?v=20261230-after-sale-v1" defer></script>
-    <script src="/card/assets/manual.js?v=20261230-after-sale-v1" defer></script>
-    <script src="/card/assets/claims.js?v=20261230-after-sale-v1" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261230-checkout-v1" />
+    <script src="/card/assets/app.js?v=20261230-checkout-v1" defer></script>
+    <script src="/card/assets/manual.js?v=20261230-checkout-v1" defer></script>
+    <script src="/card/assets/claims.js?v=20261230-checkout-v1" defer></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
@@ -308,24 +308,6 @@
                   <button type="button" class="primary wide" id="checkout-claim">办理会员认领</button>
                   <button type="button" class="quiet wide" id="recheck-phone">刷新本卡核验状态</button>
                 </div>
-                <div id="ticket-home">
-                  <details id="ticket-panel" class="ticket-panel">
-                    <summary>更多操作</summary>
-                    <strong>同票分扣</strong>
-                    <span class="muted">同一张小票分多次结算时使用</span>
-                    <div id="ticket-fields">
-                      <div class="manual-pair">
-                        <label>服务门店<input id="ticket-store" maxlength="40" placeholder="本次消费门店" /></label>
-                        <label>营业日<input id="ticket-day" type="date" /></label>
-                      </div>
-                      <label>结账单号<input id="admin-evidence-ref" maxlength="80" placeholder="门店原票单号" /></label>
-                      <label>付款门店<input id="admin-payment-label" maxlength="40" placeholder="票面代扣门店" /></label>
-                      <label>整票实收（元）<input id="ticket-total" inputmode="decimal" placeholder="整票一次结清可留空" /></label>
-                      <button id="ticket-check" class="soft" type="button">查已结金额 / 继续分扣</button>
-                      <p class="muted" id="ticket-status" role="status" hidden></p>
-                    </div>
-                  </details>
-                </div>
                 <div id="payment">
                   <p id="sms-instruction"></p>
                   <button type="button" class="quiet" id="checkout-sms-help">收不到验证码／号码有误</button>
@@ -367,7 +349,17 @@
                     </section>
                     <section class="manual-section">
                       <h3>2. 票面信息</h3>
-                      <div id="ticket-manual"></div>
+                      <div id="ticket-fields">
+                        <div class="manual-pair">
+                          <label>服务门店<input id="ticket-store" maxlength="40" placeholder="本次消费门店" /></label>
+                          <label>营业日<input id="ticket-day" type="date" /></label>
+                        </div>
+                        <label>结账单号<input id="admin-evidence-ref" maxlength="80" placeholder="门店原票单号" /></label>
+                        <label>付款门店<input id="admin-payment-label" maxlength="40" placeholder="票面代扣门店" /></label>
+                        <label>整票实收（元）<input id="ticket-total" inputmode="decimal" placeholder="整票一次结清可留空" /></label>
+                        <button id="ticket-check" class="soft" type="button">查已结金额 / 继续分扣</button>
+                        <p class="muted" id="ticket-status" role="status" hidden></p>
+                      </div>
                       <label>手牌号<input id="admin-hand-tag" maxlength="40" placeholder="例如：8079" /></label>
                       <div class="manual-pair">
                         <label>房间号<input id="admin-room" maxlength="40" placeholder="例如：810" /></label>

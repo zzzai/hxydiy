@@ -1242,8 +1242,6 @@ details {
 
 #admin-scan-status.mismatch { color: #9a2d1f; font-weight: 700; }
 
-.ticket-panel { margin: 12px 0; color: #145341; }
-.ticket-panel summary { cursor: pointer; padding: 8px 0; }
 #ticket-fields { display: grid; gap: 8px; margin: 8px 0; min-width: 0; }
 #ticket-fields label { min-width: 0; font-size: 14px; }
 #ticket-fields input { display: block; width: 100%; min-width: 0; }
@@ -1645,7 +1643,6 @@ details {
   .cart-row { padding-block: 14px; }
   .cart-row .stat b { font-size: 18px; }
   .cart-control { margin-top: 8px; }
-  #checkout .ticket-panel { border-block: 1px solid var(--line); font-size: 14px; }
   #payment { margin: 12px 0; }
   #checkout-sms-help { min-height: 34px; padding: 2px 0 8px; font-size: 14px; }
   #admin-manual-open { min-height: 42px; font-size: 15px; }
@@ -1654,10 +1651,9 @@ details {
   .cart-control .stepper, .cart-control button { border-radius: 9px; }
   #checkout #sum { color: var(--ink); font-size: 28px; }
   #checkout #send-code, #charge, #admin-manual-open { min-height: 45px; }
-  #gift-checkout, .ticket-panel { color: var(--ink); }
+  #gift-checkout { color: var(--ink); }
   #sale #checkout :is(summary, .quiet) { color: var(--link); }
-  #checkout .ticket-panel { padding-block: 5px; }
-  #checkout .ticket-panel input, #ticket-fields select { border-radius: 9px; }
+  #ticket-fields select { border-radius: 9px; }
   #admin-manual-open { color: var(--link); }
   #sale-menu h3 { color: var(--muted); background: none; font-size: 14px; font-weight: 500; padding: 6px; border-bottom: 1px solid var(--line); }
   .service-pick strong { font-weight: 500; }

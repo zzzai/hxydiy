@@ -295,10 +295,26 @@ async function run(origin, width) {
       assert.equal(await id("send-code").isEnabled(), true);
       assert.equal(await id("admin-manual-open").isEnabled(), true);
     }
+    // A dismissed voucher draft must not attach its bill or photo to an SMS sale.
+    assert.equal(await page.getByText("更多操作", {exact:true}).count(), 0);
+    await id("admin-manual-open").click();
+    await id("ticket-store").fill("测试门店");
+    await id("admin-evidence-ref").fill("DRAFT-1");
+    await id("ticket-total").fill("1.00");
+    await id("admin-receipt-file").setInputFiles({name:"draft.png", mimeType:"image/png",
+      buffer:Buffer.from([137,80,78,71,13,10,26,10,12])});
+    await id("admin-scan-status").getByText(/照片已上传/).waitFor();
+    await id("admin-manual-close").click();
+    assert(await id("ticket-fields").isHidden());
+    const sending = page.waitForRequest("**/api/debit-code");
     await id("send-code").click();
+    assert.equal((await sending).postDataJSON().ticket, undefined);
     await id("sms-code").fill("654321");
+    const posting = page.waitForRequest("**/api/debits");
     await id("charge").click();
+    assert.equal((await posting).postDataJSON().ticket, undefined);
     await id("receipt").getByText("已扣款 ¥379.70").waitFor();
+    assert.equal(await id("receipt").locator(".receipt-preview").count(), 0);
     assert(await uploadButton.isVisible());
     await id("receipt-reminder").getByText(/你有 1 张小票待补/).waitFor();
     await id("receipt-reminder-open").click();

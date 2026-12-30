@@ -13,6 +13,7 @@ const ui = {
   number: "",
   quote: null,
   order: "",
+  manualOrder: "",
   challenge: "",
   expiresAt: 0,
   submitting: false,
@@ -242,6 +243,7 @@ function resetProof() {
   ui.revision++;
   ui.quote = null;
   ui.order = "";
+  ui.manualOrder = "";
   ui.challenge = "";
   ui.expiresAt = 0;
   $("sms-code").value = "";
@@ -773,16 +775,11 @@ function currencyInput(value) {
 function localDay() {
   return new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Shanghai"}).format(new Date());
 }
-function moveTicket(manual) {
-  $(manual ? "ticket-manual" : "ticket-panel").append($("ticket-fields"));
-}
 function clearEvidence() {
   dismissRetake();
-  moveTicket(false);
   for (const id of ["admin-evidence-ref", "admin-hand-tag", "admin-room", "admin-technician",
                     "admin-payment-label", "admin-note", "admin-reason", "admin-receipt-file", "ticket-total"])
     $(id).value = "";
-  $("ticket-panel").open = false;
   $("ticket-day").value = localDay();
   $("ticket-store").value = "";
   if (ui.user) {
@@ -797,16 +794,14 @@ function clearEvidence() {
   $("difference-confirm").checked = false;
   $("admin-receipt-scan").disabled = false;
 }
-function ticketData(total) {
+function manualTicket(total) {
   const store = $("ticket-store").value.trim();
   const number = $("admin-evidence-ref").value.trim();
   const payment_store = $("admin-payment-label").value.trim();
   const value = $("ticket-total").value.trim();
-  if (!store && !number && !payment_store && !value) return {};
-  if (number && !store) throw new Error("请填写服务门店。");
   const limit = value ? currencyInput(value) : total;
   if (!limit || limit < total + (ui.paid || 0)) throw new Error("本单超过整票剩余金额，请核对分扣。");
-  return {ticket: {store, number, payment_store, day: $("ticket-day").value, total: limit, paid: ui.paid || 0}};
+  return {store, number, payment_store, day: $("ticket-day").value, total: limit, paid: ui.paid || 0};
 }
 function giftFunding(total) {
   const gift = ui.member?.gift_checkout;
@@ -1194,7 +1189,8 @@ async function sendSaleCode() {
       saleStatus("余额不足，请调整消费项目。");
       return;
     }
-    q.context = order?.quote.context || ticketData(q.total);
+    // Preserve the original context only when retrying an existing order.
+    q.context = order?.quote.context || {};
     ui.order = order?.key || ui.order || crypto.randomUUID();
     if (ui.member.pin_ready) {
       ui.quote = q;
@@ -1268,12 +1264,12 @@ async function scanReceipt() {
   };
   if (!file) return status("请先选择小票照片。");
   if (file.size > 8 * 1024 * 1024) return status("小票照片不能超过 8 MB。");
-  ui.order = ui.order || crypto.randomUUID();
+  ui.manualOrder = ui.manualOrder || crypto.randomUUID();
   const form = new FormData();
   form.append("receipt", file);
-  form.append("key", ui.order);
-  const scanKey = ui.order;
-  const sameUpload = () => ui.order === scanKey && $("admin-receipt-file").files[0] === file;
+  form.append("key", ui.manualOrder);
+  const scanKey = ui.manualOrder;
+  const sameUpload = () => ui.manualOrder === scanKey && $("admin-receipt-file").files[0] === file;
   $("admin-receipt-scan").disabled = true;
   status("正在上传并识别门店项目、钟类和产品…");
   try {
@@ -1390,10 +1386,10 @@ async function submitAdminManual() {
   if (ref.length < 2 || !$("ticket-store").value.trim()) return status("请填写服务门店及结账单号。");
   if (reason.length < 2 || reason.length > 240) return status("请填写核销说明。");
   if ($("admin-receipt-scan").disabled) return status("小票上传中，请稍候。");
-  if ($("admin-receipt-file").files.length && ui.scanned !== ui.order)
+  if ($("admin-receipt-file").files.length && ui.scanned !== ui.manualOrder)
     return status("照片尚未上传，请点击「重新识别」或重新选择照片。");
   let ticket;
-  try { ticket = ticketData(total).ticket; } catch (err) { return status(err.message); }
+  try { ticket = manualTicket(total); } catch (err) { return status(err.message); }
   if (ui.scanTotal && ticket.total !== ui.scanTotal && !$("difference-confirm").checked) {
     $("scan-difference").hidden = false;
     return status("票面实收与本单不一致，请核对整票金额、分扣或折免并说明原因。");
@@ -1402,9 +1398,9 @@ async function submitAdminManual() {
   const charge = Math.min(total, available);
   if (!window.confirm("卡尾号 " + ui.member.tail + " · " + ref + "，确认从" + source + "扣减 " + money(charge) +
       (total > charge ? "，另收 " + money(total - charge) : "") + "？")) return;
-  ui.order = ui.order || crypto.randomUUID();
+  ui.manualOrder = ui.manualOrder || crypto.randomUUID();
   const owner = pendingKey(), user = ui.user;
-  const order = {manual: true, key: ui.order, ref: ui.member.ref, tail: ui.member.tail};
+  const order = {manual: true, key: ui.manualOrder, ref: ui.member.ref, tail: ui.member.tail};
   sessionStorage.setItem(owner, JSON.stringify(order));
   ui.busy = true;
   $("admin-manual-submit").disabled = true;
@@ -2915,11 +2911,9 @@ for (const id of ["gift-informed", "gift-other"])
   });
 on("send-code", "click", sendSaleCode);
 on("admin-manual-open", "click", () => {
-  moveTicket(true);
   if (!$("admin-manual").open) $("admin-manual").showModal();
   $("admin-evidence-ref").focus();
 });
-$("admin-manual").addEventListener("close", () => moveTicket(false));
 $("admin-receipt-file").addEventListener("change", () => {
   dismissRetake();
   ui.scanned = null;
@@ -2936,11 +2930,6 @@ $("ticket-fields").addEventListener("input", (event) => {
   if (event.target.id === "ticket-store" && ui.user) {
     try { localStorage.setItem("card-store:" + ui.user.username, event.target.value.trim()); } catch {}
   }
-  if (ui.quote || ui.challenge) {
-    expireProof("票面信息已变，请重新确认。");
-    ui.quote = null;
-    updatePayment();
-  }
 });
 on("ticket-check", "click", async () => {
   const ticket = {store: $("ticket-store").value.trim(), number: $("admin-evidence-ref").value.trim(), day: $("ticket-day").value};
@@ -2952,7 +2941,6 @@ on("ticket-check", "click", async () => {
         ticket.store !== $("ticket-store").value.trim() || ticket.day !== $("ticket-day").value) return;
     ui.paid = data.paid;
     if (data.total) $("ticket-total").value = (data.total / 100).toFixed(2);
-    if (ui.quote) { expireProof("分扣信息已更新，请重新确认。"); ui.quote = null; updatePayment(); }
     inlineStatus("ticket-status", data.total ? "已结 " + money(data.paid) + " · 待结 " + money(data.total - data.paid) :
       "尚未登记。首次分扣请填写整票实收，本单只选本次结算的项目。");
     const status = $("ticket-status");
