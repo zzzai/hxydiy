@@ -64,6 +64,7 @@ async function verify(origin, width) {
     }
     async function openCorrection() {
       await cp("tab-history").click();
+      await cp("history-rows").locator(".order-toggle").click();
       await cp("history-rows").getByRole("button", { name: "申请更正", exact: true }).click();
       await cp("correction").waitFor();
     }
@@ -170,7 +171,7 @@ async function verify(origin, width) {
     await cp("history-retry").click();
     await waitText(cp("history-rows"), "未找到这笔扣款记录");
     await cp("history-reset").click();
-    await cp("history-rows").locator("details summary").first().click();
+    await cp("history-rows").locator(".order-toggle").first().click();
     assert(
       await cp("history-rows")
         .locator("details")
@@ -197,6 +198,7 @@ async function verify(origin, width) {
     await waitText(cp("request-rows"), "同价项目记错");
     await cp("request-rows").getByRole("button", { name: "查看原单 1" }).click();
     await p.locator('#history-print[href$="id=1"]').waitFor();
+    await cp("history-rows").locator(".order-toggle").click();
     assert.equal(await cp("history-rows").getByRole("button", { name: "申请更正" }).count(), 0);
     await login(admin, "admin");
     await ap("overview-requests").click();

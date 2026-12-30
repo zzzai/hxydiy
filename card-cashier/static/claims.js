@@ -265,25 +265,27 @@ function appendSmsDelivery(cell, item, resolved) {
     cell.append(check, note);
   }
 }
-function debitSmsRecords(debit) {
+function debitSmsRecords(debit, log) {
   const messages = debit.sms_records || [];
   if (!messages.length) return debit.verification === "短信验证"
     ? el("small", "短信发送记录 · 暂无可查看的本单记录", "muted") : "";
   const box = el("section", undefined, "debit-sms");
-  const line = item => {
+  const line = el("div", undefined, "debit-sms-line");
+  box.append(el("b", "短信发送记录"), line);
+  log.append(el("summary", "短信记录"));
+  for (const [index, item] of messages.entries()) {
     const entry = el("div", undefined, "debit-sms-line");
-    entry.append(el("time", smsTime.format(item.created * 1000)),
-      el("span", item.phone_tail ? "手机尾号 " + item.phone_tail : "未留存尾号"),
-      el("span", smsVerification[item.verification]));
-    appendSmsDelivery(entry, item);
-    return entry;
-  };
-  box.append(el("b", "短信发送记录"), line(messages[0]));
-  if (messages.length > 1) {
-    const previous = el("details");
-    previous.append(el("summary", "查看其他 " + (messages.length - 1) + " 条发送记录"),
-      ...messages.slice(1).map(line));
-    box.append(previous);
+    const phone = item.phone_tail ? "手机尾号 " + item.phone_tail : "未留存尾号";
+    const result = smsVerification[item.verification];
+    entry.append(el("time", smsTime.format(item.created * 1000)), el("span", phone), el("span", result));
+    if (index === 0) {
+      // One live receipt action per message. Keep the expanded record in sync.
+      const delivery = el("span", smsDelivery[item.delivery]);
+      entry.append(delivery);
+      appendSmsDelivery(line, item, status => { delivery.textContent = smsDelivery[status]; });
+      line.append(el("span", phone), el("span", result));
+    } else appendSmsDelivery(entry, item);
+    log.append(entry);
   }
   return box;
 }

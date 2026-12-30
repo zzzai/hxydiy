@@ -301,6 +301,12 @@ function resetSale(focus = false) {
     recentRecords();
   }
 }
+function cardThumbnail(tail) {
+  const card = el("span", undefined, "card-thumbnail");
+  card.setAttribute("aria-hidden", "true");
+  card.append(el("span", tail));
+  return card;
+}
 function showMember(full = false) {
   const c = ui.member,
     box = $("member");
@@ -316,7 +322,7 @@ function showMember(full = false) {
   const amount = el("div", undefined, "member-balance");
   amount.append(el("span", "本店可扣本金"), el("strong", money(c.balance)));
   if (c.gift_balance > 0) amount.append(el("small", "赠卡余额 " + money(c.gift_balance)));
-  box.replaceChildren(heading, amount);
+  box.replaceChildren(cardThumbnail(c.tail), heading, amount);
   if (c.expiry) box.append(el("small", "有效至 " + c.expiry));
 }
 function profileGroup(title, rows) {
@@ -845,7 +851,7 @@ function drawBasket() {
         changeLine,
       ),
     );
-  if (!lines.length) box.append(el("p", "点选项目即可加入本单。", "muted"));
+  if (!lines.length) box.append(el("p", "点选项目加入本单", "basket-empty muted"));
   $("totals").hidden = !lines.length;
   $("sum").textContent = money(total);
   renderGift(total);
@@ -1613,7 +1619,7 @@ async function loadOverview() {
     if (!data.recent.length) recent.append(el("p", "今天还没有扣款记录。", "muted"));
     for (const r of data.recent) {
       const row = el("div", undefined, "overview-recent-row");
-      row.append(
+      row.append(cardThumbnail(r.tail),
         el("strong", money(r.amount) + " · 卡尾号 " + r.tail),
         el("span", r.at.slice(0, 16).replace("T", " ") + " · " + r.verification),
         r.parent ? el("span", "随原单") : r.has_receipt_image ? el("span", r.reviewed ? (r.automatic ? "AI 已核对" : "票面已复核") : "已上传 · 待核对", "record-verified") : el("span", "小票待补", "record-pending"),
@@ -1725,13 +1731,15 @@ async function recentRecords() {
     for (const r of data.items) {
       const row = el("div", undefined, "member-receipt");
       row.append(
-        el("strong", (r.parent ? "补扣 " : "扣款 ") + money(r.amount) + "　扣后 " + money(r.after)),
-        el("span", r.items.map(lineText).join("、")),
+        el("strong", (r.parent ? "补扣 " : "扣款 ") + money(r.amount), "recent-amount"),
+        el("small", "扣后 " + money(r.after), "recent-after"),
+        el("span", r.items.map(lineText).join("、"), "recent-items"),
         el(
           "small",
           "收银单 " + r.id + " · 卡尾号 " + r.tail + " · " + r.at.slice(0, 16).replace("T", " "),
+          "recent-order",
         ),
-        el("small", r.verification + " · " + (r.gift ? "本卡赠送金" : "主卡本金")),
+        el("small", r.verification + " · " + (r.gift ? "本卡赠送金" : "主卡本金"), "recent-source"),
         button("查看记录", () => openTab("history", r.id), "quiet"),
       );
       if (r.manual) {
@@ -1743,7 +1751,7 @@ async function recentRecords() {
       }
       box.append(row);
     }
-    if (!data.items.length) box.append(el("p", "暂无扣款记录", "muted"));
+    if (!data.items.length) box.append(el("p", "暂无扣款记录", "recent-empty muted"));
   } catch (err) {
     if (seq === ui.recentSeq && ui.user === user)
       box.replaceChildren(el("p", err.message), button("重新加载最近记录", recentRecords));
@@ -1825,8 +1833,7 @@ async function readList(prefix, path, append, current) {
 }
 function receiptDetails(ticket) {
   const box = el("details", undefined, "matched-ticket");
-  box.open = true;
-  box.append(el("summary", "小票识别明细 · " + ticket.source + (ticket.bill ? " " + ticket.bill : "")));
+  box.append(el("summary", "小票识别明细"), el("strong", ticket.source + (ticket.bill ? " · " + ticket.bill : "")));
   const info = [ticket.payment, ticket.room && "房间 " + ticket.room, ticket.hand_tag && "手牌 " + ticket.hand_tag].filter(Boolean);
   if (info.length) box.append(el("small", info.join(" · ")));
   if (ticket.ids.length > 1) box.append(el("p", "关联收银单 " + ticket.ids.join("、")));
@@ -1845,21 +1852,71 @@ function receiptDetails(ticket) {
   if (ticket.note) box.append(el("p", ticket.note, "muted"));
   return box;
 }
-function insightDetails(insight) {
+// A preview or a card copy must never contribute to the store receipt total.
+function receiptAmounts(debit) {
+  const insight = debit.receipt_insight;
+  if (!insight?.current || debit.parent) return null;
+  const stores = (insight.papers || []).filter(p => p.kind === "store" && !p.preview);
+  const net = debit.amount + (debit.supplements ?? 0) - (debit.refund_amount ?? 0);
+  if (!stores.length || !Number.isSafeInteger(net) ||
+      !stores.every(p => Number.isSafeInteger(p.line_paid_sum))) return null;
+  const paid = stores.reduce((sum, p) => sum + p.line_paid_sum, 0);
+  return { net, paid, gap: Math.abs(paid - net) };
+}
+
+function paperPayments(paper, current) {
+  const payments = el("section", undefined, "paper-tenders");
+  payments.append(el("h3", "付款构成"));
+  const parts = paper.tenders;
+  // Discounts, unknown amounts and split receipts are not trustworthy proportions.
+  if (current && !paper.preview && !paper.total_discrepancy && parts.length === 2 &&
+      parts.every(t => Number.isSafeInteger(t.amount) && t.amount > 0) &&
+      parts[0].amount + parts[1].amount === paper.line_paid_sum) {
+    const bar = el("progress");
+    bar.max = paper.line_paid_sum;
+    bar.value = parts[0].amount;
+    bar.setAttribute("aria-hidden", "true");
+    payments.append(bar);
+    payments.classList.add("balanced");
+  }
+  for (const t of parts) {
+    const item = el("div");
+    item.append(el("span", t.label), el("b", t.amount == null ? "未读清" : money(t.amount)));
+    payments.append(item);
+  }
+  return payments;
+}
+
+function insightDetails(debit, amounts) {
+  const insight = debit.receipt_insight;
   const fields = insight.fields || [];
   const papers = insight.papers || [];
-  const diffCount = fields.filter((f) => f.status === "diff").length;
-  const cardPaper = papers.find((p) => p.kind === "card");
-  const storePaper = papers.find((p) => p.kind !== "card");
-  const keyFacts = [papers.length + " 张纸"];
-  const bill = storePaper?.bill || cardPaper?.bill;
-  if (bill) keyFacts.push("结账单 " + bill);
-  if (cardPaper?.card_paid != null) keyFacts.push("卡扣 " + money(cardPaper.card_paid));
-  else if (storePaper?.line_paid_sum != null) keyFacts.push("逐行实收 " + money(storePaper.line_paid_sum));
-  if (diffCount) keyFacts.push(diffCount + " 项不一致");
+  const unmatched = fields.filter(f => f.status !== "match");
+  const storePapers = papers.filter(p => p.kind === "store");
   const box = el("details", undefined, "receipt-insight");
-  box.open = false;
-  box.append(el("summary", "票面核对 · " + keyFacts.join(" · ")));
+  const summary = el("summary", "票面核对");
+  if (papers.length) summary.append(el("span", papers.length + " 张", "paper-count"));
+  const conflicts = unmatched.filter(f => f.status === "diff").length;
+  if (conflicts) summary.append(el("span", conflicts + " 项不一致", "record-pending"));
+  box.append(summary);
+  const comparison = el("div", undefined, "ticket-comparison");
+  const documents = el("div", undefined, "ticket-documents");
+  const audit = el("aside", undefined, "ticket-audit");
+  comparison.append(documents);
+  box.append(comparison);
+  if (storePapers.length === 1 && storePapers[0].tenders?.length)
+    audit.append(paperPayments(storePapers[0], insight.current));
+  if (amounts) {
+    const { paid, net, gap } = amounts;
+    const totals = el("div", undefined, "comparison-amounts");
+    for (const [label, value] of [["票面逐行实收", paid], ["本单净扣", net], [paid < net ? "票面少于净扣" : "差额", gap]]) {
+      const part = el("div");
+      part.append(el("span", label), el("b", money(value)));
+      totals.append(part);
+    }
+    if (gap) totals.classList.add("has-gap");
+    audit.append(totals);
+  }
   for (const p of papers) {
     if (p.kind === "card") {
       const card = el("div", undefined, "insight-card");
@@ -1876,57 +1933,75 @@ function insightDetails(insight) {
       ].filter(Boolean).join(" · ");
       card.append(el("strong", p.title));
       if (meta) card.append(el("div", meta, "insight-meta"));
-      box.append(card);
+      documents.append(card);
       continue;
     }
-    const paper = el("details", undefined, "insight-paper");
-    paper.open = true;
-    const sumLabel = p.line_paid_sum != null ? " · 逐行实收 " + money(p.line_paid_sum)
-      : (p.paid != null ? " · 票面合计 " + money(p.paid) : "");
-    paper.append(el("summary", p.title + sumLabel));
+    const paper = el("section", undefined, "insight-paper");
+    const title = el("h3", p.title);
+    if (p.line_paid_sum != null) title.append(el("span", "逐行实收 " + money(p.line_paid_sum)));
+    else if (p.paid != null) title.append(el("span", "票面合计 " + money(p.paid)));
+    paper.append(title);
     const meta = [p.day, p.room && "房间 " + p.room, p.hand_tag && "手牌 " + p.hand_tag,
       p.technician_text && "技师 " + p.technician_text].filter(Boolean).join(" · ");
     if (meta) paper.append(el("div", meta, "insight-meta"));
-    if (p.tenders?.length)
-      paper.append(el("div", "付款方式：" + p.tenders.map((t) => t.label + (t.amount != null ? " " + money(t.amount) : "（未读清）")).join("，"), "insight-meta"));
-    for (const line of p.lines || []) {
-      const parts = [line.name + (line.minutes ? " " + line.minutes + " 分钟" : "")];
-      if (line.tech) parts.push("技师 " + line.tech);
-      if (line.mode === "排" || line.mode === "点" || line.mode === "选")
-        parts.push({ 排: "排钟", 点: "点钟", 选: "选钟" }[line.mode] + " " + (line.qty ?? 1) + " 份");
-      else if (line.mode === "加") parts.push("加钟 " + (line.qty ?? 1) + " 次");
-      else parts.push((line.mode && line.mode !== "商品" ? line.mode + " · " : "") + (line.qty ?? 1) + " 件");
-      if (line.due != null && line.paid != null && line.due > line.paid) parts.push("折免 " + money(line.due - line.paid));
-      parts.push(line.paid != null ? "实收 " + money(line.paid) : "实收未读清");
-      paper.append(el("div", parts.join(" · "), "insight-line"));
+    if (storePapers.length !== 1 && p.tenders?.length) paper.append(paperPayments(p));
+    if (p.lines?.length) {
+      const table = el("table", undefined, "paper-items");
+      table.setAttribute("aria-label", p.title);
+      const header = table.createTHead().insertRow();
+      for (const label of ["项目", "技师", "钟类 / 数量", "实收"]) header.append(el("th", label));
+      const body = table.createTBody();
+      for (const line of p.lines) {
+        const row = body.insertRow();
+        const name = row.insertCell();
+        name.append(el("span", line.name));
+        if (line.minutes) name.append(el("small", line.minutes + " 分钟"));
+        row.insertCell().textContent = line.tech || "—";
+        const kind = { 排: "排钟", 点: "点钟", 选: "选钟", 加: "加钟" }[line.mode];
+        const mode = kind || (line.mode === "商品" ? "" : line.mode);
+        const unit = kind ? (line.mode === "加" ? "次" : "份") : "件";
+        row.insertCell().textContent = (mode ? mode + " " : "") + (line.qty ?? 1) + " " + unit;
+        const amount = row.insertCell();
+        amount.append(el("span", line.paid == null ? "未读清" : money(line.paid)));
+        if (line.due != null && line.paid != null && line.due > line.paid)
+          amount.append(el("small", "折免 " + money(line.due - line.paid)));
+      }
+      paper.append(table);
     }
     if (p.total_note) paper.append(el("div", p.total_note, "insight-note"));
-    box.append(paper);
+    documents.append(paper);
   }
   if (fields.length) {
-    const wrap = el("div", undefined, "insight-fields");
-    wrap.append(el("div", "票面信息与当前记录逐项比对", "insight-meta"));
-    const labels = { match: "一致", diff: "不一致", ticket_only: "票面补填", record_only: "票面未载" };
-    for (const f of fields) {
+    const wrap = el("details", undefined, "insight-fields");
+    wrap.open = conflicts > 0;
+    const heading = el("summary", "查看核对明细");
+    if (fields.length > unmatched.length)
+      heading.append(el("span", (fields.length - unmatched.length) + " 项一致"));
+    wrap.append(heading);
+    for (const f of [...unmatched, ...fields.filter(f => f.status === "match")]) {
       const row = el("div", undefined, "insight-field");
-      row.append(el("span", labels[f.status] || f.status, "insight-tag tag-" + f.status));
-      let text = f.label + "：";
-      if (f.status === "match") text += f.ticket;
-      else if (f.status === "ticket_only") text += "票面 " + f.ticket + "（原记录未填）";
-      else if (f.status === "record_only") text += "当前记录 " + f.recorded + "（票面未读到）";
-      else text += "票面 " + f.ticket + "；当前记录 " + f.recorded;
-      row.append(el("span", text, "insight-value"));
-      if (f.note) row.append(el("small", f.note, "insight-field-note"));
+      const value = el("div");
+      if (f.status === "match") value.textContent = f.ticket;
+      else if (f.status === "ticket_only") value.append(el("b", "原单未填"), el("span", "票面 " + f.ticket));
+      else if (f.status === "record_only") value.append(el("b", "票面未载"), el("span", "原单 " + f.recorded));
+      else value.append(el("b", "不一致"), el("span", "票面 " + f.ticket), el("span", "原单 " + f.recorded));
+      if (f.note) value.append(el("small", f.note));
+      row.append(el("span", f.label), value);
       wrap.append(row);
     }
-    box.append(wrap);
+    if (unmatched.length && !conflicts) {
+      const missing = unmatched.filter(f => f.status === "record_only").map(f => f.label);
+      if (missing.length) audit.append(el("p", "票面未载：" + missing.join("、"), "ticket-warning"));
+    }
+    audit.append(wrap);
   }
+  if (audit.childElementCount) comparison.append(audit);
   if (insight.note) box.append(el("p", insight.note, "insight-note muted"));
   return box;
 }
 function debitBalances(debit) {
   const balances = el("div", undefined, "debit-balances");
-  balances.append(el("span", "扣前 " + money(debit.before)), el("b", "扣后 " + money(debit.after)));
+  balances.append(el("strong", money(debit.effective_amount ?? debit.amount), "debit-amount"), el("span", "扣后 " + money(debit.after)));
   if (!debit.parent && (debit.supplements || debit.refund_amount))
     balances.append(el("b", "更正后 " + money(debit.settled_after)));
   return balances;
@@ -1994,6 +2069,9 @@ function showConsumption(data, stores) {
   if (!data.rows.length) box.append(el("p", "当前筛选下没有已生效的原单项目。", "muted"));
   $("consumption").hidden = false;
 }
+function receiptUploadButton(order, label) {
+  return button(label, () => pickReceipt(order.request_key, () => historyPage(false)), "quiet receipt-upload");
+}
 async function historyPage(append) {
   const seq = ++ui.historySeq,
     query = new URLSearchParams();
@@ -2056,14 +2134,14 @@ async function historyPage(append) {
     lines.open = false;
     const actions = el("div", undefined, "record-actions");
     const heading = el("div", undefined, "debit-heading");
-    heading.append(
-      el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id),
-      el("strong", money(x.effective_amount ?? x.amount), "debit-amount"),
-    );
+    const identity = el("div", undefined, "debit-identity");
+    identity.append(el("strong", (x.parent ? "补扣单 " : "收银单 ") + x.id));
+    const status = el("div", undefined, "ticket-state");
     if (x.has_receipt_image) actions.append(receiptFigure(x.receipt_image_url));
-    actions.append(receiptPrintLink(x.id));
+    const print = receiptPrintLink(x.id);
+    actions.append(print);
     if (x.parent && !x.has_receipt_image) {
-      actions.append(el("span", "小票随原单", "muted"));
+      status.append(el("span", "小票随原单", "muted"));
     } else if (x.has_receipt_image) {
       const link = el("a", "查看原图", "report-link");
       link.href = x.receipt_image_url; link.target = "_blank"; link.rel = "noopener";
@@ -2071,10 +2149,10 @@ async function historyPage(append) {
       const checked = x.reviewed || (ticket && !ticket.partial);
       const label = checked ? (ticket?.automatic && !ticket.partial ? "AI 已核对" : "票面已复核") :
         ticket?.partial ? "部分已匹配" : "待核对";
-      heading.lastChild.before(el("span", label, checked ? "record-verified" : "record-pending"));
+      status.append(el("span", label, checked ? "record-verified" : "record-pending"));
       actions.append(link);
       if (!checked && !x.parent)
-        actions.append(button("重新上传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
+        actions.append(receiptUploadButton(x, "重新上传小票"));
       if (x.check_token && !checked)
         actions.append(button("核对完成", async () => {
           if (!window.confirm("已核对原票、卡尾号、金额和项目？此操作仅标记复核状态。")) return;
@@ -2082,28 +2160,49 @@ async function historyPage(append) {
           await historyPage(false);
         }, "soft"));
     } else {
-      actions.append(button("补传小票", () => pickReceipt(x.request_key, () => historyPage(false)), "quiet"));
-      heading.lastChild.before(el("span", "小票待补", "record-pending"));
+      actions.append(receiptUploadButton(x, "补传小票"));
+      status.append(el("span", "小票待补", "record-pending"));
     }
-    row.append(
-      heading,
-      el(
-        "small",
-        x.at.slice(0, 16).replace("T", " ") +
-          "　经手 " +
-          x.staff +
-          "　卡尾号 " +
-          x.tail +
-          (x.parent ? "　对应原单 " + x.parent : ""),
-      ),
-      debitBalances(x),
-      x.refund_amount ? el("p", "已退回卡内 " + money(x.refund_amount) + "，原扣款单保留。", "attention") : "",
-      el("small", "核验：" + x.verification + "　扣款来源：" + (x.gift ? "本卡赠送金" : "主卡本金")),
-      debitSmsRecords(x),
-      lines,
-    );
-    if (x.ticket?.store) row.append(el("small", "服务门店 " + x.ticket.store + " · 营业日 " + x.ticket.business_day +
-      (x.ticket.bill ? " · 结账单 " + x.ticket.bill : "") + (x.ticket.payment_store ? " · 付款门店 " + x.ticket.payment_store : "")));
+    const order = el("div", undefined, "debit-order");
+    order.append(identity, el("time", x.at.slice(0, 16).replace("T", " ")));
+    const card = el("div", undefined, "debit-card");
+    card.append(el("strong", "卡尾号 " + x.tail), el("span", x.gift ? "本卡赠送金" : "主卡本金"));
+    const smsLog = el("details", undefined, "order-messages");
+    const sms = debitSmsRecords(x, smsLog);
+    const verify = el("div", undefined, "debit-verification");
+    if (sms) verify.append(sms);
+    else verify.append(el("span", "核验方式"), el("strong", x.verification));
+    const amounts = receiptAmounts(x);
+    const papers = x.receipt_insight?.papers || [];
+    const previewOnly = papers.some(p => p.preview) && !papers.some(p => p.kind === "store" && !p.preview);
+    const sub = previewOnly ? "缺正式小票" : amounts?.gap ? "差额 " + money(amounts.gap) :
+      papers.length ? papers.length + " 张小票" : "";
+    if (sub) status.append(el("small", sub));
+    const toggle = el("button", undefined, "order-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", "展开或收起收银单 " + x.id);
+    toggle.setAttribute("aria-expanded", "false");
+    heading.append(cardThumbnail(x.tail), order, card, verify, status, debitBalances(x), toggle);
+    const meta = el("div", undefined, "debit-meta");
+    meta.append(el("span", "扣前 " + money(x.before)), el("span", "核验：" + x.verification));
+    if (x.parent) meta.append(el("span", "对应原单 " + x.parent));
+    if (x.ticket?.store) {
+      meta.append(el("span", "服务门店 " + x.ticket.store));
+      if (x.ticket.payment_store) meta.append(el("span", "付款门店 " + x.ticket.payment_store));
+      if (x.ticket.bill) meta.append(el("span", "结账单 " + x.ticket.bill));
+      meta.append(el("span", "营业日 " + x.ticket.business_day));
+    }
+    lines.insertBefore(meta, lines.children[1]);
+    row.append(heading);
+    if (x.gift || x.external_paid) row.append(el("small", fundingText(x), "muted"));
+    const panels = el("div", undefined, "debit-panels");
+    if (x.receipt_issue) row.append(el("p", x.receipt_issue, amounts?.gap ? "attention receipt-note" : "attention"));
+    if (x.receipt_review) panels.append(receiptDetails(x.receipt_review));
+    if (x.receipt_insight) panels.append(insightDetails(x, amounts));
+    panels.append(lines);
+    row.append(panels);
+    if (x.refund_amount)
+      row.append(el("p", "已退回卡内 " + money(x.refund_amount) + "，原扣款单保留。", "attention"));
     if (!x.parent && (x.refund_amount || x.supplements))
       row.append(el("strong", "原扣 " + money(x.amount) + " · 补扣 " + money(x.supplements) + " · 原单净扣 " + money(x.net)));
     if (x.changes?.length) {
@@ -2117,10 +2216,6 @@ async function historyPage(append) {
     }
     if (x.parent && x.returned)
       row.append(el("small", "原补扣 " + money(x.amount) + " · 其中已退回 " + money(x.returned)));
-    if (x.receipt_review) row.insertBefore(receiptDetails(x.receipt_review), lines);
-    if (x.receipt_insight) row.insertBefore(insightDetails(x.receipt_insight), lines);
-    if (x.receipt_issue) row.insertBefore(el("p", x.receipt_issue, "attention"), lines);
-    if (x.gift || x.external_paid) row.append(el("p", fundingText(x)));
     if (x.manual_source === "receipt") {
       const meta = x.manual_meta || {};
       const parts = [
@@ -2130,7 +2225,7 @@ async function historyPage(append) {
         meta.technician ? "技师 " + meta.technician.replace(/\+/g, "/") : "",
         meta.payment_label ? "付款门店 " + meta.payment_label : "",
       ].filter(Boolean);
-      row.append(el("p", "原记录填写 · 经办 " + x.manual_operator + (parts.length ? "　" + parts.join("　") : "") +
+      lines.append(el("p", "原记录填写 · 经办 " + x.manual_operator + (parts.length ? "　" + parts.join("　") : "") +
         (meta.note ? "　备注：" + meta.note : "") + "　说明：" + x.manual_reason, "muted"));
     }
     if (JSON.stringify(x.items) !== JSON.stringify(x.effective_items)) {
@@ -2149,7 +2244,40 @@ async function historyPage(append) {
           () => openTab("requests", x.last_request_id),
         ),
       );
-    if (!x.parent && !x.pending_request_id && ui.user.role === "admin") row.append(assignmentForm(x));
+    const ticket = x.ticket || {};
+    const bill = ticket.bill || x.receipt_insight?.papers?.find(p => p.kind === "store" && p.bill)?.bill;
+    const cardPaper = x.receipt_insight?.papers?.find(p => p.kind === "card");
+    const context = [ticket.store, bill && "结账单 " + bill,
+      cardPaper?.card_paid != null && cardPaper.card_paid !== x.amount && "小票卡扣 " + money(cardPaper.card_paid),
+      "经手 " + x.staff].filter(Boolean);
+    lines.append(el("small", context.join("　"), "order-context"));
+    if (smsLog.childElementCount) panels.append(smsLog);
+    if (!x.parent && !x.pending_request_id && ui.user.role === "admin") {
+      if (x.assignment) order.append(el("small", "接手人 " + x.assignment.username));
+      panels.append(assignmentForm(x));
+    }
+    panels.append(actions);
+    panels.id = "order-details-" + x.id;
+    toggle.setAttribute("aria-controls", panels.id);
+    const primary = panels.querySelector("details");
+    panels.hidden = true;
+    const updateExpanded = () => {
+      const expanded = !!panels.querySelector(":scope > details[open]");
+      if (panels.contains(document.activeElement) && !expanded) toggle.focus({preventScroll: true});
+      panels.hidden = !expanded;
+      toggle.setAttribute("aria-expanded", String(expanded));
+    };
+    panels.addEventListener("toggle", updateExpanded, true);
+    heading.addEventListener("click", event => {
+      if (!toggle.contains(event.target) && event.target.closest("button,a,details,summary")) return;
+      if (!toggle.contains(event.target) && window.getSelection()?.toString()) return;
+      const open = panels.querySelector(":scope > details[open]");
+      if (open) open.open = false;
+      else primary.open = true;
+      updateExpanded();
+    });
+    for (const panel of panels.querySelectorAll(":scope > details"))
+      panel.name = "order-panel-" + x.id;
     if (!x.pending_request_id && !x.parent && x.can_request_change)
       actions.append(
         button(
@@ -2160,14 +2288,23 @@ async function historyPage(append) {
           "quiet request-change",
         ),
       );
-    row.append(actions);
     box.append(row);
     ui.historyBefore = x.id;
   }
   $("history-more").hidden = !r.more;
 }
+function projectComparison(request) {
+  const pair = el("div", undefined, "project-comparison");
+  pair.append(
+    details("申请前生效项目", request.previous_items, request.status === "pending"),
+    details("申请项目", request.proposed, request.status === "pending"),
+  );
+  return pair;
+}
 function assignmentForm(receipt, recovery = false) {
-  const form = el("details"), heading = el("summary", receipt.assignment ? "接手人 " + receipt.assignment.username + " · 重新指派" : recovery ? "变更换绑受理人" : "指派接手");
+  const label = recovery && receipt.assignment ? "接手人 " + receipt.assignment.username + " · 重新指派" :
+    recovery ? "变更换绑受理人" : receipt.assignment ? "重新指派" : "指派接手";
+  const form = el("details"), heading = el("summary", label);
   const select = el("select"), reason = el("input"), feedback = el("p");
   select.setAttribute("aria-label", "接手收银员");
   reason.setAttribute("aria-label", "指派原因");
@@ -2336,8 +2473,7 @@ async function requestsPage(append, target = null) {
             : "金额不变",
         "change-delta",
       ),
-      details("申请前生效项目", x.previous_items, x.status === "pending"),
-      details("申请项目", x.proposed, x.status === "pending"),
+      projectComparison(x),
       button("查看原单 " + x.debit_id, () => openTab("history", x.debit_id), "quiet"),
     );
     if (x.note) row.append(el("div", "处理意见　" + x.note));

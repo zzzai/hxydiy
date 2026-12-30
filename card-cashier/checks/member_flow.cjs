@@ -5,6 +5,100 @@ const { createHash } = require("node:crypto");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
+async function checkReceiptLayout(page, width) {
+  const list = page.locator("#history-rows");
+  const rows = list.locator("article.record");
+  await page.route("**/sample-slip.svg", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="56" viewBox="0 0 42 56"><rect width="42" height="56" fill="#f3efe8"/><path stroke="#847b73" stroke-width="2" d="M9 8h24M5 14h32M5 20h32M5 26h32M5 32h32M5 39h32M24 46h13"/></svg>',
+  }));
+  await page.route(/\/api\/history(?:\?.*)?$/, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.items.forEach((x, index) => {
+      const bill = String(900002 - index);
+      const day = x.at.slice(0, 10);
+      const extra = index ? 5800 : 0;
+      const paper = {
+        kind: "store", title: "门店结账单 " + bill, bill, day, room: "808", hand_tag: "6026",
+        technician_text: "501", line_paid_sum: x.amount + extra,
+        tenders: [{label: "会员卡", amount: x.amount}],
+        lines: [{name: "初级专业", minutes: 70, tech: "501", mode: "排", paid: 19990}],
+      };
+      if (index) {
+        paper.tenders.push({label: "扫码支付", amount: extra});
+        paper.lines.push(
+          {name: "初级专业", minutes: 30, tech: "501", mode: "加", paid: 9990},
+          {name: "修脚", minutes: 30, tech: "501", mode: "排", paid: 7990},
+          {name: "水果拼盘", mode: "商品", paid: extra},
+          {name: "大麦茶", mode: "商品", paid: 0},
+        );
+      }
+      x.ticket = {store: "示例门店", business_day: day, bill};
+      if (!index) {
+        paper.preview = true;
+        paper.title = "门店预览单";
+        paper.bill = "";
+      }
+      x.has_receipt_image = true;
+      x.receipt_image_url = "/sample-slip.svg";
+      x.receipt_insight = {
+        current: true,
+        papers: [paper, {kind: "card", title: "尊享卡消费小票", local_id: x.id, tail: x.tail, card_paid: x.amount}],
+        fields: [
+          {label: "结账单号", status: "match", ticket: bill},
+          {label: "手牌", status: "match", ticket: "6026"},
+          {label: "房间", status: "match", ticket: "808"},
+          {label: "技师", status: "match", ticket: "501"},
+          {label: "付款门店", status: "record_only", recorded: "示例门店"},
+          {label: "消费日期", status: "match", ticket: day},
+        ],
+      };
+      if (index) x.receipt_issue = "票面实收与本单项目金额不符，请核对分扣或另收。";
+    });
+    await route.fulfill({response, json: data});
+  }, {times: 1});
+  await page.locator("#history-query").press("Enter");
+  const disclosures = list.locator(".receipt-insight");
+  await disclosures.nth(1).waitFor({state: "attached"});
+  await page.waitForFunction(() => [...document.querySelectorAll("#history-rows img")].every(img => img.naturalWidth));
+  assert.equal(await list.locator(".receipt-insight[open]").count(), 0);
+  assert.equal(await list.locator(".debit-panels:visible").count(), 0);
+  await rows.first().locator(".order-toggle").press("Enter");
+  assert.equal(await list.locator(".receipt-insight[open]:visible").count(), 1);
+  assert.equal(await list.locator(".comparison-amounts:visible").count(), 0);
+  assert.equal(await list.locator(".ticket-audit progress").count(), 1);
+  assert.equal(await list.locator(".ticket-audit progress:visible").count(), 0);
+  await rows.first().locator(".order-toggle").press("Space");
+  const first = await rows.first().boundingBox();
+  const actions = rows.nth(1).locator(".record-actions");
+  const position = () => actions.evaluate(el => el.getBoundingClientRect().top - el.closest("article").getBoundingClientRect().top);
+  await rows.nth(1).locator(".debit-order").click();
+  await rows.nth(1).getByText("短信记录", {exact:true}).click();
+  assert.equal(await rows.nth(1).locator(".order-messages time:visible").count(), 1);
+  const anchor = await position();
+  await disclosures.nth(1).locator("summary").first().click();
+  assert.equal(await position(), anchor);
+  assert.equal((await rows.first().boundingBox()).height, first.height);
+  assert((await rows.nth(1).boundingBox()).y >= (await rows.first().boundingBox()).y + first.height - 1);
+  assert.equal(await list.locator(".insight-card:visible").count(), 1);
+  assert.deepEqual(await list.locator(".comparison-amounts:visible b").allTextContents(), ["¥437.70", "¥379.70", "¥58.00"]);
+  assert.deepEqual(await list.locator(".ticket-audit progress:visible").evaluate(bar => [bar.value, bar.max]), [37970,43770]);
+  assert.equal(await list.locator(".paper-items:visible tbody tr").count(), 5);
+  assert.equal(await list.locator(".debit-sms:visible").count(), 2);
+  assert(await rows.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)));
+  if (process.env.CARD_AUDIT_SHOTS) {
+    const file = path.join(process.env.CARD_AUDIT_SHOTS, width + "-paired.png");
+    require("node:fs").mkdirSync(process.env.CARD_AUDIT_SHOTS, {recursive: true});
+    await list.screenshot({path: file});
+  }
+  await rows.nth(1).getByText("原始项目明细", {exact:true}).click();
+  assert.equal(await list.locator(".receipt-insight[open]").count(), 0);
+  assert.equal(await list.locator(".debit-meta:visible").count(), 1);
+  await rows.nth(1).locator(".order-toggle").click();
+  assert.equal(await list.locator(".debit-panels:visible").count(), 0);
+}
+
 async function run(origin, width) {
   const browser = await chromium.launch({
     executablePath: process.env.CARD_TEST_BROWSER,
@@ -49,7 +143,9 @@ async function run(origin, width) {
       await check("甲方测试");
     };
     await page.goto(origin + "/card/");
+    assert(await page.locator(".wordmark").evaluate(image => image.naturalWidth > 0));
     await login("cashier");
+    assert(await page.locator(".brand-logo").evaluate(image => image.naturalWidth > 0));
     const logRows = id("sms-log-rows");
     const openLog = async () => {
       await id("tab-sms-log").click();
@@ -237,8 +333,17 @@ async function run(origin, width) {
     await id("login-screen").waitFor();
     assert.equal(await id("profile-fields").textContent(), "");
     await login("admin");
+    const capture = async name => {
+      const dir = process.env.CARD_AUDIT_SHOTS;
+      if (!dir) return;
+      require("node:fs").mkdirSync(dir, {recursive: true});
+      await page.screenshot({path: path.join(dir, width + "-" + name + ".png"), fullPage: true});
+    };
+    await id("overview-requests").waitFor();
+    await capture("overview");
     await openLog();
     assert((await id("sms-log-scope").innerText()).includes("本店全部经手人"));
+    await capture("sms-log");
     assert.equal(await logRows.getByText("cashier").count(),2);
     await id("tab-history").click();
     await firstSms.getByText("已送达").waitFor();
@@ -253,6 +358,7 @@ async function run(origin, width) {
       assert(await id("history-rows").evaluate(node => document.activeElement === node));
       const orders = id("history-rows").locator("article");
       assert(await orders.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1)));
+      await checkReceiptLayout(page, width);
     }
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
     await id("tab-sale").click();

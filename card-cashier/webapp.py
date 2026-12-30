@@ -117,7 +117,8 @@ def create_app(state=None, origin=None, *, sms_sender=None, sms_lookup=None):
 
     @app.get("/card/assets/<name>")
     def asset(name):
-        if name not in ("app.js", "manual.js", "claims.js", "style.css", "print.css", "print.js"):
+        if name not in ("app.js", "manual.js", "claims.js", "style.css", "print.css", "print.js",
+                        "hetang-white.png", "hetang-black.png", "hetang-mark.png"):
             return "", 404
         return send_from_directory(cashier.BASE / "static", name)
 

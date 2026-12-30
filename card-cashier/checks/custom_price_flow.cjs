@@ -160,6 +160,7 @@ async function run(origin, width) {
     await id("consumption").waitFor();
     assert((await id("item-export").getAttribute("href")).includes("store=missing"));
     await id("consumption-totals").getByText("选钟", { exact: true }).waitFor();
+    await id("history-rows").locator(".order-toggle").click();
     await id("history-rows").getByText(/小票识别明细/).waitFor();
     assert(await id("history-rows").locator(".matched-ticket").evaluate(node => node.open));
     assert((await id("history-rows").innerText()).includes("选钟 1 份"));
@@ -169,6 +170,7 @@ async function run(origin, width) {
     await id("consumption").waitFor();
     assert.equal(await id("history-store").inputValue(), "");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await id("history-rows").locator(".order-toggle").click();
     await button(id("history-rows"), "申请更正").click();
     await button(row("change-menu", "艾草足浴包 1 盒 ¥12.34"), "编辑自定义项目").click();
     assert.equal(await description.inputValue(), "艾草足浴包 1 盒");

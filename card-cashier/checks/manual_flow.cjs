@@ -209,6 +209,7 @@ async function run(origin, width) {
       await till.locator("#tab-history").click();
       await till.locator("#history-requests").click();
       await till.getByRole("button", { name: "选择原单申请更正" }).click();
+      await till.locator("#history-rows .order-toggle").click();
       await till
         .locator("#history-rows")
         .getByRole("button", { name: "申请更正", exact: true })

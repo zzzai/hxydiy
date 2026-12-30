@@ -5,62 +5,56 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261219-receipts1" />
-    <script src="/card/assets/app.js?v=20261219-receipts1" defer></script>
-    <script src="/card/assets/manual.js?v=20261219-receipts1" defer></script>
-    <script src="/card/assets/claims.js?v=20261219-receipts1" defer></script>
+    <link rel="icon" type="image/png" href="/card/assets/hetang-mark.png" />
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261230-desk-v2" />
+    <script src="/card/assets/app.js?v=20261230-desk-v2" defer></script>
+    <script src="/card/assets/manual.js?v=20261230-desk-v2" defer></script>
+    <script src="/card/assets/claims.js?v=20261230-desk-v2" defer></script>
   </head>
   <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
+      <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    </svg>
     <header>
       <div class="header-inner">
         <div class="identity">
-          <span class="seal" aria-hidden="true">荷</span><span>荷塘悦色</span
-          ><span class="divider"></span><span class="product">尊享卡收银</span>
+          <picture>
+            <source media="(min-width: 761px)" srcset="/card/assets/hetang-black.png">
+            <img class="brand-logo" src="/card/assets/hetang-white.png" alt="荷塘悦色">
+          </picture>
+          <span class="divider"></span><span class="product">尊享卡收银</span>
         </div>
         <div id="account" hidden>
-          <span id="account-name"></span> <button class="quiet" id="show-password">改密</button
-          ><button class="quiet" id="logout">交班退出</button>
+          <svg class="ui-icon account-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3.5"/><path d="M5 19a7.5 5.5 0 0 1 14 0"/>
+          </svg>
+          <span id="account-name"></span>
+          <button class="quiet" id="show-password">改密</button>
+          <button class="quiet" id="logout">交班退出</button>
         </div>
       </div>
     </header>
     <main>
       <p id="notice" role="status" aria-live="polite" hidden></p>
       <section id="login-screen" class="login panel">
-        <h1>员工登录</h1>
-        <form id="login">
-          <label
-            >账号<input
-              id="username"
-              name="username"
-              autocomplete="username"
-              required
-              maxlength="32"
-          /></label>
-          <label
-            >密码<span class="password-entry"
-              ><input
-                id="password"
-                aria-label="密码"
-                name="password"
-                autocomplete="current-password"
-                type="password"
-                required
-                maxlength="160"
-              /><button
-                type="button"
-                class="quiet password-toggle"
-                data-field="password"
-                aria-label="显示登录密码"
-                aria-pressed="false"
-              >
-                显示
-              </button></span
-            ></label
-          >
-          <p id="login-status" class="attention" role="status" hidden></p>
-          <button class="primary" type="submit">登录</button>
-          <button class="soft" id="retry-session" type="button" hidden>重新加载工作台</button>
-        </form>
+        <div class="login-fields">
+          <img class="wordmark" src="/card/assets/hetang-black.png" alt="荷塘悦色" />
+          <h1>尊享卡收银<span>员工登录</span></h1>
+          <form id="login">
+            <label for="username">账号</label>
+            <div class="login-input">
+              <input id="username" name="username" autocomplete="username" required maxlength="32" placeholder="请输入账号" />
+            </div>
+            <label for="password">密码</label>
+            <div class="login-input">
+              <input id="password" name="password" autocomplete="current-password" type="password" required maxlength="160" placeholder="请输入密码" />
+              <button type="button" class="quiet password-toggle" data-field="password" aria-label="显示登录密码" aria-pressed="false">显示</button>
+            </div>
+            <p id="login-status" class="attention" role="status" hidden></p>
+            <button class="primary" type="submit">登录</button>
+            <button class="soft" id="retry-session" type="button" hidden>重新加载工作台</button>
+          </form>
+        </div>
       </section>
       <section id="workspace" hidden>
         <section id="password-panel" class="panel" hidden>
@@ -161,8 +155,10 @@
             <p class="muted">按北京时间当天入账与退款，净扣已减去退回金额。另收与折免单列。</p>
             <div id="shift-report" aria-live="polite"></div>
           </section>
-          <h2>最近扣款</h2>
-          <div id="overview-recent"></div>
+          <section class="recent-section">
+            <h2>最近扣款</h2>
+            <div id="overview-recent"></div>
+          </section>
         </section>
         <section id="sale">
           <div id="receipt" aria-live="polite"></div>
@@ -173,9 +169,10 @@
               <button class="quiet" type="button" id="pending-close">结束未入账单</button>
             </div>
             <form id="lookup" class="search">
-              <label for="card-no">查询顾客主卡</label>
-              <small id="lookup-hint">可输原卡号、手机号或手机后四位</small>
+              <label for="card-no">查会员</label>
+              <small id="lookup-hint">输入手机号或后四位自动查询，输入卡号后按回车。</small>
               <div class="search-controls">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-search"/></svg>
                 <input
                   id="card-no"
                   type="text"
@@ -184,7 +181,7 @@
                   enterkeyhint="search"
                   aria-label="手机号后四位、完整手机号或原卡号"
                   aria-describedby="lookup-hint"
-                  placeholder="输入手机尾号、手机号或卡号"
+                  placeholder="手机后四位、手机号或原卡号"
                   required
                   maxlength="32"
                 />
@@ -275,13 +272,13 @@
             <section class="panel" id="menu-panel">
               <div class="panel-heading">
                 <h2>选择项目</h2>
+                <button type="button" id="custom-project" class="soft" hidden>＋ 自定义项目 / 产品</button>
                 <div class="filters" aria-label="项目分类">
                   <button type="button" data-group="all" aria-pressed="true">全部</button>
                   <button type="button" data-group="main" aria-pressed="false">主项</button>
                   <button type="button" data-group="small" aria-pressed="false">小项</button>
                 </div>
               </div>
-              <button type="button" id="custom-project" class="soft" hidden>＋ 自定义项目 / 产品</button>
               <div id="sale-menu"></div>
             </section>
             <aside class="panel" id="checkout">
@@ -528,9 +525,10 @@
               <button class="quiet" type="button" id="sms-log-reset">清空筛选</button>
             </div>
           </form>
-          <p class="muted">已受理表示平台已接单。送达以运营商回执为准，实际扣款请查看扣款记录。</p>
+          <p class="muted">「已受理」表示平台已接单。「未留存回执」表示系统没有保存送达结果。验证码是否使用，请看「验证码状态」。</p>
           <div id="sms-log-count"></div>
           <p id="sms-log-status" role="status" hidden></p>
+          <div class="sms-table-wrap">
           <table id="sms-log-table" aria-label="短信发送明细" hidden>
             <thead><tr>
               <th scope="col">发送时间</th><th scope="col">会员与卡号</th><th scope="col">手机尾号</th>
@@ -539,6 +537,7 @@
             </tr></thead>
             <tbody id="sms-log-rows"></tbody>
           </table>
+          </div>
           <button type="button" class="soft" id="sms-log-more" hidden>加载更多</button>
         </section>
         <section id="manual" class="panel" hidden>
@@ -546,7 +545,10 @@
           <p class="muted" id="manual-guide"></p>
           <button class="primary" type="button" id="manual-start" hidden>查卡办理认领</button>
           <div class="actions">
-            <button class="soft" id="claims-pending">待处理</button><button class="soft" id="claims-all">全部认领</button>
+            <div class="segments">
+              <button class="soft" id="claims-pending">待处理</button>
+              <button class="soft" id="claims-all">全部认领</button>
+            </div>
             <button class="quiet" id="claims-refresh">刷新认领记录</button>
           </div>
           <p id="claims-status" role="status" hidden></p>
@@ -569,8 +571,10 @@
           <p class="muted" id="request-guide"></p>
           <button class="primary" type="button" id="request-start" hidden>选择原单申请更正</button>
           <div id="request-filters" hidden>
-            <button class="soft" id="pending-only">待处理</button>
-            <button class="quiet" id="all-requests">全部申请</button>
+            <div class="segments">
+              <button class="soft" id="pending-only">待处理</button>
+              <button class="quiet" id="all-requests">全部申请</button>
+            </div>
             <button class="quiet" id="request-refresh">刷新</button>
           </div>
           <p id="request-status" role="status" hidden></p>
