@@ -105,6 +105,8 @@ async function run(origin, width) {
     await id("receipt").getByText("已扣款 ¥50.00").waitFor();
     assert((await id("receipt").innerText()).includes("本卡赠送金"));
     assert.equal(posts,1);
+    assert.equal(await id("receipt").getByRole("button",{name:"上传小票",exact:true}).count(),0);
+    assert.equal(await id("receipt").locator(".receipt-preview").count(),1);
     const admin=await station("admin");
     await admin.id("shift-report").getByText(/合计.*650.00/).waitFor();
     assert(await admin.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
@@ -131,7 +133,7 @@ async function run(origin, width) {
     await admin.id("retake-dialog").waitFor({state:"hidden"});
     await admin.id("history-unreviewed").click();
     await record.waitFor({state:"detached"});
-    // Hold the scan response until the sale has finished.
+    // The optional upload starts on the posted receipt, even if the scan response is slow.
     await sale(two,"000010002","70");
     let release, scanned;
     const delayed = new Promise(resolve => { release = resolve; });
@@ -142,12 +144,15 @@ async function run(origin, width) {
       await delayed;
       await route.fulfill({response});
     }, {times:1});
-    await upload(two,two.id("checkout-upload-receipt"),13);
-    await started;
+    assert.equal(await two.page.getByRole("button",{name:"上传小票",exact:true}).count(),0);
     await two.id("admin-manual-open").click();
+    assert(await two.id("admin-receipt-file").isVisible());
     await evidence(two,"A-11");
     await submit(two);
     await two.id("receipt").getByText("已扣款 ¥70.00").waitFor();
+    await upload(two,two.id("receipt").getByRole("button",{name:"上传小票",exact:true}),13);
+    await started;
+    assert(await two.id("receipt").getByText("已扣款 ¥70.00").isVisible());
     release();
     await two.id("retake-dialog").getByText(/不会重复扣款/).waitFor();
     await two.id("retake-later").click();

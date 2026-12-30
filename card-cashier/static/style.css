@@ -1648,7 +1648,7 @@ details {
   #checkout .ticket-panel { border-block: 1px solid var(--line); font-size: 14px; }
   #payment { margin: 12px 0; }
   #checkout-sms-help { min-height: 34px; padding: 2px 0 8px; font-size: 14px; }
-  #checkout-upload-receipt, #admin-manual-open { min-height: 42px; font-size: 15px; }
+  #admin-manual-open { min-height: 42px; font-size: 15px; }
   #admin-manual-open { margin-top: 6px; }
   #workspace .booking-options button { font-size: 13px; padding: 4px 9px; }
   .cart-control .stepper, .cart-control button { border-radius: 9px; }

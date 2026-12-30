@@ -274,6 +274,8 @@ async function run(origin, width) {
     );
     await id("recheck-phone").click();
     await id("send-code").waitFor();
+    const uploadButton = page.getByRole("button", {name:"上传小票", exact:true});
+    assert.equal(await uploadButton.count(), 0);
     assert.equal(await id("phone-required").isVisible(), false);
     assert.equal(await id("sum").innerText(), "¥379.70");
     assert.equal(await id("after").innerText(), "¥220.30");
@@ -297,6 +299,7 @@ async function run(origin, width) {
     await id("sms-code").fill("654321");
     await id("charge").click();
     await id("receipt").getByText("已扣款 ¥379.70").waitFor();
+    assert(await uploadButton.isVisible());
     await id("receipt-reminder").getByText(/你有 1 张小票待补/).waitFor();
     await id("receipt-reminder-open").click();
     await id("history-pending-receipt").evaluate(node => {
@@ -358,6 +361,18 @@ async function run(origin, width) {
     await id("sms-code").fill("654321");
     await id("charge").click();
     await id("receipt").getByText("已扣款 ¥199.90").waitFor();
+    const orderKey = await id("receipt").locator(".receipt-banner").getAttribute("data-order-key");
+    const picker = page.waitForEvent("filechooser");
+    await uploadButton.click();
+    await (await picker).setFiles({name:"slip.png", mimeType:"image/png",
+      buffer:Buffer.from([137,80,78,71,13,10,26,10,12])});
+    const posted = page.locator('article[data-receipt-id="2"]');
+    await posted.waitFor();
+    assert.equal(await posted.locator("a.receipt-preview").getAttribute("href"), "/card/api/receipts/" + orderKey + "/image");
+    assert.deepEqual(writes, [...saleRequests, ...saleRequests]);
+    await id("tab-sale").click();
+    await id("receipt").locator(".receipt-preview").waitFor();
+    assert.equal(await uploadButton.count(), 0);
     await openLog();
     assert.equal(await logRows.locator("tr").count(),2);
     assert((await id("sms-log-scope").innerText()).includes("仅我发送"));

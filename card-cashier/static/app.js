@@ -913,7 +913,6 @@ function updateAdminManual() {
 }
 function updatePayment() {
   updateAdminManual();
-  $("checkout-upload-receipt").hidden = !ui.member || !ui.cart.size || ui.busy;
   if (ui.challenge && ui.expiresAt && Date.now() >= ui.expiresAt && !ui.busy && !ui.sending)
     expireProof("验证码已过期，请重新发送。");
   if (ui.member) {
@@ -1057,13 +1056,17 @@ function receiptView(r) {
   refreshCounts();
   const box = el("div", undefined, "receipt-banner");
   box.dataset.orderKey = r.request_key;
-  box.dataset.postedId = r.id;
+  const photo = r.has_receipt_image ? receiptFigure(r.receipt_image_url) :
+    button("上传小票", () => pickReceipt(r.request_key, (data) => {
+      if (data.image_url) photo.replaceWith(receiptFigure(data.image_url));
+      openTab("history", r.id);
+    }), "soft");
   box.append(
     el("strong", "已扣款 " + money(r.amount)),
     el("span", (fundingText(r) || r.funding_source || "扣款") + "　·　扣后余额 " + money(r.after)),
     el("small", "收银单 " + r.id + "　" + r.at.slice(0, 16).replace("T", " ") + "　" + r.verification),
     details("本单项目与金额", r.items),
-    r.has_receipt_image ? receiptFigure(r.receipt_image_url) : button("上传小票", () => pickReceipt(r.request_key, () => openTab("history", r.id)), "soft"),
+    photo,
     r.manual ? el("p", "核销凭证：" + (r.manual_meta?.bill_no || r.manual.evidence_ref) +
       (r.manual_meta?.hand_tag ? "　手牌 " + r.manual_meta.hand_tag : "") +
       (r.manual_meta?.room ? "　房间 " + r.manual_meta.room : "") +
@@ -1320,7 +1323,7 @@ async function scanReceipt() {
 function pickReceipt(orderKey, done) {
   const { user, tab, revision, historySeq } = ui;
   const current = () => user === ui.user && tab === ui.tab && revision === ui.revision &&
-    (done ? historySeq === ui.historySeq : orderKey === ui.order);
+    historySeq === ui.historySeq && (tab !== "sale" || $("receipt").firstElementChild?.dataset.orderKey === orderKey);
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/jpeg,image/png,image/webp";
@@ -1342,22 +1345,17 @@ function pickReceipt(orderKey, done) {
         headers: { "X-Card-CSRF": ui.csrf }, body: form,
       });
       const data = await response.json().catch(() => ({ error: "上传失败" }));
-      if (!current()) {
-        // A slow scan can finish after the same order has been posted.
-        const banner = $("receipt").firstElementChild;
-        if (done || user !== ui.user || ui.tab !== "sale" || banner?.dataset.orderKey !== orderKey) return;
-        done = () => openTab("history", Number(banner.dataset.postedId));
-      }
+      if (!current()) return;
       if (!response.ok || data.error) throw new Error(data.error || "上传失败");
-      if (done) refreshCounts();
+      refreshCounts();
       if (data.retake_reason) {
         notify("请重拍门店结账单。" + data.retake_reason);
         promptRetake(data, () => pickReceipt(orderKey, done), done);
         return;
       }
       notify(data.unavailable ? scanUnavailable(data) : data.matched ? data.entry_notice || "已自动核对，票面明细已记入统计。" :
-        data.issue || data.warnings?.[0] || "小票已上传，结账后自动核对。");
-      if (done) done(data);
+        data.issue || data.warnings?.[0] || "小票已上传，可在扣款记录查看核对结果。");
+      done(data);
     } catch (err) {
       if (current()) notify(err.message || "小票上传失败");
     }
@@ -2916,11 +2914,6 @@ for (const id of ["gift-informed", "gift-other"])
     drawBasket();
   });
 on("send-code", "click", sendSaleCode);
-on("checkout-upload-receipt", "click", () => {
-  if (!ui.member || !ui.cart.size) return;
-  ui.order = ui.order || crypto.randomUUID();
-  pickReceipt(ui.order);
-});
 on("admin-manual-open", "click", () => {
   moveTicket(true);
   if (!$("admin-manual").open) $("admin-manual").showModal();
