@@ -6,10 +6,10 @@
     <meta name="robots" content="noindex,nofollow" />
     <title>尊享卡收银 · 荷塘悦色</title>
     <link rel="icon" type="image/png" href="/card/assets/hetang-mark.png" />
-    <link rel="stylesheet" href="/card/assets/style.css?v=20261230-checkout-v1" />
-    <script src="/card/assets/app.js?v=20261230-checkout-v1" defer></script>
-    <script src="/card/assets/manual.js?v=20261230-checkout-v1" defer></script>
-    <script src="/card/assets/claims.js?v=20261230-checkout-v1" defer></script>
+    <link rel="stylesheet" href="/card/assets/style.css?v=20261230-ledger-v1" />
+    <script src="/card/assets/app.js?v=20261230-ledger-v1" defer></script>
+    <script src="/card/assets/manual.js?v=20261230-ledger-v1" defer></script>
+    <script src="/card/assets/claims.js?v=20261230-ledger-v1" defer></script>
   </head>
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
@@ -443,47 +443,52 @@
             <select id="history-store" aria-label="付款门店"><option value="">全部付款门店</option></select>
             <input id="history-staff" maxlength="32" placeholder="经手人（可选）" aria-label="经手人" />
           </div>
-          <p id="history-summary" class="history-summary" hidden></p>
           <section id="history-overview" class="history-overview" aria-labelledby="history-overview-title" hidden>
             <div class="history-overview-head">
               <h2 id="history-overview-title">扣款与跨店消费总览</h2>
+              <span id="history-count"></span>
+              <span id="history-missing"></span>
               <a class="report-link" id="item-export" download>导出逐单明细</a>
             </div>
-            <div class="overview-stats history-overview-stats">
-              <div class="overview-card">
-                <span>消费会员数</span>
-                <strong id="history-members">—</strong>
-                <small>去重主卡</small>
+            <p id="history-warnings" role="status" hidden></p>
+            <div id="history-summary" hidden>
+              <div class="history-people">
+                <div>
+                  消费会员
+                  <strong><span id="history-members">—</span> 人</strong>
+                </div>
+                <div title="本次筛选中扣完主卡本金，且当前本金仍为零的会员。赠送金单独计算。">
+                  主卡本金清零
+                  <strong><span id="history-cleared-members">—</span> 人</strong>
+                </div>
+                <small>按主卡去重，清零不含赠送金</small>
               </div>
-              <div class="overview-card">
-                <span>主卡净扣</span>
-                <strong id="history-principal-debit">—</strong>
-                <small>当前筛选 · 已减退回</small>
+              <div class="history-net">
+                净扣合计
+                <strong id="history-net">—</strong>
+                <div>
+                  <small>原扣 <span id="history-gross">—</span></small>
+                  <small>退回 <span id="history-refunds">—</span></small>
+                </div>
               </div>
-              <div class="overview-card">
-                <span>赠送金净扣</span>
-                <strong id="history-gift-debit">—</strong>
-                <small>当前筛选 · 已减退回</small>
-              </div>
-              <div class="overview-card">
-                <span>剩余主卡金总额</span>
-                <strong id="history-principal-remaining">—</strong>
-                <small>全店当前 · 不随筛选变化</small>
-              </div>
-              <div class="overview-card">
-                <span>剩余赠卡金总额</span>
-                <strong id="history-gift-remaining">—</strong>
-                <small>全店当前 · 不随筛选变化</small>
-              </div>
+              <table class="history-funds" aria-label="按来源对照筛选内净扣和全店当前余额">
+                <thead>
+                  <tr><th scope="col">扣款来源</th><th scope="col">筛选内净扣</th><th scope="col">全店当前余额</th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">主卡本金</th><td id="history-principal-debit">—</td><td id="history-principal-remaining">—</td></tr>
+                  <tr><th scope="row">赠送金</th><td id="history-gift-debit">—</td><td id="history-gift-remaining">—</td></tr>
+                </tbody>
+              </table>
             </div>
             <div id="consumption" hidden>
               <p id="consumption-scope"></p>
               <div id="consumption-totals"></div>
               <details id="item-breakdown">
                 <summary>项目和产品明细</summary>
+                <p class="muted">按原单时间统计。核对过的小票按票面项目计数，同票分扣只算一次。产品含零元赠品和餐券折免品。</p>
                 <div id="consumption-rows"></div>
               </details>
-              <p class="muted">按原单时间统计。核对过的小票按票面项目计数，同票分扣只算一次。产品含零元赠品和餐券折免品。</p>
             </div>
           </section>
           <p id="history-status" role="status" hidden></p>

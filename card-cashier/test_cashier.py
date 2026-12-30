@@ -80,6 +80,44 @@ class CashierTests(unittest.TestCase):
         self.assertEqual((paid.json["amount"], paid.json["external_paid"], paid.json["after"]), (60000, 19990, 0))
         found = self.client.get("/card/api/history?q=test-001", base_url="https://store.test").json
         self.assertEqual([r["id"] for r in found["items"]], [paid.json["id"]])
+        self.assertEqual(found["summary"]["cleared_members"], 1)
+
+    def test_history_counts_current_clearance_only_in_the_last_principal_sale_scope(self):
+        def count(query=""):
+            response = self.manager.get("/card/api/history" + query, base_url="https://store.test")
+            self.assertEqual(response.status_code, 200, response.json)
+            return response.json["summary"]["cleared_members"]
+
+        def line(amount):
+            return dict(sku="custom-price", qty=1, extra=0, amount_fen=amount, description="测试服务")
+
+        def charge(amount):
+            body = dict(self.charge_body(), items=[line(amount)], before=amount)
+            with patch("sms.RESEND", 0):
+                signed = self.authorized(body)
+            response = self.post(self.client, "debits", signed, self.ct)
+            self.assertEqual(response.status_code, 200, response.json)
+            return response.json["id"]
+
+        self.assertEqual(count(), 0)
+        first = charge(60000)
+        self.assertEqual(count(), 1)
+        self.assertEqual(count("?source=gift"), 0)
+        self.assertEqual(count("?source=principal&range=today"), 1)
+        self.assertEqual(count("?staff=manager"), 0)
+        request = self.post(self.client, "requests", dict(debit_id=first, items=[line(50000)],
+                                                       reason="测试退回差额"), self.ct)
+        self.assertEqual(request.status_code, 200, request.json)
+        self.assertEqual(count(), 1)
+        result = self.post(self.manager, "review", dict(id=request.json["id"], decision="approve",
+                                                       note="测试退回"), self.mt)
+        self.assertEqual(result.json["delta"], -10000)
+        self.assertEqual(count(), 0)
+        last = charge(10000)
+        self.assertEqual(count(), 1)
+        self.assertEqual(count(f"?id={first}"), 0)
+        self.assertEqual(count(f"?id={last}"), 1)
+        self.assertEqual(count(f"?before={last}"), 1)
 
     def test_report_only_ticket_keeps_original_payment_and_invalidates_on_revision(self):
         paid = self.post(self.client, "debits", self.authorized(), self.ct).json

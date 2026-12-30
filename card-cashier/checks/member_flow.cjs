@@ -323,14 +323,22 @@ async function run(origin, width) {
     });
     const firstSms = page.locator('[data-receipt-id="1"] .debit-sms');
     await firstSms.getByText("短信发送记录").waitFor();
-    const checkOverview = async () => {
+    const checkOverview = async (members, net) => {
       assert.equal(await id("history-overview").locator("#consumption:visible").count(), 1);
-      assert.equal(await id("history-overview").locator(".overview-card:visible").count(), 5);
-      for (const source of ["principal", "gift"])
-        assert.match(await id("history-" + source + "-remaining").innerText(), /^¥[\d,.]+$/);
+      assert.equal(await id("history-members").innerText(), members);
+      assert.equal(await id("history-net").innerText(), net);
+      assert.equal(await id("history-cleared-members").innerText(), "0");
+      for (const field of ["net", "gross", "refunds", "principal-debit", "gift-debit", "principal-remaining", "gift-remaining"]) {
+        const value = id("history-" + field);
+        assert(await value.isVisible());
+        assert.match(await value.innerText(), /^¥[\d,]+\.\d{2}$/);
+      }
+      assert.equal(await id("history-net").innerText(), await id("history-principal-debit").innerText());
+      assert.equal(await id("history-gift-debit").innerText(), "¥0.00");
+      assert(await id("history-overview").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       assert(!(await id("consumption-scope").innerText()).includes("张会员卡"));
     };
-    await checkOverview();
+    await checkOverview("1", "¥379.70");
     assert((await firstSms.innerText()).includes("手机尾号 1234"));
     assert((await firstSms.innerText()).includes("已受理 · 待回执"));
     assert(!(await firstSms.innerText()).includes("13911111234"));
@@ -438,7 +446,7 @@ async function run(origin, width) {
     assert(await id("history-summary").isVisible());
     assert(await id("history-overview").isVisible());
     assert(await id("consumption").isVisible());
-    await checkOverview();
+    await checkOverview("2", "¥579.60");
     if (width >= 1080) {
       await id("history-jump").click();
       assert(await id("history-rows").evaluate(node => document.activeElement === node));

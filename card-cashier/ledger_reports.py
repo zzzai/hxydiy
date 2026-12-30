@@ -233,6 +233,14 @@ def summarize(db, staff, conditions=(), extra_args=(), exact=False):
         SELECT COUNT(*) AS count,COALESCE(SUM(d.amount-p.returned),0) AS amount,
                COALESCE(SUM(p.returned),0) AS refunds,
                COUNT(DISTINCT CASE WHEN d.amount>p.returned THEN d.card_id END) AS members,
+               -- Refunds can reopen a card. Attribute a current zero only to the latest principal debit.
+               COUNT(DISTINCT CASE WHEN gt.order_key IS NULL AND c.opening>0
+                   AND d.after_amount=0 AND d.amount>p.returned
+                   AND (SELECT available FROM principal_balances WHERE id=d.card_id)=0
+                   AND NOT EXISTS (
+                       SELECT 1 FROM debits newer WHERE newer.card_id=d.card_id AND newer.id>d.id
+                       AND NOT EXISTS (SELECT 1 FROM gift_tenders g WHERE g.order_key=newer.request_key)
+                   ) THEN d.card_id END) AS cleared_members,
                COALESCE(SUM(CASE WHEN gt.order_key IS NULL THEN d.amount-p.returned ELSE 0 END),0) AS principal_debit,
                COALESCE(SUM(CASE WHEN gt.order_key IS NOT NULL THEN d.amount-p.returned ELSE 0 END),0) AS gift_debit,
                COUNT(CASE WHEN d.root_id IS NULL AND d.amount > p.returned AND rs.order_key IS NULL THEN 1 END) AS pending_receipts

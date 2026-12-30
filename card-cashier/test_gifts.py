@@ -171,6 +171,7 @@ class GiftTests(unittest.TestCase):
             total_principal = db.execute("SELECT SUM(available) FROM principal_balances").fetchone()[0]
             total_gift = db.execute("SELECT SUM(available) FROM gift_balances").fetchone()[0]
         self.assertEqual(summary["members"], 1)
+        self.assertEqual(summary["cleared_members"], 0)
         self.assertEqual(summary["principal_debit"], 0)
         self.assertEqual(summary["gift_debit"], receipt["amount"])
         self.assertEqual((summary["remaining_principal"], summary["remaining_gift"]), (total_principal, total_gift))

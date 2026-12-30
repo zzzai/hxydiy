@@ -147,6 +147,10 @@ class ManualGiftDebitTests(CashierHttpCase):
         success = self.post("till","manual-debits",gift)
         self.assertEqual(success.status_code,200,success.json)
         self.assertEqual(success.json["after"],2)
+        # A later gift purchase neither earns a clearance nor cancels the principal one.
+        for who, expected in [("other", 1), ("till", 0), ("boss", 1)]:
+            self.assertEqual(self.get(who, "history").json["summary"]["cleared_members"], expected)
+        self.assertEqual(self.get("boss", "history?source=gift").json["summary"]["cleared_members"], 0)
         self.assertEqual(self.get("till","my-receipt/"+gift["key"]).json["receipt"]["id"], success.json["id"])
 
     def test_one_post_for_two_operators_on_different_cards(self):
@@ -171,6 +175,8 @@ class ManualGiftDebitTests(CashierHttpCase):
         t = report["consumption"]["totals"]
         self.assertEqual((t["products"],t["queued"],t["named"],t["selected"],t["waived"],t["outside"]),(2,1,1,1,3000,17970))
         self.assertEqual((t["amount"],report["summary"]["amount"]),(77970,60000))
+        self.assertEqual(report["summary"]["cleared_members"], 1)
+        self.assertEqual(self.get("boss", "history?store=missing").json["summary"]["cleared_members"], 0)
         self.assertEqual(self.get("boss","admin/handover").json["total"]["outside"],17970)
         self.assertIn("179.70",self.get("till","receipts/1/print").get_data(as_text=True))
 

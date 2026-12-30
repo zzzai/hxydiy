@@ -114,6 +114,18 @@ async function run(origin, width) {
     await admin.id("tab-history").click();
     const record=admin.page.locator('[data-receipt-id="2"]');
     await record.getByText("AI 已核对",{exact:true}).waitFor();
+    assert.equal(await admin.id("history-members").innerText(),"1");
+    assert.equal(await admin.id("history-cleared-members").innerText(),"1");
+    assert.equal(await admin.id("history-principal-debit").innerText(),"¥600.00");
+    assert.equal(await admin.id("history-gift-debit").innerText(),"¥50.00");
+    const balance = await admin.id("history-principal-remaining").innerText();
+    await admin.id("history-source").selectOption("gift");
+    await admin.id("history-net").filter({hasText:"¥50.00"}).waitFor();
+    assert.equal(await admin.id("history-cleared-members").innerText(),"0");
+    assert.equal(await admin.id("history-principal-remaining").innerText(),balance);
+    await admin.id("history-source").selectOption("");
+    await admin.id("history-net").filter({hasText:"¥650.00"}).waitFor();
+    assert.equal(await admin.id("history-cleared-members").innerText(),"1");
     assert.equal(await record.getByText("核对完成",{exact:true}).count(),0);
     await record.locator(".order-toggle").click();
     assert((await record.innerText()).includes("选钟 1 份"));

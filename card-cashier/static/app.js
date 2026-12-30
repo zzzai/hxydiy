@@ -2024,6 +2024,26 @@ function debitBalances(debit) {
     balances.append(el("b", "更正后 " + money(debit.settled_after)));
   return balances;
 }
+const reportYuan = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function reportMoney(fen) {
+  return Number.isSafeInteger(fen) ? "¥" + reportYuan.format(fen / 100) : "—";
+}
+function showHistorySummary(data, warnings) {
+  $("history-count").textContent = "当前筛选 " + data.count + " 笔";
+  const missing = $("history-missing");
+  missing.textContent = "小票待补 " + data.pending_receipts + " 笔";
+  missing.classList.toggle("has-missing", data.pending_receipts > 0);
+  inlineStatus("history-warnings", warnings?.join(" "));
+  $("history-members").textContent = data.members ?? "—";
+  $("history-cleared-members").textContent = data.cleared_members ?? "—";
+  $("history-net").textContent = reportMoney(data.amount);
+  $("history-gross").textContent = reportMoney(data.amount + data.refunds);
+  $("history-refunds").textContent = reportMoney(data.refunds);
+  for (const key of ["principal", "gift"]) {
+    $("history-" + key + "-debit").textContent = reportMoney(data[key + "_debit"]);
+    $("history-" + key + "-remaining").textContent = reportMoney(data["remaining_" + key]);
+  }
+}
 function showConsumption(data, stores) {
   const store = $("history-store");
   store.replaceChildren(new Option("全部付款门店", ""));
@@ -2034,10 +2054,10 @@ function showConsumption(data, stores) {
   totals.replaceChildren();
   box.replaceChildren();
   const t = data.totals;
-  $("consumption-scope").textContent = data.orders + " 张有效原单 · 项目和产品合计 " + money(t.amount);
+  $("consumption-scope").textContent = data.orders + " 张有效原单 · 项目和产品合计 " + reportMoney(t.amount);
   if (data.partial) $("consumption-scope").append(" · 仅筛中部分分扣，按本笔明细统计。清除筛选可查看整票。");
-  if (t.outside) $("consumption-scope").append("（含其他实付 " + money(t.outside) + "）");
-  if (t.waived) $("consumption-scope").append(" · 餐券折免 " + money(t.waived) + "，未计入实收");
+  if (t.outside) $("consumption-scope").append("（含其他实付 " + reportMoney(t.outside) + "）");
+  if (t.waived) $("consumption-scope").append(" · 餐券折免 " + reportMoney(t.waived) + "，未计入实收");
   const hasClocks = t.queued + t.named + t.selected > 0;
   const metrics = [["服务", t.services + " 份"], ["排钟", hasClocks ? t.queued + " 份" : "—"],
     ["点钟", hasClocks ? t.named + " 份" : "—"],
@@ -2116,25 +2136,8 @@ async function historyPage(append) {
   const r = await readList("history", "history?" + query, append, () => seq === ui.historySeq);
   if (!r) return;
   if (r.consumption) showConsumption(r.consumption, r.payment_stores);
-  const summary = $("history-summary");
-  const overview = $("history-overview");
-  if (r.summary) {
-    summary.textContent = "当前 " + r.summary.count + " 笔 · 原扣合计 " + money(r.summary.amount + r.summary.refunds) + " · 净扣 " + money(r.summary.amount) + " · 已退回 " + money(r.summary.refunds) +
-      " · 待补小票 " + r.summary.pending_receipts + " 笔";
-    if (r.warnings?.length) summary.textContent += " · " + r.warnings.join(" ");
-    summary.hidden = false;
-    $("history-members").textContent = r.summary.members ?? 0;
-    $("history-principal-debit").textContent = money(r.summary.principal_debit || 0);
-    $("history-gift-debit").textContent = money(r.summary.gift_debit || 0);
-    for (const key of ["principal", "gift"]) {
-      const balance = r.summary["remaining_" + key];
-      $("history-" + key + "-remaining").textContent = Number.isSafeInteger(balance) ? money(balance) : "—";
-    }
-    overview.hidden = false;
-  } else {
-    summary.hidden = true;
-    overview.hidden = true;
-  }
+  $("history-overview").hidden = $("history-summary").hidden = !r.summary;
+  if (r.summary) showHistorySummary(r.summary, r.warnings);
   if (!r.items.length && !append)
     box.append(
       el(
